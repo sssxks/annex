@@ -33,18 +33,6 @@ try {
         Initialize-SunshineConfiguration -Path $config -ComputerName 'OtherPC'
         Assert-True ([IO.File]::ReadAllText($config) -ceq $original) 'existing config was overwritten'
     }
-    Test-Case 'setup waits for launcher and rejects native enable failure' {
-        function Start-Process {
-            param($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru, $WindowStyle)
-            Assert-True ($Wait -and $PassThru) 'enable was not awaited'
-            Assert-True ($ArgumentList -eq '-enable') 'wrong launcher command'
-            return [pscustomobject]@{ ExitCode = 5 }
-        }
-        $caught = $false
-        try { Enable-AnnexSessions -LauncherPath 'fixture.exe' }
-        catch { $caught = $_.Exception.Message -match 'exit code 5' }
-        Assert-True $caught 'native enable failure was not propagated'
-    }
     Test-Case 'setup records each original Windows setting once, including ones added later' {
         $copy = Join-Path $fixture 'state project'
         New-Item -ItemType Directory -Path (Join-Path $copy 'scripts') | Out-Null

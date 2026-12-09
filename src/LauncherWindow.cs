@@ -191,7 +191,7 @@ sealed class StagePanel : Panel
                     float contentW = iconSz + 7f + textW;
                     float startX = bx + (bw - contentW) / 2f;
                     var ibPx = new RectangleF(startX * s, (y + (bh - iconSz) / 2f) * s, iconSz * s, iconSz * s);
-                    HudIcons.Draw(g, SetupRequired ? HudGlyph.ShieldCheck : HudGlyph.Play, ibPx, HudPalette.AppBg, s, false);
+                    HudIcons.Draw(g, SetupRequired ? HudGlyph.ShieldCheck : HudGlyph.Play, ibPx, HudPalette.AppBg, false);
                     textCalls.Add(new HudTextCall {
                         Text = ActionLabel, Style = HudFontStyle.Semibold, CssPx = 13f, Color = HudPalette.AppBg,
                         LogicalRect = new RectangleF(startX + iconSz + 7f, y, textW + 4f, bh),

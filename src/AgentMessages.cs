@@ -82,7 +82,6 @@ sealed class AgentService
     readonly string root, instance = Guid.NewGuid().ToString("N"); readonly int session;
     readonly IHostDiscoverySource source; readonly Func<string, HostProcess[]> processes; readonly Func<ChildHostProfile, HostLaunchReceipt> launch; readonly Func<bool> isChild;
     readonly object gate = new object(); string selected; ChildHostProfile profile; HostController controller;
-    readonly Dictionary<string, ChildApp> apps = new Dictionary<string, ChildApp>();
     public AgentService(string root, int session, IHostDiscoverySource source, Func<string, HostProcess[]> processes, Func<ChildHostProfile, HostLaunchReceipt> launch, Func<bool> isChild) {
         this.root = root; this.session = session; this.source = source; this.processes = processes; this.launch = launch; this.isChild = isChild; selected = HostSelectionStore.Load(Path.Combine(root, "host-selection.txt"));
     }
@@ -151,7 +150,7 @@ sealed class AgentService
         var reply = new AgentReply { Status = new HostSnapshot(HostState.Waiting, "Apps do not require a streaming host.", 0) };
         try {
             if (!isChild()) throw new IOException("Reconnect the actual Annex desktop before opening apps.");
-            apps.Clear();
+            var apps = new Dictionary<string, ChildApp>();
             var candidates = ChildAppCatalog.Find(new NativeAppDiscovery()).ToList(); string record = Path.Combine(root, "child-apps.txt"); var registered = ChildAppCatalog.LoadRegistered(record).ToList();
             foreach (string path in registered) { try { var app = ChildAppCatalog.Register(path); if (!candidates.Any(a => HostController.SamePath(a.ExecutablePath, path))) candidates.Add(app); } catch (IOException) { } catch (ArgumentException) { } }
             if (request.Command == "REGISTER_APP") { var app = ChildAppCatalog.Register(request.ExecutablePath); if (registered.Count >= 16 && !registered.Contains(app.ExecutablePath, StringComparer.OrdinalIgnoreCase)) throw new IOException("The child app list is full (16). Remove an entry from child-apps.txt before adding another."); registered.Add(app.ExecutablePath); ChildAppCatalog.SaveRegistered(record, registered); if (!candidates.Any(a => HostController.SamePath(a.ExecutablePath, app.ExecutablePath))) candidates.Add(app); }

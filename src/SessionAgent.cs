@@ -43,10 +43,6 @@ static class PipeProtocol
 {
     const int MaxFrame = 4096;
     static readonly Encoding utf8 = new UTF8Encoding(false, true);
-    public static void ValidateCommand(string command)
-    {
-        if (command != "STATUS" && command != "START") throw new InvalidDataException("Unknown helper command.");
-    }
     static void Wait(Task operation, Stream stream, int remaining)
     {
         try {
@@ -88,20 +84,6 @@ static class PipeProtocol
         Buffer.BlockCopy(BitConverter.GetBytes(body.Length), 0, packet, 0, 4);
         Buffer.BlockCopy(body, 0, packet, 4, body.Length);
         Wait(stream.WriteAsync(packet, 0, packet.Length), stream, timeout);
-    }
-    public static string Encode(HostSnapshot status)
-    {
-        return "1|" + status.State + "|" + status.BasePort.ToString(CultureInfo.InvariantCulture) + "|" + Convert.ToBase64String(utf8.GetBytes(status.Message));
-    }
-    public static HostSnapshot Decode(string reply)
-    {
-        string[] fields = (reply ?? "").Split('|'); HostState state; int port;
-        if (fields.Length != 4 || fields[0] != "1" || !Enum.TryParse(fields[1], out state) || state.ToString() != fields[1] || !Enum.IsDefined(typeof(HostState), state) ||
-            !int.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out port) || (port != 0 && !HostConfiguration.IsValidPort(port)) ||
-            ((state == HostState.Running || state == HostState.Stopped || state == HostState.Starting) && port == 0)) throw new InvalidDataException("Invalid Annex helper response.");
-        try { return new HostSnapshot(state, utf8.GetString(Convert.FromBase64String(fields[3])), port); }
-        catch (FormatException ex) { throw new InvalidDataException("Invalid Annex helper response.", ex); }
-        catch (DecoderFallbackException ex) { throw new InvalidDataException("Invalid Annex helper response.", ex); }
     }
 }
 
@@ -187,22 +169,6 @@ static class HostNative
             return new HostLaunchReceipt(process.Id, ticks, profile.Identity);
         }
     }
-    public static void StartHost(HostConfiguration config)
-    {
-        Process started;
-        using (IDisposable held = ElevationPolicy.Hold(config.ExecutablePath, config.ConfigPath)) {
-            bool elevate = held != null && ElevationPolicy.CanElevate(config.ExecutablePath, config.ConfigPath);
-            ElevationPolicy.LastLaunchNote = elevate ? null : ElevationPolicy.UnelevatedNote;
-            var start = new ProcessStartInfo(config.ExecutablePath, "\"" + config.ConfigPath + "\"") {
-                UseShellExecute = true, Verb = elevate ? "runas" : null, WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = Path.GetDirectoryName(config.ExecutablePath)
-            };
-            started = Process.Start(start);
-        }
-        using (var process = started) {
-            if (process == null) throw new IOException("Windows did not return a Sunshine process.");
-            if (process.WaitForExit(1200)) throw new IOException("Sunshine exited during startup (exit code " + process.ExitCode + "). Check its configuration and logs.");
-        }
-    }
 }
 
 sealed class AgentClient
@@ -211,11 +177,6 @@ sealed class AgentClient
     public const string OutdatedHelper = "The Annex helper in this desktop is from a different or older Annex.exe. Use End session, then Start desktop to load the current helper.";
     readonly string root;
     public AgentClient(string baseDirectory) { root = baseDirectory; }
-    public HostSnapshot Request(uint childSessionId, string command)
-    {
-        if (command != "STATUS") return new HostSnapshot(HostState.Unavailable, "Use the updated host selection flow before confirming startup.", 0);
-        return Request(childSessionId, new AgentRequest { Command = "STATUS" }).Status;
-    }
     public AgentReply Request(uint childSessionId, AgentRequest request)
     {
         try {

@@ -21,13 +21,6 @@ function Initialize-SunshineConfiguration {
     [IO.File]::WriteAllText($Path, $config, (New-Object Text.UTF8Encoding($false)))
 }
 
-function Enable-AnnexSessions {
-    param([Parameter(Mandatory)][string]$LauncherPath)
-    # PowerShell does not reliably wait for a directly invoked GUI executable.
-    $process = Start-Process -FilePath $LauncherPath -ArgumentList '-enable' -Wait -PassThru -WindowStyle Hidden
-    if ($process.ExitCode -ne 0) { throw "Failed to enable child sessions (exit code $($process.ExitCode))." }
-}
-
 # setup.ps1 -RouteAudio gives this Annex.exe its own default output device. Windows keeps that per program
 # path; svcl can only reset it while the program runs, so uninstall removes the stored entry directly.
 function Remove-AnnexAudioRouting {

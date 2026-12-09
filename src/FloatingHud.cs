@@ -14,7 +14,6 @@ enum HudGlyph
     None,
     Pointer,
     LockOpen,
-    Lock,
     AppWindowPlus,
     Cast,
     Ellipsis,
@@ -151,18 +150,6 @@ static class HudWin32
 
     [DllImport("user32.dll", ExactSpelling = true)]
     public static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
-
-    [DllImport("gdi32.dll", ExactSpelling = true, SetLastError = true)]
-    public static extern IntPtr CreateCompatibleDC(IntPtr hDC);
-
-    [DllImport("gdi32.dll", ExactSpelling = true, SetLastError = true)]
-    public static extern bool DeleteDC(IntPtr hdc);
-
-    [DllImport("gdi32.dll", ExactSpelling = true)]
-    public static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
-
-    [DllImport("gdi32.dll", ExactSpelling = true, SetLastError = true)]
-    public static extern bool DeleteObject(IntPtr hObject);
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
@@ -303,7 +290,7 @@ static class HudIcons
         return new RectangleF(box.X + x * box.Width / 24f, box.Y + y * box.Height / 24f, w * box.Width / 24f, h * box.Height / 24f);
     }
 
-    public static void Draw(Graphics g, HudGlyph glyph, RectangleF box, Color color, float scale, bool active)
+    public static void Draw(Graphics g, HudGlyph glyph, RectangleF box, Color color, bool active)
     {
         if (glyph == HudGlyph.None || box.Width <= 1f || box.Height <= 1f) return;
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -328,17 +315,6 @@ static class HudIcons
                     using (var shackle = new GraphicsPath()) {
                         shackle.AddLine(P(box, 7.5f, 11f), P(box, 7.5f, 6.8f));
                         shackle.AddArc(R(box, 7.5f, 2.2f, 9f, 9.2f), 180f, 120f);
-                        g.DrawPath(pen, shackle);
-                    }
-                    break;
-
-                case HudGlyph.Lock:
-                    using (var body = Theme.Rounded(R(box, 5f, 11f, 14f, 10f), box.Width * 2f / 24f))
-                        g.DrawPath(pen, body);
-                    using (var shackle = new GraphicsPath()) {
-                        shackle.AddLine(P(box, 7f, 11f), P(box, 7f, 7f));
-                        shackle.AddArc(R(box, 7f, 2.2f, 10f, 9.6f), 180f, 180f);
-                        shackle.AddLine(P(box, 17f, 7f), P(box, 17f, 11f));
                         g.DrawPath(pen, shackle);
                     }
                     break;
@@ -949,7 +925,7 @@ sealed class CornerHudForm : LayeredHudForm
             using (var fill = new SolidBrush(bg)) g.FillEllipse(fill, rect);
             using (var pen = new Pen(border, 1f)) g.DrawEllipse(pen, rect);
             float pad = i == 0 ? 7.5f : 7f;
-            HudIcons.Draw(g, glyphs[i], RectangleF.Inflate(rect, -pad, -pad), ink, 1f, isPin);
+            HudIcons.Draw(g, glyphs[i], RectangleF.Inflate(rect, -pad, -pad), ink, isPin);
         }
     }
 
@@ -1209,7 +1185,7 @@ sealed class PillDockForm : LayeredHudForm
                 using (var fill = new SolidBrush(setupDn ? HudPalette.IconActive : HudPalette.IconHover))
                     g.FillEllipse(fill, bootSetupBounds);
             }
-            HudIcons.Draw(g, HudGlyph.ShieldCheck, RectangleF.Inflate(bootSetupBounds, -7.5f, -7.5f), canBootSetup ? Theme.Text : Theme.Faint, 1f, false);
+            HudIcons.Draw(g, HudGlyph.ShieldCheck, RectangleF.Inflate(bootSetupBounds, -7.5f, -7.5f), canBootSetup ? Theme.Text : Theme.Faint, false);
             return;
         }
 
@@ -1244,7 +1220,7 @@ sealed class PillDockForm : LayeredHudForm
                 }
                 Color ink = enabled ? HudPalette.AppBg : Theme.Faint;
                 var ib = new RectangleF(r.X + 12f, r.Y + (r.Height - 14f) / 2f, 14f, 14f);
-                HudIcons.Draw(g, s.Glyph, ib, ink, 1f, false);
+                HudIcons.Draw(g, s.Glyph, ib, ink, false);
                 if (saved != null) g.Restore(saved);
                 var tb = new RectangleF(ib.Right + 7f, r.Y, r.Right - ib.Right - 10f, r.Height);
                 DrawText(s.Label, HudFontStyle.Semibold, 12.5f, ink, tb, StringAlignment.Near, false, StringAlignment.Center,
@@ -1256,7 +1232,7 @@ sealed class PillDockForm : LayeredHudForm
                 }
                 Color ink = enabled ? Theme.Text : Theme.Faint;
                 var ib = new RectangleF(r.X + (r.Width - 15f) / 2f, r.Y + (r.Height - 15f) / 2f, 15f, 15f);
-                HudIcons.Draw(g, s.Glyph, ib, ink, 1f, s.IsActive);
+                HudIcons.Draw(g, s.Glyph, ib, ink, s.IsActive);
 
                 if (s.ShowGreenDot) {
                     var dotRect = new RectangleF(r.Right - 10.5f, r.Y + 4.5f, 6f, 6f);
@@ -1466,7 +1442,7 @@ sealed class FullscreenNotchForm : LayeredHudForm
             using (var fill = new SolidBrush(bg)) g.FillPath(fill, ppath);
         }
         var ib = new RectangleF(takeoverBounds.X + 11f, takeoverBounds.Y + (takeoverBounds.Height - 14f) / 2f, 14f, 14f);
-        HudIcons.Draw(g, PrimaryGlyph(), ib, HudPalette.AppBg, 1f, false);
+        HudIcons.Draw(g, PrimaryGlyph(), ib, HudPalette.AppBg, false);
         if (saved != null) g.Restore(saved);
         DrawText(PrimaryLabel(), HudFontStyle.Semibold, 12.5f, HudPalette.AppBg,
             new RectangleF(ib.Right + 6f, takeoverBounds.Y, takeoverBounds.Right - ib.Right - 8f, takeoverBounds.Height),
@@ -1475,12 +1451,12 @@ sealed class FullscreenNotchForm : LayeredHudForm
         if (connected) {
             if (downIndex == 1 && canOpenApp) using (var fill = new SolidBrush(HudPalette.IconActive)) g.FillEllipse(fill, appBounds);
             else if (hoverIndex == 1 && canOpenApp) using (var fill = new SolidBrush(HudPalette.IconHover)) g.FillEllipse(fill, appBounds);
-            HudIcons.Draw(g, HudGlyph.AppWindowPlus, RectangleF.Inflate(appBounds, -6.5f, -6.5f), canOpenApp ? Theme.Text : Theme.Faint, 1f, false);
+            HudIcons.Draw(g, HudGlyph.AppWindowPlus, RectangleF.Inflate(appBounds, -6.5f, -6.5f), canOpenApp ? Theme.Text : Theme.Faint, false);
         }
 
         if (downIndex == 2) using (var fill = new SolidBrush(HudPalette.IconActive)) g.FillEllipse(fill, exitBounds);
         else if (hoverIndex == 2) using (var fill = new SolidBrush(HudPalette.IconHover)) g.FillEllipse(fill, exitBounds);
-        HudIcons.Draw(g, HudGlyph.Minimize, RectangleF.Inflate(exitBounds, -6.5f, -6.5f), Theme.Text, 1f, false);
+        HudIcons.Draw(g, HudGlyph.Minimize, RectangleF.Inflate(exitBounds, -6.5f, -6.5f), Theme.Text, false);
     }
 
     int Hit(PointF pt)
@@ -1649,7 +1625,7 @@ sealed class StreamPopoverForm : LayeredHudForm
         }
         DrawText(selectedLabel, HudFontStyle.Ui, 12f, Theme.Text, new RectangleF(selectRect.X + 9f, selectRect.Y, selectRect.Width - 28f, selectRect.Height), StringAlignment.Near, true);
         var chev = new RectangleF(selectRect.Right - 21f, selectRect.Y + (selectRect.Height - 13f) / 2f, 13f, 13f);
-        HudIcons.Draw(g, HudGlyph.ChevronDown, chev, Theme.Muted, 1f, false);
+        HudIcons.Draw(g, HudGlyph.ChevronDown, chev, Theme.Muted, false);
 
         if (localOnly) {
             copyRect = actionRect = webRect = RectangleF.Empty;
@@ -1671,7 +1647,7 @@ sealed class StreamPopoverForm : LayeredHudForm
                 g.FillPath(cfill, cpath);
         }
         Color copyInk = copyFlashed ? Theme.Good : canCopyAddress ? (hoverPart == 1 ? Theme.Text : Theme.Muted) : Theme.Faint;
-        HudIcons.Draw(g, copyFlashed ? HudGlyph.Check : HudGlyph.Copy, RectangleF.Inflate(copyRect, -5.5f, -5.5f), copyInk, 1f, false);
+        HudIcons.Draw(g, copyFlashed ? HudGlyph.Check : HudGlyph.Copy, RectangleF.Inflate(copyRect, -5.5f, -5.5f), copyInk, false);
 
         // Row 4: Full-pill Start/Stop Host + 30x30 Circular Open Web UI button
         const float btnH = 30f, gap = 6f;
@@ -1691,7 +1667,7 @@ sealed class StreamPopoverForm : LayeredHudForm
         Color wbg = downPart == 3 && canOpenWeb ? HudPalette.IconActive : hoverPart == 3 && canOpenWeb ? HudPalette.IconHover : Color.Transparent;
         if (wbg != Color.Transparent) using (var wfill = new SolidBrush(wbg)) g.FillEllipse(wfill, webRect);
         using (var wpen = new Pen(HudPalette.Hairline, 1f)) g.DrawEllipse(wpen, webRect);
-        HudIcons.Draw(g, HudGlyph.ExternalLink, RectangleF.Inflate(webRect, -8f, -8f), canOpenWeb ? Theme.Text : Theme.Faint, 1f, false);
+        HudIcons.Draw(g, HudGlyph.ExternalLink, RectangleF.Inflate(webRect, -8f, -8f), canOpenWeb ? Theme.Text : Theme.Faint, false);
     }
 
     int HitPart(PointF pt)
@@ -1846,7 +1822,7 @@ sealed class MorePopoverForm : LayeredHudForm
         if (!danger) {
             var ib = new RectangleF(left, r.Y + (r.Height - 14f) / 2f, 14f, 14f);
             if (glyph != HudGlyph.None)
-                HudIcons.Draw(g, glyph, ib, enabled ? Theme.Muted : Theme.Faint, 1f, false);
+                HudIcons.Draw(g, glyph, ib, enabled ? Theme.Muted : Theme.Faint, false);
             left += 22f;
         }
         float rightReserve = showChevron ? 64f : (meta != null ? 54f : 8f);
@@ -1859,7 +1835,7 @@ sealed class MorePopoverForm : LayeredHudForm
         }
         if (showChevron) {
             var cb = new RectangleF(r.Right - 18f, r.Y + (r.Height - 11f) / 2f, 11f, 11f);
-            HudIcons.Draw(g, HudGlyph.ChevronRight, cb, Theme.Faint, 1f, false);
+            HudIcons.Draw(g, HudGlyph.ChevronRight, cb, Theme.Faint, false);
         }
     }
 
@@ -2042,7 +2018,7 @@ sealed class FloatingDropdownForm : LayeredHudForm
             }
             if (item.Checked) {
                 var cb = new RectangleF(r.X + 9f, r.Y + (r.Height - 13f) / 2f, 13f, 13f);
-                HudIcons.Draw(g, HudGlyph.Check, cb, Theme.Accent, 1f, false);
+                HudIcons.Draw(g, HudGlyph.Check, cb, Theme.Accent, false);
             }
             float textLeft = r.X + 28f;
             float rightReserve = !string.IsNullOrEmpty(item.Meta) ? 54f : 10f;
@@ -2187,7 +2163,7 @@ sealed class AppsPopoverForm : LayeredHudForm
                         g.FillPath(rfill, rpath);
                 }
                 var ib = new RectangleF(r.X + 10f, r.Y + (r.Height - 14f) / 2f, 14f, 14f);
-                HudIcons.Draw(g, HudGlyph.AppWindow, ib, hoverIndex == i ? Theme.Accent : Theme.Muted, 1f, false);
+                HudIcons.Draw(g, HudGlyph.AppWindow, ib, hoverIndex == i ? Theme.Accent : Theme.Muted, false);
                 DrawText(apps[i].Name, HudFontStyle.Ui, 12.5f, Theme.Text, new RectangleF(ib.Right + 8f, r.Y, r.Right - ib.Right - 14f, r.Height), StringAlignment.Near, true);
                 y += rowH;
             }
@@ -2206,7 +2182,7 @@ sealed class AppsPopoverForm : LayeredHudForm
         }
         DrawText("All apps / Browse...", HudFontStyle.Semibold, 12f, Theme.Accent, new RectangleF(browseRect.X + 10f, browseRect.Y, browseRect.Width - 28f, browseRect.Height));
         var chev = new RectangleF(browseRect.Right - 18f, browseRect.Y + (browseRect.Height - 11f) / 2f, 11f, 11f);
-        HudIcons.Draw(g, HudGlyph.ChevronRight, chev, Theme.Accent, 1f, false);
+        HudIcons.Draw(g, HudGlyph.ChevronRight, chev, Theme.Accent, false);
     }
 
     int Hit(PointF pt)

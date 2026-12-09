@@ -34,11 +34,10 @@ sealed class HostInstallation
     public string ExecutablePath { get; private set; }
     public string Version { get; private set; }
     public string Source { get; private set; }
-    public string Diagnostic { get; private set; }
     public bool IsManaged { get; internal set; }
     public HostInstallation(string path, HostKind kind, HostFileMetadata metadata, string source)
     {
-        ExecutablePath = Path.GetFullPath(path); Kind = kind; Version = Limit(metadata.Version, 80); Source = Limit(source, 40); Diagnostic = "";
+        ExecutablePath = Path.GetFullPath(path); Kind = kind; Version = Limit(metadata.Version, 80); Source = Limit(source, 40);
         IsManaged = source == "managed";
         Id = kind + "|" + Encode(ExecutablePath.ToUpperInvariant()) + "|" + Encode(Version) + "|" + Encode(Limit(metadata.Stamp, 120));
     }

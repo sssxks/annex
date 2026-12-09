@@ -25,11 +25,6 @@ static class SessionAgentTests
             Assert(!PeerIdentity.IsHelperSession(1, 1, 1), "console helper can launch child apps");
             Assert(!PeerIdentity.IsHelperSession(7, 8, 1) && !PeerIdentity.IsHelperSession(0, 0, 1), "unbound/service helper accepted");
         });
-        check("agent permits only exact status and start commands", delegate {
-            PipeProtocol.ValidateCommand("STATUS"); PipeProtocol.ValidateCommand("START");
-            foreach (string command in new[] { "", "start", "START evil.exe", "STATUS\nSTART", "STOP", null })
-                Assert(Refused(delegate { PipeProtocol.ValidateCommand(command); }), "command accepted: " + command);
-        });
         check("pipe frame round trips Unicode diagnostic text", delegate {
             using (var stream = new MemoryStream()) {
                 PipeProtocol.WriteText(stream, "Sunshine: 日本語", 1000); stream.Position = 0;
@@ -47,14 +42,6 @@ static class SessionAgentTests
         check("pipe rejects truncated header and body", delegate {
             using (var stream = new MemoryStream(new byte[] { 1, 0 })) Assert(Refused(delegate { PipeProtocol.ReadText(stream, 1000); }), "truncated header accepted");
             using (var stream = new MemoryStream(new byte[] { 4, 0, 0, 0, 65 })) Assert(Refused(delegate { PipeProtocol.ReadText(stream, 1000); }), "truncated body accepted");
-        });
-        check("host reply preserves state, port, and bounded message", delegate {
-            HostSnapshot reply = PipeProtocol.Decode(PipeProtocol.Encode(new HostSnapshot(HostState.Running, "hello\nworld | ✓", 48989)));
-            Assert(reply.State == HostState.Running && reply.BasePort == 48989 && reply.Message == "hello\nworld | ✓", "reply changed");
-        });
-        check("host reply rejects invalid version, enum, port, and encoding", delegate {
-            foreach (string reply in new[] { "", "2|Running|48989|", "1|99|48989|", "1|Running|65535|", "1|Running|0|", "1|Error|0|!!!", "1|Running|48989||extra" })
-                Assert(Refused(delegate { PipeProtocol.Decode(reply); }), "invalid reply accepted: " + reply);
         });
         check("pipe names separate users, sessions, and installations", delegate {
             string root = Path.GetTempPath();
@@ -101,16 +88,17 @@ static class SessionAgentTests
             using (var server = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous)) {
                 Task peer = Task.Factory.StartNew(delegate {
                     server.WaitForConnection();
-                    Assert(PipeProtocol.ReadText(server, 2000) == "STATUS", "wrong request at server");
-                    PipeProtocol.WriteText(server, PipeProtocol.Encode(new HostSnapshot(HostState.Stopped, "off", 48989)), 2000);
+                    AgentRequest req = AgentCodec.DecodeRequest(PipeProtocol.ReadText(server, 2000));
+                    Assert(req.Command == "STATUS", "wrong request at server");
+                    PipeProtocol.WriteText(server, AgentCodec.Encode(new AgentReply { Status = new HostSnapshot(HostState.Stopped, "off", 48989) }), 2000);
                 });
                 using (var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous)) {
-                    client.Connect(2000); PipeProtocol.WriteText(client, "STATUS", 2000);
+                    client.Connect(2000); PipeProtocol.WriteText(client, AgentCodec.Encode(new AgentRequest { Command = "STATUS" }), 2000);
                     uint pid;
                     Assert(HostNative.GetNamedPipeServerProcessId(client.SafePipeHandle, out pid) && pid == (uint)Process.GetCurrentProcess().Id, "native server PID did not match actual peer");
                     HostProcess actual = HostNative.Peer(pid);
                     Assert(actual.SessionId == HostNative.CurrentSession() && HostController.SamePath(actual.ExecutablePath, typeof(SessionAgentTests).Assembly.Location), "native peer path/session inspection failed");
-                    Assert(PipeProtocol.Decode(PipeProtocol.ReadText(client, 2000)).State == HostState.Stopped, "wrong server reply");
+                    Assert(AgentCodec.DecodeReply(PipeProtocol.ReadText(client, 2000)).Status.State == HostState.Stopped, "wrong server reply");
                 }
                 Assert(peer.Wait(3000), "server did not finish");
             }
