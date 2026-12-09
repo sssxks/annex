@@ -12,6 +12,42 @@ Get-ChildItem -LiteralPath (Join-Path $root 'scripts'), (Join-Path $root 'tests'
 }
 if ($errors.Count) { throw ($errors | Out-String) }
 Write-Host 'PowerShell syntax checks passed'
+
+# Enforce layered namespace DAG: Platform <- {Core, Hud} <- App (no upward or Core<->Hud edges).
+$layerDag = @{
+    Platform = @()
+    Core     = @('Platform')
+    Hud      = @('Platform')
+    App      = @('Platform', 'Core', 'Hud')
+}
+$srcRoot = [IO.Path]::GetFullPath((Join-Path $root 'src')).TrimEnd('\')
+$layerViolations = @()
+foreach ($file in @(Get-ChildItem -LiteralPath $srcRoot -Recurse -File -Filter '*.cs' | Sort-Object FullName)) {
+    $rel = $file.FullName.Substring($srcRoot.Length + 1).Replace('\', '/')
+    $parts = $rel.Split('/')
+    if ($parts.Length -ne 2 -or -not $layerDag.ContainsKey($parts[0])) {
+        $layerViolations += "${rel}: must reside directly under a known layer folder ($($layerDag.Keys -join ', '))"
+        continue
+    }
+    $layer = $parts[0]
+    $allowed = $layerDag[$layer]
+    $code = [IO.File]::ReadAllText($file.FullName)
+    # Strip comments and string literals before scanning namespaces and Annex.<Layer> references.
+    $stripped = [regex]::Replace($code, '(?s)@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|''(?:\\.|[^''\\])*''|/\*.*?\*/|//[^\r\n]*', ' ')
+    $nsMatches = @([regex]::Matches($stripped, '\bnamespace\s+([A-Za-z_][\w.]*)') | ForEach-Object { $_.Groups[1].Value })
+    if ($nsMatches.Count -ne 1 -or $nsMatches[0] -cne "Annex.$layer") {
+        $layerViolations += "${rel}: must declare only 'namespace Annex.$layer' (found: $($nsMatches -join ', '))"
+    }
+    foreach ($m in [regex]::Matches($stripped, '\bAnnex\.([A-Za-z_]\w*)\b')) {
+        $target = $m.Groups[1].Value
+        if ($target -cne $layer -and $allowed -cnotcontains $target) {
+            $layerViolations += "${rel}: layer '$layer' cannot reference 'Annex.$target' (allowed: $($allowed -join ', '))"
+        }
+    }
+}
+if ($layerViolations.Count) { throw ("Layer DAG violation:`n" + (($layerViolations | Select-Object -Unique) -join "`n")) }
+Write-Host 'Layer DAG checks passed'
+
 try {
     $sources = @(Get-ChildItem -LiteralPath (Join-Path $root 'src') -Recurse -File -Filter '*.cs' | Sort-Object FullName | ForEach-Object FullName)
     $testSources = @(Get-ChildItem -LiteralPath (Join-Path $root 'tests') -File -Filter '*.cs' | Sort-Object FullName | ForEach-Object FullName)
