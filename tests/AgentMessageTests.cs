@@ -106,6 +106,7 @@ static class AgentMessageTests
                 var status = service.Handle(new AgentRequest { Command = "STATUS" });
                 Assert(status.SelectionId == HostSelection.NoneId && status.Status.BasePort == 0, "status reverted from none to installed host");
                 Assert(Refused(() => AgentCodec.Encode(new AgentRequest { Command = "START_HOST", SelectionId = HostSelection.NoneId })), "START_HOST accepted none");
+                Assert(Refused(() => AgentCodec.Encode(new AgentRequest { Command = "STOP_HOST", SelectionId = HostSelection.NoneId })), "STOP_HOST accepted none");
             } finally { Directory.Delete(root, true); }
         });
     }

@@ -29,6 +29,39 @@ static class Theme
 
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr hwnd, string app, string id);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern uint GetDpiForSystem();
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+    [DllImport("gdi32.dll")] static extern int GetDeviceCaps(IntPtr hdc, int nIndex);
+
+    // Control.DeviceDpi stays 96 under .NET Framework 4.0 quirks mode (direct csc.exe builds without a 4.7+ config).
+    // Query Win32 directly so 125%/150%/200% and Per-Monitor V2 displays always get their true DPI.
+    public static int Dpi(Control control)
+    {
+        if (control != null && control.IsHandleCreated) {
+            try {
+                uint d = GetDpiForWindow(control.Handle);
+                if (d >= 96) return (int)d;
+            } catch (EntryPointNotFoundException) { }
+              catch (DllNotFoundException) { }
+        }
+        try {
+            uint sys = GetDpiForSystem();
+            if (sys >= 96) return (int)sys;
+        } catch (EntryPointNotFoundException) { }
+          catch (DllNotFoundException) { }
+        IntPtr dc = GetDC(IntPtr.Zero);
+        if (dc != IntPtr.Zero) {
+            try {
+                int logX = GetDeviceCaps(dc, 88);
+                if (logX >= 96) return logX;
+            } finally { ReleaseDC(IntPtr.Zero, dc); }
+        }
+        return control != null && control.DeviceDpi >= 96 ? control.DeviceDpi : 96;
+    }
+
+    public static float Scale(Control control) { return Dpi(control) / 96f; }
 
     // Dark title bar (Windows 10 2004+/11) and caption color matching the window (Windows 11).
     // The window stays cloaked until every control has painted once, so it never shows a grey or
@@ -74,7 +107,7 @@ static class Theme
     // Inner left/right padding for borderless text boxes.
     public static void TextMargins(TextBox box, int pixels)
     {
-        EventHandler apply = delegate { int px = pixels * box.DeviceDpi / 96; SendMessage(box.Handle, 0xD3, (IntPtr)3, (IntPtr)(px | px << 16)); };
+        EventHandler apply = delegate { int px = pixels * Theme.Dpi(box) / 96; SendMessage(box.Handle, 0xD3, (IntPtr)3, (IntPtr)(px | px << 16)); };
         if (box.IsHandleCreated) apply(box, EventArgs.Empty); else box.HandleCreated += apply;
     }
 
@@ -159,7 +192,7 @@ sealed class AnnexButton : Button
         var g = e.Graphics;
         g.Clear(Parent != null ? Parent.BackColor : Theme.Background);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        float scale = DeviceDpi / 96f;
+        float scale = Theme.Scale(this);
         var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         Color text, border;
         using (var path = Theme.Rounded(rect, 8 * scale)) {
@@ -263,7 +296,7 @@ sealed class FieldBox : Panel
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);
-        int lift = Box.UseSystemPasswordChar || Box.PasswordChar != '\0' ? DeviceDpi / 96 : 0;
+        int lift = Box.UseSystemPasswordChar || Box.PasswordChar != '\0' ? Theme.Dpi(this) / 96 : 0;
         Box.SetBounds(Padding.Left, Math.Max(0, (Height - Box.Height) / 2 - lift), Math.Max(10, Width - Padding.Horizontal), Box.Height);
     }
     protected override void OnPaint(PaintEventArgs e)
@@ -271,7 +304,7 @@ sealed class FieldBox : Panel
         if (Theme.HighContrast) { base.OnPaint(e); return; }
         e.Graphics.Clear(Parent != null ? Parent.BackColor : Theme.Background);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var path = Theme.Rounded(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 8 * DeviceDpi / 96f)) {
+        using (var path = Theme.Rounded(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 8 * Theme.Scale(this))) {
             using (var fill = new SolidBrush(Theme.Surface)) e.Graphics.FillPath(fill, path);
             using (var pen = new Pen(Box.Focused ? Theme.Accent : Theme.Border)) e.Graphics.DrawPath(pen, path);
         }

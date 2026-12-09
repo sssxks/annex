@@ -30,30 +30,217 @@ interface IMsRdpClientNonScriptable5
     void get_AllowPromptingForCredentials([MarshalAs(UnmanagedType.VariantBool)] out bool value);
 }
 
-// IMsTscAxEvents: only OnDisconnected is needed, for the reason a sign-in failed.
+// IMsTscAxEvents: OnDisconnected (sign-in failure reason) and OnRemoteDesktopSizeChange (live SmartSizing resync).
 [ComImport, Guid("336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6"), InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
-public interface IRdpClientEvents { [DispId(4)] void OnDisconnected(int reason); }
+public interface IRdpClientEvents
+{
+    [DispId(4)] void OnDisconnected(int reason);
+    [DispId(12)] void OnRemoteDesktopSizeChange(int width, int height);
+}
 
 [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
 public sealed class RdpDisconnectSink : IRdpClientEvents
 {
-    readonly Action<int> handler;
-    public RdpDisconnectSink(Action<int> handler) { this.handler = handler; }
-    public void OnDisconnected(int reason) { handler(reason); }
+    readonly Action<int> onDisconnect;
+    readonly Action<int, int> onSizeChange;
+    public RdpDisconnectSink(Action<int> handler, Action<int, int> onSizeChange = null)
+    {
+        this.onDisconnect = handler;
+        this.onSizeChange = onSizeChange;
+    }
+    public void OnDisconnected(int reason) { if (onDisconnect != null) onDisconnect(reason); }
+    public void OnRemoteDesktopSizeChange(int width, int height) { if (onSizeChange != null) onSizeChange(width, height); }
 }
 
 public class RdpBox : AxHost
 {
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+    [DllImport("user32.dll")] static extern bool EnableWindow(IntPtr hWnd, bool bEnable);
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
+    delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
+    const uint GW_CHILD = 5;
+    const uint SWP_NOZORDER = 0x0004, SWP_NOREDRAW = 0x0008, SWP_NOACTIVATE = 0x0010;
+    const uint PW_RENDERFULLCONTENT = 2;
+
+    bool desiredInputEnabled;
+
     // MsRdpClient10NotSafeForScripting: modern Windows 10/11 ActiveX client control.
     public RdpBox() : base("A0C63C30-F08D-4AB4-907C-34905D770C7D") { }
     public object Ocx { get { return GetOcx(); } }
+    public bool NativeInputEnabled { get { return IsHandleCreated && IsWindowEnabled(Handle); } }
+
     public object EnsureOcx()
     {
         for (Control parent = Parent; parent != null; parent = parent.Parent) { IntPtr ignored = parent.Handle; GC.KeepAlive(ignored); }
+        Rectangle target = Parent != null ? Parent.ClientRectangle : Bounds;
         if (!IsHandleCreated) CreateHandle();
         object instance = GetOcx();
         if (instance == null) throw new InvalidOperationException("Windows did not create the Remote Desktop ActiveX control.");
+        if (target.Width > 0 && target.Height > 0) SyncHostBounds(target);
+        // AxHost.CreateHandle() creates the native HWND enabled even when Enabled == false was set beforehand.
+        SetInputEnabled(desiredInputEnabled);
         return instance;
+    }
+
+    // AxHost resets itself to the ActiveX default 5080x5080 HIMETRIC square (~288x288 at 150% DPI)
+    // when CreateHandle runs while Visible == false. Re-apply the parent's client rectangle to both
+    // the WinForms AxHost wrapper and its inner ATL ActiveX child HWND so the viewer fills the stage on reveal.
+    public void SyncHostBounds(Rectangle target)
+    {
+        if (target.Width <= 0 || target.Height <= 0) return;
+        if (Bounds != target) Bounds = target;
+        if (IsHandleCreated) {
+            SetWindowPos(Handle, IntPtr.Zero, target.X, target.Y, target.Width, target.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+            IntPtr child = GetWindow(Handle, GW_CHILD);
+            if (child != IntPtr.Zero)
+                SetWindowPos(child, IntPtr.Zero, 0, 0, target.Width, target.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+
+    // mstscax.dll caches its SmartSizing/EnableZoom projection until the ActiveX host receives a WM_SIZE.
+    // Synchronously nudge by 1px with SWP_NOREDRAW and restore in the same UI turn so DWM never presents
+    // an intermediate size while mstscax immediately rescales the new guest resolution.
+    public void RefreshSmartSizing()
+    {
+        if (!IsHandleCreated) return;
+        Rectangle target = Parent != null ? Parent.ClientRectangle : Bounds;
+        if (target.Width < 4 || target.Height < 4) return;
+        IntPtr child = GetWindow(Handle, GW_CHILD);
+        SetWindowPos(Handle, IntPtr.Zero, target.X, target.Y, target.Width - 1, target.Height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+        if (child != IntPtr.Zero)
+            SetWindowPos(child, IntPtr.Zero, 0, 0, target.Width - 1, target.Height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+        SetWindowPos(Handle, IntPtr.Zero, target.X, target.Y, target.Width, target.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (child != IntPtr.Zero)
+            SetWindowPos(child, IntPtr.Zero, 0, 0, target.Width, target.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    // Enforce native Win32 EnableWindow directly so View-Only blocks 100% of mouse/keyboard input
+    // from reaching IHWindowClass and routes clicks/drags cleanly to StagePanel.
+    public void SetInputEnabled(bool allow)
+    {
+        desiredInputEnabled = allow;
+        if (Enabled != allow) Enabled = allow;
+        if (IsHandleCreated) EnableWindow(Handle, allow);
+    }
+
+    // Focus the inner MsRdpClient IHWindowClass HWND directly (AxHost.Focus only focuses the ATL wrapper)
+    // so keyboard takeover (Win, Alt+Tab, typing) engages immediately without an extra click.
+    public void FocusInput()
+    {
+        if (!IsHandleCreated || !Visible) return;
+        Focus();
+        IntPtr target = FindInputHwnd();
+        if (target != IntPtr.Zero) SetFocus(target);
+    }
+
+    internal IntPtr FindInputHwnd()
+    {
+        if (!IsHandleCreated) return IntPtr.Zero;
+        IntPtr ih = IntPtr.Zero, uiMain = IntPtr.Zero;
+        EnumChildWindows(Handle, (h, lp) => {
+            var sb = new StringBuilder(64);
+            GetClassName(h, sb, sb.Capacity);
+            string cls = sb.ToString();
+            if (cls == "IHWindowClass") { ih = h; return false; }
+            if (cls == "UIMainClass" && uiMain == IntPtr.Zero) uiMain = h;
+            return true;
+        }, IntPtr.Zero);
+        return ih != IntPtr.Zero ? ih : (uiMain != IntPtr.Zero ? uiMain : Handle);
+    }
+
+    // Capture a tiny (96x54), irreversibly multi-pass blurred ambient snapshot of the viewer before
+    // saving to disk so returning launches have a warm backdrop without ever storing readable text or PII.
+    public bool CaptureBlurredBackdrop(string outputPath)
+    {
+        if (!IsHandleCreated || !Visible || Width < 64 || Height < 36 || string.IsNullOrEmpty(outputPath)) return false;
+        try {
+            using (var raw = new Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb)) {
+                using (var g = Graphics.FromImage(raw)) {
+                    IntPtr hdc = g.GetHdc();
+                    try { if (!PrintWindow(Handle, hdc, PW_RENDERFULLCONTENT)) return false; }
+                    finally { g.ReleaseHdc(hdc); }
+                }
+                const int tw = 96, th = 54;
+                using (var tiny = new Bitmap(tw, th, System.Drawing.Imaging.PixelFormat.Format32bppArgb)) {
+                    using (var g = Graphics.FromImage(tiny)) {
+                        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                        g.DrawImage(raw, 0, 0, tw, th);
+                    }
+                    // Skip near-black / unrendered frames so we never overwrite a valid backdrop with black.
+                    if (IsMostlyBlack(tiny)) return false;
+                    BoxBlurInPlace(tiny, 4, 3);
+                    string tmp = outputPath + ".tmp";
+                    tiny.Save(tmp, System.Drawing.Imaging.ImageFormat.Png);
+                    if (File.Exists(outputPath)) File.Delete(outputPath);
+                    File.Move(tmp, outputPath);
+                    return true;
+                }
+            }
+        } catch { return false; }
+    }
+
+    static bool IsMostlyBlack(Bitmap bmp)
+    {
+        long sum = 0;
+        int samples = 0;
+        for (int y = 4; y < bmp.Height - 4; y += 6) {
+            for (int x = 4; x < bmp.Width - 4; x += 8) {
+                Color c = bmp.GetPixel(x, y);
+                sum += c.R + c.G + c.B;
+                samples++;
+            }
+        }
+        return samples == 0 || (sum / samples) < 18;
+    }
+
+    static void BoxBlurInPlace(Bitmap bmp, int radius, int passes)
+    {
+        int w = bmp.Width, h = bmp.Height;
+        var rect = new Rectangle(0, 0, w, h);
+        var data = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadWrite, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        try {
+            int stride = data.Stride;
+            byte[] src = new byte[stride * h];
+            byte[] tmp = new byte[stride * h];
+            Marshal.Copy(data.Scan0, src, 0, src.Length);
+            for (int p = 0; p < passes; p++) {
+                // Horizontal pass
+                for (int y = 0; y < h; y++) {
+                    int row = y * stride;
+                    for (int x = 0; x < w; x++) {
+                        int b = 0, g = 0, r = 0, cnt = 0;
+                        int x0 = Math.Max(0, x - radius), x1 = Math.Min(w - 1, x + radius);
+                        for (int k = x0; k <= x1; k++) {
+                            int idx = row + k * 4;
+                            b += src[idx]; g += src[idx + 1]; r += src[idx + 2]; cnt++;
+                        }
+                        int dst = row + x * 4;
+                        tmp[dst] = (byte)(b / cnt); tmp[dst + 1] = (byte)(g / cnt); tmp[dst + 2] = (byte)(r / cnt); tmp[dst + 3] = 255;
+                    }
+                }
+                // Vertical pass
+                for (int y = 0; y < h; y++) {
+                    int y0 = Math.Max(0, y - radius), y1 = Math.Min(h - 1, y + radius);
+                    for (int x = 0; x < w; x++) {
+                        int b = 0, g = 0, r = 0, cnt = 0;
+                        for (int k = y0; k <= y1; k++) {
+                            int idx = k * stride + x * 4;
+                            b += tmp[idx]; g += tmp[idx + 1]; r += tmp[idx + 2]; cnt++;
+                        }
+                        int dst = y * stride + x * 4;
+                        src[dst] = (byte)(b / cnt); src[dst + 1] = (byte)(g / cnt); src[dst + 2] = (byte)(r / cnt); src[dst + 3] = 255;
+                    }
+                }
+            }
+            Marshal.Copy(src, 0, data.Scan0, src.Length);
+        } finally {
+            bmp.UnlockBits(data);
+        }
     }
 }
 

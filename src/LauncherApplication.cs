@@ -26,12 +26,13 @@ sealed class LauncherApplication : IDisposable
     string password;
     string selection = "", selectedName = "host";
     AgentHost[] knownHosts = new AgentHost[0];
+    AgentApp[] knownApps = new AgentApp[0];
     ChildAppWindow appWindow;
     uint child, syncedNoneChild;
     long lastAttempt;
-    bool wantReconnect, ending, inFlight, promptOpen, setupReady, settingUp, viewerShown, signingOut, passwordUnverified, reachedDesktop;
+    bool wantReconnect, userReconnecting, connectInProgress, ending, inFlight, promptOpen, setupReady, settingUp, viewerShown, signingOut, passwordUnverified, reachedDesktop;
     bool explicitExit, reclaimedOrphan;
-    long signOutStarted, childSince;
+    long signOutStarted, childSince, lastBackdropAt;
     bool HelperStarting { get { return clock.ElapsedMilliseconds - childSince < 60000; } }
     int lastState;
     HostSnapshot host = new HostSnapshot(HostState.Waiting, "Start the Annex desktop to check its Sunshine instance.", 0);
@@ -58,8 +59,14 @@ sealed class LauncherApplication : IDisposable
         menu.Items.Add("Exit Annex (ends session)", null, delegate { explicitExit = true; window.BeginInvoke(new Action(window.Close)); });
         tray.ContextMenuStrip = menu; tray.DoubleClick += delegate { Show(); };
         window.ConnectRequested += delegate { Connect(); };
+        window.CancelConnectRequested += delegate { CancelConnect(); };
         window.ReconnectRequested += delegate { Reconnect(); };
+        window.InputModeChanged += allow => { if (ocx != null && State() == 1) RdpInputSettings.Apply(ocx, allow); };
         window.StartHostRequested += delegate { ConfirmStart(); };
+        window.StopHostRequested += delegate {
+            if (!string.IsNullOrEmpty(selection) && selection != HostSelection.NoneId && StillConnected(child))
+                RequestHost(new AgentRequest { Command = "STOP_HOST", SelectionId = selection });
+        };
         window.SettingsRequested += delegate {
             string url = LauncherPolicy.SettingsUrl(host);
             if (url != null && StillConnected(child) && TryOpen(url))
@@ -81,6 +88,8 @@ sealed class LauncherApplication : IDisposable
         window.ResolutionSelected += (w, h) => ApplyDisplayPreset(w, h);
         window.BrowseHostRequested += delegate { BrowseHost(); };
         window.OpenAppRequested += delegate { OpenApps(); };
+        window.QuickAppsRequested += delegate { RefreshQuickApps(); };
+        window.QuickAppLaunchRequested += id => LaunchQuickApp(id);
         window.InstallRequested += name => {
             if (name == "Sunshine" && File.Exists(Path.Combine(root, "scripts", "install-sunshine.ps1"))) { InstallSunshine(); return; }
             string url = name == "Sunshine" ? "https://github.com/LizardByte/Sunshine/releases" : name == "Apollo" ? "https://github.com/ClassicOldSong/Apollo/releases" : null;
@@ -105,19 +114,43 @@ sealed class LauncherApplication : IDisposable
                     if (!confirmExit) { e.Cancel = true; return; }
                 }
             }
-            ending = true; wantReconnect = false; requests.Close(); timer.Stop(); watch.Stop(); tray.Visible = false;
-            try { if (State() != 0) ocx.Disconnect(); } catch { }
-            try { Program.LogoffAllUserChildSessions(true); } catch (Exception ex) { Program.Log("exit cleanup: " + ex.Message); }
+            ending = true; wantReconnect = false; userReconnecting = false; requests.Close(); timer.Stop(); watch.Stop(); tray.Visible = false;
+            // Capture a privacy-safe pre-blurred backdrop while still visible, then hide UI and trigger
+            // a single-wave non-blocking child logoff (skipping separate ocx.Disconnect first so Windows
+            // tears down the session and RdpIdd together instead of firing two separate PnP disruption waves).
+            CaptureBackdropSnapshot();
+            try { window.HideOverlaysForExit(); window.Hide(); } catch { }
+            int loggedOff = 0;
+            try { loggedOff = Program.LogoffAllUserChildSessions(false); } catch (Exception ex) { Program.Log("exit cleanup: " + ex.Message); }
+            if (loggedOff == 0) {
+                try { if (State() != 0) ocx.Disconnect(); } catch { }
+            }
+            if (rdp != null) {
+                try { window.DetachViewer(rdp); rdp.Dispose(); } catch { }
+                rdp = null; ocx = null;
+            }
         };
         window.Shown += delegate {
             DiscoverBeforeConnect();
             if (setupReady && !ending && State() == 0 && Program.LoadPassword() != null)
                 window.BeginInvoke(new Action(Connect));
         };
-        watch.Tick += delegate { if (viewerShown && !ending && State() != 1) { viewerShown = false; window.ShowGuidance("One moment...", "Checking the Annex desktop."); } };
+        watch.Tick += delegate {
+            if (ending) return;
+            int st = State();
+            if (viewerShown && st != 1) {
+                viewerShown = false;
+                window.ShowGuidance(userReconnecting ? "Reconnecting..." : "One moment...", "Checking the Annex desktop.");
+            }
+            if (userReconnecting && st == 0) {
+                userReconnecting = false;
+                Connect();
+            }
+        };
         timer.Tick += delegate { long t = clock.ElapsedMilliseconds; Poll(); long took = clock.ElapsedMilliseconds - t; if (took > 300) Program.Log("slow poll: " + took + " ms"); };
         DisplaySettings initialDisplay = LoadDisplaySettings();
         window.SetDisplayResolution(initialDisplay.Width, initialDisplay.Height);
+        window.SetBackdropPath(BackdropPath());
         string rememberedHost = HostSelectionStore.Load(Path.Combine(root, "host-selection.txt"));
         if (rememberedHost == HostSelection.NoneId) {
             selection = HostSelection.NoneId;
@@ -190,20 +223,50 @@ sealed class LauncherApplication : IDisposable
         } catch (Exception ex) { Program.Log("display.cfg: " + ex.Message); }
         return display;
     }
+    string BackdropPath() { return Path.Combine(root, "stage-backdrop.png"); }
+    void CaptureBackdropSnapshot()
+    {
+        if (rdp == null || State() != 1 || !window.Visible || window.ParkedInTray) return;
+        string path = BackdropPath();
+        if (rdp.CaptureBlurredBackdrop(path)) {
+            lastBackdropAt = clock.ElapsedMilliseconds;
+            window.SetBackdropPath(path);
+        }
+    }
     void ApplyDisplayPreset(int width, int height)
     {
         try {
             DisplaySettings updated = LoadDisplaySettings().WithResolution(width, height);
             File.WriteAllText(Path.Combine(root, "display.cfg"), updated.Format(), new System.Text.UTF8Encoding(false));
             window.SetDisplayResolution(updated.Width, updated.Height);
-            window.SetNotice("Guest resolution set to " + updated.Width + "x" + updated.Height + ".");
+            if (State() == 1 && ocx != null) {
+                try {
+                    uint desktopScale = updated.Scale > 0 ? (uint)updated.Scale : 100u;
+                    // Valid physical mm (338x190) required by IMsRdpClient9::UpdateSessionDisplaySettings.
+                    ocx.UpdateSessionDisplaySettings((uint)updated.Width, (uint)updated.Height, 338u, 190u, 0u, desktopScale, 100u);
+                    if (rdp != null) rdp.RefreshSmartSizing();
+                    window.SetNotice("Guest resolution updated to " + updated.Width + " × " + updated.Height + ".");
+                    return;
+                } catch (Exception ex) {
+                    Program.Log("in-place display update failed, reconnecting: " + ex.Message);
+                }
+            }
+            window.SetNotice("Guest resolution set to " + updated.Width + " × " + updated.Height + ".");
             if (State() != 0) Reconnect();
         } catch (Exception ex) { window.SetNotice("Could not save display.cfg: " + ex.Message); }
     }
+    void CancelConnect()
+    {
+        if (ending) return;
+        wantReconnect = false;
+        userReconnecting = false;
+        try { if (State() != 0) ocx.Disconnect(); } catch { }
+        ReturnToStart("");
+    }
     void Connect()
     {
-        if (ending || !setupReady) return;
-        if (State() == 1) { Show(); if (window.InputMode == ViewerInputMode.Takeover) rdp.Focus(); return; }
+        if (ending || !setupReady || connectInProgress) return;
+        if (State() == 1) { Show(); if (window.InputMode == ViewerInputMode.Takeover && rdp != null) rdp.FocusInput(); return; }
         if (State() != 0) return;
         string account = Environment.MachineName + @"\" + Environment.UserName;
         if (password == null) password = Program.LoadPassword();
@@ -214,6 +277,7 @@ sealed class LauncherApplication : IDisposable
             passwordUnverified = true;
         }
         reachedDesktop = false; disconnectReason = 0;
+        connectInProgress = true;
         try {
             if (rdp == null) {
                 rdp = new RdpBox(); window.AttachViewer(rdp); ocx = rdp.EnsureOcx();
@@ -221,7 +285,17 @@ sealed class LauncherApplication : IDisposable
                 // work" prompt would block the viewer, and whatever is typed there never reaches Annex.
                 try { ((IMsRdpClientNonScriptable5)ocx).put_AllowPromptingForCredentials(false); }
                 catch (Exception ex) { Program.Log("credential prompt setting: " + ex.Message); }
-                try { disconnectEvents = new AxHost.ConnectionPointCookie(ocx, new RdpDisconnectSink(reason => { disconnectReason = reason; Program.Log("viewer disconnect reason " + reason); }), typeof(IRdpClientEvents)); }
+                try {
+                    disconnectEvents = new AxHost.ConnectionPointCookie(ocx, new RdpDisconnectSink(
+                        reason => { disconnectReason = reason; Program.Log("viewer disconnect reason " + reason); },
+                        (w, h) => {
+                            if (window.IsDisposed || rdp == null) return;
+                            rdp.RefreshSmartSizing();
+                            window.BeginInvoke(new Action(delegate {
+                                if (!window.IsDisposed && rdp != null) rdp.RefreshSmartSizing();
+                            }));
+                        }), typeof(IRdpClientEvents));
+                }
                 catch (Exception ex) { Program.Log("disconnect events: " + ex.Message); }
                 scale = new RdpScaleSettings(name => { object value; ((IMsRdpExtendedSettings)ocx).get_Property(name, out value); return value; }, (name, value) => { ((IMsRdpExtendedSettings)ocx).put_Property(name, ref value); });
             }
@@ -237,8 +311,17 @@ sealed class LauncherApplication : IDisposable
             try { ocx.AdvancedSettings9.AuthenticationLevel = 0; } catch { }
             try { ocx.AdvancedSettings9.EnableAutoReconnect = true; } catch { }
             try { ocx.AdvancedSettings9.GrabFocusOnConnect = false; } catch { }
+            // Disable unused RDP device redirection channels (keep audio redirection intact for local playback and Sunshine/Apollo capture).
+            try { ocx.AdvancedSettings9.RedirectPrinters = false; } catch { }
+            try { ocx.AdvancedSettings9.RedirectDrives = false; } catch { }
+            try { ocx.AdvancedSettings9.RedirectPorts = false; } catch { }
+            try { ocx.AdvancedSettings9.RedirectSmartCards = false; } catch { }
+            try { ocx.AdvancedSettings9.RedirectPOSDevices = false; } catch { }
             object valueChild = true; ((IMsRdpExtendedSettings)ocx).put_Property("ConnectToChildSession", ref valueChild);
             try { object valueHw = true; ((IMsRdpExtendedSettings)ocx).put_Property("EnableHardwareMode", ref valueHw); } catch { }
+            // EnableZoom allows SmartSizing to scale UP beyond DesktopWidth x DesktopHeight (e.g. 1080p guest on 4K fullscreen)
+            // instead of capping at 1:1 with a grey border.
+            try { object valueZoom = true; ((IMsRdpExtendedSettings)ocx).put_Property("EnableZoom", ref valueZoom); } catch { }
             lastAttempt = clock.ElapsedMilliseconds; wantReconnect = true;
             window.SetSession("Connecting...", "Opening the second Windows desktop. Keep the viewer attached during your stream.", false, true);
             viewerShown = false; window.ShowGuidance("Connecting...", "Opening your Annex desktop. This takes a few seconds.");
@@ -253,13 +336,29 @@ sealed class LauncherApplication : IDisposable
             window.SetNotice("Check your Windows password, session support, and launcher.log, then try again.");
             if (ocx == null && rdp != null) { window.DetachViewer(rdp); rdp.Dispose(); rdp = null; }
         }
+        finally {
+            connectInProgress = false;
+        }
     }
     void Reconnect()
     {
         if (ending || !setupReady) return;
         requests.Update(0, false); child = 0; DropPending();
-        try { if (State() != 0) { wantReconnect = true; ocx.Disconnect(); lastAttempt = clock.ElapsedMilliseconds - 6001; } else Connect(); }
-        catch (Exception ex) { window.SetNotice("Reconnect failed: " + ex.Message); }
+        try {
+            if (State() != 0) {
+                CaptureBackdropSnapshot();
+                userReconnecting = true;
+                wantReconnect = true;
+                ocx.Disconnect();
+                lastAttempt = clock.ElapsedMilliseconds - 6001;
+            } else {
+                userReconnecting = false;
+                Connect();
+            }
+        } catch (Exception ex) {
+            userReconnecting = false;
+            window.SetNotice("Reconnect failed: " + ex.Message);
+        }
     }
     void Poll()
     {
@@ -271,19 +370,26 @@ sealed class LauncherApplication : IDisposable
         }
         if (ending || !setupReady) return;
         int state = State(); uint actual = 0;
-        if (state == 0 && lastState != 0 && SignedOut()) { lastState = state; return; }
+        if (state == 0 && lastState != 0 && !userReconnecting && SignedOut()) { lastState = state; return; }
         if (state == 0 && !reachedDesktop && SignInFailure.IsSignInFailure(disconnectReason)) { lastState = state; SignInRefused(disconnectReason); return; }
         if (state == 0 && passwordUnverified && !reachedDesktop && clock.ElapsedMilliseconds - lastAttempt > 3000) { lastState = state; SignInFailed(); return; }
         if (state == 1 && !reachedDesktop) {
-            reachedDesktop = true; reclaimedOrphan = false;
+            reachedDesktop = true; reclaimedOrphan = false; userReconnecting = false;
             // Replace any earlier "Sign-in failed" notice.
             window.SetNotice((passwordUnverified ? "Signed in. Your password is saved for next time." : "Signed in.") + (graphicsNotice != null ? " " + graphicsNotice : ""));
             if (passwordUnverified) { Program.SavePassword(password); passwordUnverified = false; }
         }
         lastState = state;
         // The RDP control flashes white/green while it initialises; keep the placeholder up until it is connected.
-        if (state == 1 && !viewerShown) { viewerShown = true; window.RevealViewer(); }
+        if (state == 1 && !viewerShown) {
+            viewerShown = true;
+            window.RevealViewer();
+            RdpInputSettings.Apply(ocx, window.InputMode == ViewerInputMode.Takeover);
+        }
         else if (state != 1 && viewerShown) { viewerShown = false; window.ShowGuidance("Reconnecting...", "The viewer lost its connection. Your Annex desktop and its apps keep running."); }
+        if (state == 1 && viewerShown && (lastBackdropAt == 0 || clock.ElapsedMilliseconds - lastBackdropAt > 45000)) {
+            CaptureBackdropSnapshot();
+        }
         if (state == 1) {
             window.SetOrphanedSession(false);
             uint found;
@@ -301,7 +407,7 @@ sealed class LauncherApplication : IDisposable
         else if (wantReconnect) window.SetSession("Reconnecting...", "The viewer disconnected. Your Annex desktop may still be running.", false, true);
         bool shouldPollHost = selection != HostSelection.NoneId || syncedNoneChild != child;
         if (state == 1 && child != 0 && !inFlight && !promptOpen && shouldPollHost) RequestHost(new AgentRequest { Command = "STATUS" }, true);
-        if (state == 0 && wantReconnect && clock.ElapsedMilliseconds - lastAttempt > 6000) Connect();
+        if (state == 0 && wantReconnect && !connectInProgress && clock.ElapsedMilliseconds - lastAttempt > 6000) Connect();
     }
     // Routine status polls are quiet: they don't disable the buttons while the helper answers.
     // A user action that arrives while a request is running (often the silent 2 s status poll) waits for it instead of being dropped.
@@ -317,6 +423,11 @@ sealed class LauncherApplication : IDisposable
         try {
             AgentReply result = await Task.Run(() => client.Request(requestedChild, request));
             if (!window.IsDisposed && requests.Accepts(token, requestedChild) && StillConnected(requestedChild)) {
+                bool helperDown = result.Status.State == HostState.Unavailable || result.Status.State == HostState.Checking;
+                if (helperDown && (result.Hosts == null || result.Hosts.Length == 0) && knownHosts.Length > 0)
+                    result.Hosts = knownHosts;
+                if (helperDown && string.IsNullOrEmpty(result.SelectionId) && !string.IsNullOrEmpty(selection))
+                    result.SelectionId = selection;
                 selection = result.SelectionId; requests.Select(selection); selectedName = "host";
                 knownHosts = result.Hosts ?? new AgentHost[0];
                 foreach (AgentHost item in knownHosts) if (item.Id == selection) selectedName = item.Name;
@@ -359,13 +470,27 @@ sealed class LauncherApplication : IDisposable
         try {
             var found = await Task.Run(() => HostDiscovery.Find(root, new NativeHostDiscovery()));
             if (ending || window.IsDisposed || child != 0 || State() != 0) return;
+            var localHosts = new System.Collections.Generic.List<AgentHost>();
+            foreach (HostInstallation inst in found.Installations) {
+                if (!HostSelection.Usable(inst)) continue;
+                localHosts.Add(new AgentHost {
+                    Id = HostProfiles.Digest("preconnect|" + inst.Id),
+                    Name = inst.DisplayName,
+                    Path = HostInstallation.Limit(inst.ExecutablePath, 1024),
+                    Version = inst.Version
+                });
+            }
+            knownHosts = localHosts.ToArray();
             string saved = HostSelectionStore.Load(Path.Combine(root, "host-selection.txt"));
+            string diag = HostInstallation.Limit(string.Join(" ", found.Diagnostics), 512);
             if (saved == HostSelection.NoneId) {
                 selection = HostSelection.NoneId;
                 host = LauncherPolicy.LocalOnlySnapshot();
-                window.SetDiscovery(new AgentReply { SelectionId = HostSelection.NoneId, Status = host, Diagnostic = HostInstallation.Limit(string.Join(" ", found.Diagnostics), 512) });
+                window.SetDiscovery(new AgentReply { SelectionId = HostSelection.NoneId, Hosts = knownHosts, Status = host, Diagnostic = diag });
             } else {
-                window.SetDiscovery(new AgentReply { Status = LauncherPolicy.DiscoverySnapshot(found, false), Diagnostic = HostInstallation.Limit(string.Join(" ", found.Diagnostics), 512) });
+                var choice = HostSelection.Choose(found.Installations, saved, null);
+                string preSel = choice.Selected != null ? HostProfiles.Digest("preconnect|" + choice.Selected.Id) : (knownHosts.Length == 0 ? HostSelection.NoneId : "");
+                window.SetDiscovery(new AgentReply { SelectionId = preSel, Hosts = knownHosts, Status = LauncherPolicy.DiscoverySnapshot(found, false), Diagnostic = diag });
             }
             string registered = InstallationIdentity.Load(); if (registered != null && !InstallationIdentity.SameRoot(registered, root)) window.SetNotice("The helper is registered for " + registered + ". Open that folder's EXE, or use Setup / repair to register this folder.");
         } catch (Exception ex) { if (!window.IsDisposed) window.SetNotice("Host discovery did not finish: " + ex.Message); }
@@ -436,13 +561,58 @@ sealed class LauncherApplication : IDisposable
         };
         appWindow.Show(window); RequestApps(new AgentRequest { Command = "LIST_APPS" });
     }
+    async void RefreshQuickApps()
+    {
+        if (ending || !StillConnected(child)) return;
+        if (knownApps.Length > 0) window.SetQuickApps(knownApps, "");
+        else window.SetQuickApps(new AgentApp[0], "Loading apps...");
+        if (inFlight) return;
+        uint target = child; int token = requests.Generation; inFlight = true;
+        try {
+            AgentReply reply = await Task.Run(() => client.Request(target, new AgentRequest { Command = "LIST_APPS" }));
+            if (!window.IsDisposed && requests.Accepts(token, target) && StillConnected(target)) {
+                knownApps = reply.Apps ?? new AgentApp[0];
+                string msg = reply.Status.State == HostState.Unavailable ? reply.Status.Message : reply.Diagnostic;
+                window.SetQuickApps(knownApps, msg);
+            }
+        } catch (Exception ex) {
+            if (!window.IsDisposed && knownApps.Length == 0) window.SetQuickApps(new AgentApp[0], ex.Message);
+        } finally { inFlight = false; }
+        FlushPending();
+    }
+    async void LaunchQuickApp(string appId)
+    {
+        if (ending || string.IsNullOrEmpty(appId) || !StillConnected(child)) return;
+        if (inFlight) { pendingRequest = new AgentRequest { Command = "LAUNCH_APP", AppId = appId }; return; }
+        uint target = child; int token = requests.Generation; inFlight = true; window.SetBusy(true);
+        try {
+            AgentReply reply = await Task.Run(() => client.Request(target, new AgentRequest { Command = "LAUNCH_APP", AppId = appId }));
+            if (!window.IsDisposed && requests.Accepts(token, target) && StillConnected(target)) {
+                if (reply.Apps != null && reply.Apps.Length > 0) {
+                    knownApps = reply.Apps;
+                    window.SetQuickApps(knownApps, "");
+                }
+                if (reply.Status.State == HostState.Unavailable) window.SetNotice(reply.Status.Message);
+                else if (!string.IsNullOrEmpty(reply.Diagnostic)) window.SetNotice(reply.Diagnostic);
+            }
+        } catch (Exception ex) {
+            if (!window.IsDisposed && !ending) window.SetNotice("Could not launch app: " + ex.Message);
+        } finally { inFlight = false; if (!window.IsDisposed) window.SetBusy(false); }
+        FlushPending();
+    }
     async void RequestApps(AgentRequest request) {
         if (ending || appWindow == null || appWindow.IsDisposed || !StillConnected(child)) return;
         if (inFlight) { appWindow.SetApps(new AgentApp[0], "A host/app check is in progress. Choose Refresh apps in a moment."); return; }
         uint target = child; int token = requests.Generation; var picker = appWindow; inFlight = true; window.SetBusy(true);
         try {
             AgentReply reply = await Task.Run(() => client.Request(target, request));
-            if (!picker.IsDisposed && requests.Accepts(token, target) && StillConnected(target)) picker.SetApps(reply.Apps, reply.Status.State == HostState.Unavailable ? reply.Status.Message : reply.Diagnostic);
+            if (!picker.IsDisposed && requests.Accepts(token, target) && StillConnected(target)) {
+                if (reply.Apps != null && reply.Apps.Length > 0) {
+                    knownApps = reply.Apps;
+                    window.SetQuickApps(knownApps, "");
+                }
+                picker.SetApps(reply.Apps, reply.Status.State == HostState.Unavailable ? reply.Status.Message : reply.Diagnostic);
+            }
         } catch (Exception ex) { if (!picker.IsDisposed) picker.SetApps(new AgentApp[0], ex.Message); }
         finally { inFlight = false; if (!window.IsDisposed) window.SetBusy(false); }
         FlushPending();
@@ -495,7 +665,7 @@ sealed class LauncherApplication : IDisposable
         host = new HostSnapshot(HostState.Waiting, "Start the Annex desktop to check its host.", 0); window.SetHost(host);
         window.SetEnding(false);
         window.SetSession("Not connected", "Start a separate desktop for your stream. Keep this viewer attached while playing.", false, true);
-        window.ShowGuidance("Your stream's own desktop", "Start a second Windows desktop for games and apps. Your streaming host shares that desktop with your client while you keep using this one.");
+        window.ShowGuidance("Annex desktop", "");
         if (appWindow != null && !appWindow.IsDisposed) appWindow.Close();
         window.SetNotice(notice);
     }
@@ -521,12 +691,12 @@ sealed class LauncherApplication : IDisposable
             ReturnToStart("The Annex desktop was signed out. Start a new one when you're ready.");
             return;
         }
-        bool previousReconnect = wantReconnect; ending = true; wantReconnect = false; requests.Update(0, false); DropPending(); window.SetEnding(true);
+        bool previousReconnect = wantReconnect; ending = true; wantReconnect = false; userReconnecting = false; requests.Update(0, false); DropPending(); window.SetEnding(true);
+        CaptureBackdropSnapshot();
         // Cover the viewer first: it paints white while the desktop signs out.
         viewerShown = false; window.ShowGuidance("Signing out...", "Closing the Annex desktop and the apps running in it."); window.Update();
         try {
             new ChildSessionController(Program.GetChildSessionId, Program.LogoffChildSession).EndConfirmedSession(approval.Child, (uint)HostNative.CurrentSession(), HostNative.WTSGetActiveConsoleSessionId());
-            Program.LogoffAllUserChildSessions(false);
             signingOut = true; signOutStarted = clock.ElapsedMilliseconds;
             window.SetNotice("Signing out the Annex desktop...");
         }

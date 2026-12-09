@@ -12,7 +12,6 @@ sealed class ChildAppWindow : Form
 {
     readonly ListBox list; readonly AnnexButton open, browse, refresh; readonly Label detail; readonly TextBox search;
     readonly Dictionary<string, Bitmap> icons = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
-    readonly Font nameFont, pathFont;
     AgentApp[] apps = new AgentApp[0];
     int hover = -1;
     bool available = true;
@@ -24,7 +23,7 @@ sealed class ChildAppWindow : Form
         Text = "Open an app in Annex"; Font = new Font("Segoe UI", 9.5f); AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new SizeF(96, 96);
         ClientSize = new Size(600, 520); MinimumSize = new Size(480, 420); StartPosition = FormStartPosition.CenterParent; BackColor = Theme.Background; ForeColor = Theme.Text;
         Theme.DarkChrome(this);
-        nameFont = new Font("Segoe UI Semibold", 10.5f); pathFont = new Font("Segoe UI", 8.5f);
+        float initScale = Theme.Scale(this);
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(22, 20, 22, 18), ColumnCount = 1, RowCount = 5, BackColor = Theme.Background };
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -42,7 +41,8 @@ sealed class ChildAppWindow : Form
         search.KeyDown += (s, e) => { if (e.KeyCode == Keys.Down && list.Items.Count > 0) { list.Focus(); if (list.SelectedIndex < 0) list.SelectedIndex = 0; e.Handled = true; } };
         layout.Controls.Add(searchField, 0, 1);
 
-        list = new ListBox { Dock = DockStyle.Fill, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = 54, BorderStyle = BorderStyle.None, BackColor = Theme.Background, ForeColor = Theme.Text, IntegralHeight = false, AccessibleName = "Installed apps", Margin = new Padding(0, 0, 0, 10) };
+        list = new ListBox { Dock = DockStyle.Fill, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = (int)Math.Round(54 * initScale), BorderStyle = BorderStyle.None, BackColor = Theme.Background, ForeColor = Theme.Text, IntegralHeight = false, AccessibleName = "Installed apps", Margin = new Padding(0, 0, 0, 10) };
+        HandleCreated += delegate { list.ItemHeight = (int)Math.Round(54 * Theme.Scale(this)); };
         Theme.DarkScrollbars(list);
         list.DrawItem += DrawApp;
         list.MouseMove += (s, e) => { int index = list.IndexFromPoint(e.Location); if (index != hover) { hover = index; list.Invalidate(); } };
@@ -99,7 +99,7 @@ sealed class ChildAppWindow : Form
         using (var back = new SolidBrush(Theme.Background)) g.FillRectangle(back, e.Bounds);
         if (e.Index < 0 || e.Index >= list.Items.Count) return;
         var app = (AgentApp)list.Items[e.Index];
-        float s = DeviceDpi / 96f;
+        float s = Theme.Scale(this);
         bool selected = (e.State & DrawItemState.Selected) != 0;
         var card = new RectangleF(e.Bounds.X + 0.5f, e.Bounds.Y + 2.5f, e.Bounds.Width - 2f, e.Bounds.Height - 5f);
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -108,14 +108,16 @@ sealed class ChildAppWindow : Form
                 using (var fill = new SolidBrush(selected ? Theme.SurfaceHover : Theme.Card)) g.FillPath(fill, path);
                 using (var pen = new Pen(selected ? Theme.Accent : Theme.Border)) g.DrawPath(pen, path);
             }
-        int iconSize = (int)(32 * s), left = e.Bounds.X + (int)(12 * s);
+        int iconSize = (int)Math.Round(32 * s), left = e.Bounds.X + (int)Math.Round(12 * s);
         var iconBox = new Rectangle(left, e.Bounds.Y + (e.Bounds.Height - iconSize) / 2, iconSize, iconSize);
         Bitmap bitmap = IconFor(app.Path);
         if (bitmap != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(bitmap, iconBox); }
         else using (var path = Theme.Rounded(iconBox, 7 * s)) using (var fill = new SolidBrush(Theme.Surface)) g.FillPath(fill, path);
-        int textLeft = iconBox.Right + (int)(12 * s), width = e.Bounds.Right - textLeft - (int)(12 * s);
-        TextRenderer.DrawText(g, app.Name, nameFont, new Rectangle(textLeft, e.Bounds.Y + (int)(8 * s), width, (int)(20 * s)), Theme.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        TextRenderer.DrawText(g, app.Path, pathFont, new Rectangle(textLeft, e.Bounds.Y + (int)(28 * s), width, (int)(18 * s)), Theme.Faint, TextFormatFlags.PathEllipsis | TextFormatFlags.NoPrefix);
+        int textLeft = iconBox.Right + (int)Math.Round(12 * s), width = Math.Max(40, e.Bounds.Right - textLeft - (int)Math.Round(12 * s));
+        Font rowNameFont = HudFonts.Get("Segoe UI Semibold", 13.5f, FontStyle.Regular, s);
+        Font rowPathFont = HudFonts.Get("Segoe UI", 11.5f, FontStyle.Regular, s);
+        TextRenderer.DrawText(g, app.Name, rowNameFont, new Rectangle(textLeft, e.Bounds.Y + (int)Math.Round(8 * s), width, (int)Math.Round(21 * s)), Theme.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, app.Path, rowPathFont, new Rectangle(textLeft, e.Bounds.Y + (int)Math.Round(29 * s), width, (int)Math.Round(17 * s)), Theme.Faint, TextFormatFlags.PathEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
     }
 
     public void SetAvailable(bool value) { available = value; list.Enabled = browse.Enabled = refresh.Enabled = search.Enabled = value; UpdateOpen(); if (!value) detail.Text = "Connect the Annex desktop before opening an app."; }
@@ -128,7 +130,7 @@ sealed class ChildAppWindow : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { foreach (var bitmap in icons.Values) if (bitmap != null) bitmap.Dispose(); nameFont.Dispose(); pathFont.Dispose(); }
+        if (disposing) { foreach (var bitmap in icons.Values) if (bitmap != null) bitmap.Dispose(); }
         base.Dispose(disposing);
     }
 }

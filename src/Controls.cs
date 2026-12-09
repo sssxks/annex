@@ -34,8 +34,8 @@ sealed class PairingSteps : Control
     }
 
     bool Numbered { get { return steps.Length == Titles.Length; } }
-    int Columns { get { return !Numbered ? 1 : Width >= 760 * DeviceDpi / 96 ? 4 : 2; } }
-    float S { get { return DeviceDpi / 96f; } }
+    int Columns { get { return !Numbered ? 1 : Width >= 760 * Theme.Dpi(this) / 96 ? 4 : 2; } }
+    float S { get { return Theme.Scale(this); } }
     int Gap { get { return (int)(12 * S); } }
     int Pad { get { return (int)(14 * S); } }
     int Circle { get { return (int)(26 * S); } }

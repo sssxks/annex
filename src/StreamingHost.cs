@@ -237,6 +237,27 @@ sealed class HostController
             return new HostSnapshot(HostState.Starting, "Starting Sunshine. Check the Annex desktop for the Windows elevation prompt.", current.BasePort);
         }
     }
+
+    public HostSnapshot RequestStop()
+    {
+        lock (gate)
+        {
+            if (starting || !File.Exists(config.ConfigPath)) return Inspect();
+            int port;
+            try { port = HostConfiguration.ParsePort(File.ReadAllText(config.ConfigPath)); }
+            catch (Exception) { return Inspect(); }
+            try {
+                foreach (HostProcess process in processes()) {
+                    if (process.InspectionDenied || process.SessionId != sessionId || !SamePath(process.ExecutablePath, config.ExecutablePath)) continue;
+                    if (profile != null && !OwnProcess(process, port)) continue;
+                    EndStalled(process);
+                }
+                webSeenProcess = 0;
+                lastError = null;
+            } catch (Exception ex) { lastError = "Could not stop host: " + ex.Message; }
+            return Inspect();
+        }
+    }
 }
 
 static class TcpListeners

@@ -43,10 +43,10 @@ static class AgentCodec
     internal static bool IsSelectionId(string id) { return id == HostSelection.NoneId || IsId(id); }
     static void Validate(AgentRequest request) {
         if (request == null || request.Version != 2) throw new InvalidDataException("Helper upgrade/repair required: expected protocol version 2.");
-        if (!new[] { "HELLO", "STATUS", "SELECT_HOST", "START_HOST", "LIST_APPS", "REGISTER_APP", "LAUNCH_APP" }.Contains(request.Command)) throw new InvalidDataException("Unknown helper command.");
+        if (!new[] { "HELLO", "STATUS", "SELECT_HOST", "START_HOST", "STOP_HOST", "LIST_APPS", "REGISTER_APP", "LAUNCH_APP" }.Contains(request.Command)) throw new InvalidDataException("Unknown helper command.");
         if (!IsSelectionId(request.SelectionId) || !IsId(request.AppId) || request.ExecutablePath == null || request.ExecutablePath.Length > 2048 || request.ExecutablePath.IndexOf('\0') >= 0) throw new InvalidDataException("Invalid helper payload.");
         if (request.Command == "SELECT_HOST" && request.SelectionId.Length == 0) throw new InvalidDataException("Host selection is required.");
-        if (request.Command == "START_HOST" && (request.SelectionId.Length == 0 || request.SelectionId == HostSelection.NoneId)) throw new InvalidDataException("Host selection is required.");
+        if ((request.Command == "START_HOST" || request.Command == "STOP_HOST") && (request.SelectionId.Length == 0 || request.SelectionId == HostSelection.NoneId)) throw new InvalidDataException("Host selection is required.");
         if (request.Command != "REGISTER_APP" && request.ExecutablePath.Length != 0) throw new InvalidDataException("Unexpected executable field.");
         if (request.Command != "LAUNCH_APP" && request.AppId.Length != 0) throw new InvalidDataException("Unexpected app identity.");
         if (request.Command == "LAUNCH_APP" && request.AppId.Length == 0) throw new InvalidDataException("App identity is required.");
@@ -136,6 +136,10 @@ sealed class AgentService
                     if (!isChild()) reply.Status = new HostSnapshot(HostState.Unavailable, "This helper is not in the actual Annex desktop. Reconnect or repair the helper.", 0);
                     else if (request.SelectionId != reply.SelectionId) reply.Diagnostic = "The host selection changed. Review the current host and confirm again.";
                     else reply.Status = controller.RequestStart();
+                } else if (request.Command == "STOP_HOST") {
+                    if (!isChild()) reply.Status = new HostSnapshot(HostState.Unavailable, "This helper is not in the actual Annex desktop. Reconnect or repair the helper.", 0);
+                    else if (request.SelectionId != reply.SelectionId) reply.Diagnostic = "The host selection changed. Review the current host and confirm again.";
+                    else reply.Status = controller.RequestStop();
                 }
                 if (request.Command == "SELECT_HOST") HostSelectionStore.Save(Path.Combine(root, "host-selection.txt"), current.Id);
             } catch (Exception ex) { reply.Status = new HostSnapshot(HostState.Error, ex.Message, 0); }

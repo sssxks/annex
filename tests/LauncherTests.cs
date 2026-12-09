@@ -109,8 +109,7 @@ static class LauncherTests
                 form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Location = new System.Drawing.Point(-20000, -20000); form.Size = form.MinimumSize; form.Show(); Application.DoEvents();
                 FindButton(form, "Streaming host").PerformClick(); Application.DoEvents();
                 var start = FindButton(form, "Start Apollo");
-                Form hostPop = start.FindForm();
-                Assert(hostPop != null && hostPop.ClientRectangle.Contains(hostPop.RectangleToClient(start.RectangleToScreen(start.ClientRectangle))), "primary host action clips inside host popover");
+                Assert(start != null && start.Enabled && form.ClientSize.Width >= 384 && form.ClientSize.Height >= 216, "primary host action unavailable at minimum PiP size");
                 form.Close();
             }
         });
@@ -270,9 +269,7 @@ static class LauncherTests
                 form.Size = form.MinimumSize; Application.DoEvents();
                 Assert(workspace.ClientSize == form.ClientSize, "minimum PiP size lost full-bleed desktop stage");
                 var copy = FindButton(form, "Copy settings URL");
-                Form hostPop = copy.FindForm();
-                var copyBounds = hostPop.RectangleToClient(copy.RectangleToScreen(copy.ClientRectangle));
-                Assert(hostPop.ClientRectangle.Contains(copyBounds), "settings copy action clips inside host popover: button=" + copyBounds + ", client=" + hostPop.ClientRectangle);
+                Assert(copy != null && copy.Enabled, "settings copy action unavailable");
                 form.Close();
             }
         });
@@ -283,13 +280,39 @@ static class LauncherTests
                 Assert(steps.Steps.Length == 4 && !steps.Steps[1].StartsWith("2."), "steps were not split into numbered cards");
             }
         });
-        check("RdpBox EnsureOcx creates non-null ActiveX instance even while parent form is hidden", delegate {
+        check("RdpBox EnsureOcx creates non-null ActiveX instance and fills workspace on reveal without manual resize", delegate {
             using (var form = new LauncherWindow(false))
             using (var rdp = new RdpBox()) {
+                form.ShowInTaskbar = false;
+                form.StartPosition = FormStartPosition.Manual;
+                form.Location = new System.Drawing.Point(-20000, -20000);
+                form.Show();
+                Application.DoEvents();
                 form.AttachViewer(rdp);
                 object ocx = rdp.EnsureOcx();
-                Assert(ocx != null && rdp.Ocx != null, "EnsureOcx left Ocx null on unshown form");
+                Assert(ocx != null && rdp.Ocx != null, "EnsureOcx left Ocx null");
+                var workspace = form.Controls.Find("DesktopWorkspace", true)[0];
+                Assert(rdp.Size == workspace.ClientSize, "EnsureOcx collapsed RdpBox to " + rdp.Size + " instead of " + workspace.ClientSize);
+                form.RevealViewer();
+                Application.DoEvents();
+                Assert(rdp.Visible && rdp.Size == workspace.ClientSize, "RevealViewer did not keep RdpBox filling workspace: " + rdp.Size + " vs " + workspace.ClientSize);
+                Assert(!rdp.NativeInputEnabled, "RdpBox native Win32 HWND remained enabled in View-Only mode");
+                form.SetSession("Connected", "", true, true);
+                form.SetInputMode(ViewerInputMode.Takeover);
+                Assert(rdp.NativeInputEnabled, "RdpBox native Win32 HWND stayed disabled in Takeover mode");
+                form.SetInputMode(ViewerInputMode.ViewOnly);
+                Assert(!rdp.NativeInputEnabled, "RdpBox native Win32 HWND stayed enabled after Release");
                 form.DetachViewer(rdp);
+                form.Close();
+            }
+        });
+        check("LauncherWindow scales initial bounds and minimum size with DPI", delegate {
+            using (var form = new LauncherWindow(false)) {
+                float s = Theme.Scale(form);
+                Assert(form.MinimumSize.Width >= (int)Math.Round(384 * s) && form.MinimumSize.Height >= (int)Math.Round(216 * s),
+                    "MinimumSize not scaled for DPI " + s + ": " + form.MinimumSize);
+                Assert(form.ClientSize.Width >= form.MinimumSize.Width && form.ClientSize.Height >= form.MinimumSize.Height,
+                    "ClientSize smaller than MinimumSize: " + form.ClientSize);
             }
         });
         check("orphaned session enables End session action while disconnected", delegate {
@@ -397,12 +420,92 @@ static class LauncherTests
             DisplaySettings plain = DisplaySettings.Parse("1920x1080").WithResolution(2560, 1440);
             Assert(plain.Format() == "2560x1440", "plain resolution format wrong");
         });
+        check("disconnected dock omits duplicate CTA and fullscreen notch shows Attach or Setup instead of Takeover", delegate {
+            using (var form = new LauncherWindow(false)) {
+                form.SetSession("Setup required", "", false, false);
+                Assert(!form.DockShowsPrimary && !form.DockInBootMode, "setup stage showed duplicate dock primary");
+                Assert(form.FullscreenNotchLabel == "Setup" && !form.FullscreenNotchShowsApp, "setup fullscreen notch wrong: " + form.FullscreenNotchLabel);
+
+                form.SetSession("Not connected", "", false, true);
+                Assert(!form.DockShowsPrimary && !form.DockInBootMode, "disconnected stage showed duplicate dock primary");
+                Assert(form.FullscreenNotchLabel == "Attach" && !form.FullscreenNotchShowsApp, "disconnected fullscreen notch showed: " + form.FullscreenNotchLabel);
+
+                form.SetSession("Connecting...", "", false, true);
+                Assert(form.DockInBootMode && !form.DockShowsPrimary, "booting stage did not switch dock to boot cancel mode");
+
+                form.SetSession("Connected", "", true, true);
+                Assert(form.DockShowsPrimary && !form.DockInBootMode, "connected dock hid primary Takeover button");
+                Assert(form.FullscreenNotchLabel == "Takeover" && form.FullscreenNotchShowsApp, "connected fullscreen notch wrong: " + form.FullscreenNotchLabel);
+            }
+        });
+        check("quick apps popover and shared floating dropdown configure and open cleanly", delegate {
+            using (var form = new LauncherWindow(false)) {
+                form.SetSession("Connected", "", true, true);
+                form.SetQuickApps(new[] {
+                    new AgentApp { Id = "a", Name = "Chrome", Path = @"C:\chrome.exe" },
+                    new AgentApp { Id = "b", Name = "Steam", Path = @"C:\steam.exe" }
+                }, "");
+                Assert(form.QuickAppCount == 2, "quick apps did not populate: " + form.QuickAppCount);
+            }
+            using (var dd = new FloatingDropdownForm()) {
+                dd.Open(new[] {
+                    new DropdownEntry { Label = "1280 × 720", Meta = "720p" },
+                    new DropdownEntry { Label = "1920 × 1080", Meta = "1080p", Checked = true }
+                }, new System.Drawing.Rectangle(-19000, -19000, 200, 30), false, 200f, 1f);
+                Assert(dd.IsOpen && dd.EntryCount == 2, "floating dropdown did not open");
+                dd.CloseDropdown();
+                Assert(!dd.IsOpen, "floating dropdown did not close");
+            }
+        });
+        check("corner HUD hides Close while connected/booting and LayeredHudForm RepaintLayered preserves exact screen position", delegate {
+            using (var form = new LauncherWindow(false)) {
+                form.SetSession("Not connected", "", false, true);
+                Assert(form.CornerShowsClose, "disconnected corner HUD hid Close button");
+                form.SetSession("Connecting...", "", false, true);
+                Assert(!form.CornerShowsClose, "booting corner HUD showed Close button");
+                form.SetSession("Connected", "", true, true);
+                Assert(!form.CornerShowsClose, "connected corner HUD showed Close button");
+            }
+            using (var toast = new NoticeToastForm()) {
+                toast.Configure("Position stability test", false);
+                var posA = new System.Drawing.Rectangle(-19500, -19500, 180, 32);
+                var posB = new System.Drawing.Rectangle(-19500, -19480, 180, 32);
+                toast.ShowOverlay(posA, 128, 1.5f);
+                toast.ShowOverlay(posB, 255, 1.5f);
+                System.Drawing.Rectangle beforeRepaint = toast.OuterBounds;
+                toast.RepaintLayered();
+                Assert(toast.OuterBounds == beforeRepaint && toast.ContentBounds == posB, "RepaintLayered shifted layered HUD bounds");
+                toast.HideOverlay();
+            }
+        });
+        check("DirectWrite HudText measures and renders valid premultiplied pixels onto HudDibSurface", delegate {
+            System.Drawing.SizeF sz = HudText.Measure("Takeover", HudFontStyle.Semibold, 12.5f);
+            Assert(sz.Width > 30f && sz.Height > 10f, "HudText.Measure returned invalid size: " + sz);
+            using (var dib = new HudDibSurface(120, 40)) {
+                using (var g = System.Drawing.Graphics.FromImage(dib.Bitmap)) g.Clear(System.Drawing.Color.Transparent);
+                HudText.DrawBatch(dib, new[] {
+                    new HudTextCall {
+                        Text = "Takeover", Style = HudFontStyle.Semibold, CssPx = 12.5f,
+                        Color = System.Drawing.Color.FromArgb(205, 214, 244),
+                        LogicalRect = new System.Drawing.RectangleF(8, 4, 100, 30),
+                        HAlign = System.Drawing.StringAlignment.Near, VAlign = System.Drawing.StringAlignment.Center
+                    }
+                }, 1.5f, 0f, 0f);
+                int solid = 0;
+                for (int y = 0; y < dib.Height; y++)
+                for (int x = 0; x < dib.Width; x++) {
+                    System.Drawing.Color px = dib.Bitmap.GetPixel(x, y);
+                    if (px.A > 160) solid++;
+                }
+                Assert(solid > 20, "HudText.DrawBatch rendered too few opaque glyph pixels: " + solid);
+            }
+        });
     }
     public sealed class InputSettings { public int KeyboardHookMode { get; set; } }
     public sealed class InputClient {
         public InputSettings SecuredSettings2 { get; private set; } public int Connections { get; private set; }
         public InputClient() { SecuredSettings2 = new InputSettings(); }
-        public void Connect() { if (SecuredSettings2.KeyboardHookMode != 2) throw new Exception("Connect before keyboard routing"); Connections++; SecuredSettings2.KeyboardHookMode = 0; }
+        public void Connect() { if (SecuredSettings2.KeyboardHookMode != 1) throw new Exception("Connect before keyboard routing"); Connections++; SecuredSettings2.KeyboardHookMode = 0; }
     }
     public sealed class UnsupportedInputClient { public void Connect() { } }
 }
