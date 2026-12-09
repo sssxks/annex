@@ -16,7 +16,7 @@ try {
     if (Test-Path -LiteralPath $icon -PathType Leaf) { $compilerArgs += "/win32icon:$icon"; $compilerArgs += "/resource:$icon,Annex.app.ico" }
     $manifest = Join-Path $root 'app.manifest'
     if (Test-Path -LiteralPath $manifest -PathType Leaf) { $compilerArgs += "/win32manifest:$manifest" }
-    $compilerArgs += @(Get-ChildItem -LiteralPath (Join-Path $root 'src') -Filter '*.cs' | ForEach-Object FullName)
+    $compilerArgs += @(Get-ChildItem -LiteralPath (Join-Path $root 'src') -Recurse -File -Filter '*.cs' | Sort-Object FullName | ForEach-Object FullName)
     & $csc @compilerArgs
     if ($LASTEXITCODE -ne 0) { throw "Launcher compilation failed (exit code $LASTEXITCODE)." }
     Move-Item -LiteralPath $temporary -Destination $output -Force

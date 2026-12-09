@@ -3,6 +3,10 @@ using System.ComponentModel;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Annex.Platform;
+using Annex.Core;
+using Annex.Hud;
+using Annex.App;
 
 static class StreamingHostTests
 {

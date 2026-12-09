@@ -34,7 +34,7 @@ try {
         $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $fixture ('dist\' + $name)))
         try {
             $entries = @($zip.Entries | ForEach-Object FullName)
-            foreach ($required in @('README.md', 'LICENSE', 'app.manifest', 'src/Annex.cs', 'src/HudText.cs', 'src/SessionAgent.cs', 'tests/SignInTests.cs', 'installer/wizard-100.bmp', 'scripts/setup.ps1', 'scripts/build.ps1')) {
+            foreach ($required in @('README.md', 'LICENSE', 'app.manifest', 'src/App/Annex.cs', 'src/Hud/HudText.cs', 'src/Core/SessionAgent.cs', 'tests/SignInTests.cs', 'installer/wizard-100.bmp', 'scripts/setup.ps1', 'scripts/build.ps1')) {
                 Assert-True ($entries -ccontains $required) "Missing $required in $name"
             }
             foreach ($forbidden in @('cred.bin', 'launcher.log', 'display.cfg', '.git/config', '.superpowers/scratch.txt', '.impeccable/review/capture.png', 'Sunshine/Sunshine/sunshine.exe', 'src/scratch-secret.cs', 'tests/scratch.txt')) {

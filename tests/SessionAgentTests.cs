@@ -7,6 +7,10 @@ using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Annex.Platform;
+using Annex.Core;
+using Annex.Hud;
+using Annex.App;
 
 static class SessionAgentTests
 {

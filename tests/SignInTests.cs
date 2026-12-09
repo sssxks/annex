@@ -5,6 +5,10 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
+using Annex.Platform;
+using Annex.Core;
+using Annex.Hud;
+using Annex.App;
 
 // Sign-in failures (#3), hardware graphics setup (#4), and recovery paths fixed for 1.0.1.
 static class SignInTests

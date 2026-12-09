@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Annex.Platform;
+using Annex.Core;
+using Annex.Hud;
+using Annex.App;
 
 static class DesktopSetupTests
 {

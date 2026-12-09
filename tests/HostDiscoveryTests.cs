@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Annex.Platform;
+using Annex.Core;
+using Annex.Hud;
+using Annex.App;
 
 static class HostDiscoveryTests
 {

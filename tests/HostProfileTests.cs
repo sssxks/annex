@@ -4,6 +4,10 @@ using System.Linq;
 using System.Threading;
 using System.Net;
 using System.Net.Sockets;
+using Annex.Platform;
+using Annex.Core;
+using Annex.Hud;
+using Annex.App;
 
 static class HostProfileTests
 {

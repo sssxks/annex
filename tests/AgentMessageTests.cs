@@ -2,6 +2,10 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using Annex.Platform;
+using Annex.Core;
+using Annex.Hud;
+using Annex.App;
 
 static class AgentMessageTests
 {

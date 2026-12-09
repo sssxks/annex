@@ -1,5 +1,9 @@
 using System;
 using System.Windows.Forms;
+using Annex.Platform;
+using Annex.Core;
+using Annex.Hud;
+using Annex.App;
 
 static class LauncherTests
 {

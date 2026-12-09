@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using Annex.Platform;
+using Annex.Core;
+using Annex.Hud;
+using Annex.App;
 
 // Compiled with the production sources; no UI, logoff, or machine changes.
 static class RegressionTests
@@ -23,7 +27,7 @@ static class RegressionTests
 
     static Type RequiredType(string name)
     {
-        Type type = typeof(Program).Assembly.GetType(name);
+        Type type = typeof(Program).Assembly.GetType("Annex.Core." + name) ?? typeof(Program).Assembly.GetType(name);
         Assert(type != null, name + " is missing");
         return type;
     }
