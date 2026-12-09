@@ -1,26 +1,31 @@
-<# Creates release artifacts from an explicit source allowlist. Never runs setup. #>
+<# Creates release artifacts from git-tracked repository files. Never runs setup. #>
 [CmdletBinding()]
 param([switch]$SkipBuild)
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent)).TrimEnd('\')
 . (Join-Path $PSScriptRoot 'setup-common.ps1')
-$manifest = Join-Path $PSScriptRoot 'release-files.txt'
+$gitTop = (& git -C $root rev-parse --show-toplevel 2>$null)
+if ($LASTEXITCODE -ne 0 -or -not $gitTop -or [IO.Path]::GetFullPath($gitTop.Trim()).TrimEnd('\') -ine $root) {
+    throw "Release packaging requires a git checkout rooted at $root."
+}
+$tracked = @(& git -C $root -c core.quotepath=false ls-files)
+if ($LASTEXITCODE -ne 0) { throw 'git ls-files failed.' }
 $files = @()
-foreach ($line in [IO.File]::ReadAllLines($manifest)) {
+foreach ($line in $tracked) {
     $relative = $line.Trim().Replace('\', '/')
-    if (-not $relative -or $relative.StartsWith('#')) { continue }
+    if (-not $relative) { continue }
     if ([IO.Path]::IsPathRooted($relative) -or $relative.Split('/') -contains '..') { throw "Invalid release path: $relative" }
     $source = [IO.Path]::GetFullPath((Join-Path $root $relative))
     if (-not $source.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing release input: $relative" }
-    $item = Get-Item -LiteralPath $source
+    $item = Get-Item -LiteralPath $source -Force
     while ($item.FullName -ne $root) {
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Release input must not be a link: $relative" }
-        $item = Get-Item -LiteralPath (Split-Path $item.FullName -Parent)
+        $item = Get-Item -LiteralPath (Split-Path $item.FullName -Parent) -Force
     }
     if ($files -contains $relative) { throw "Duplicate release input: $relative" }
     $files += $relative
 }
-if (-not $files.Count) { throw 'Release file allowlist is empty.' }
+if (-not $files.Count) { throw 'Release file list is empty.' }
 if (-not $SkipBuild) { & (Join-Path $PSScriptRoot 'build.ps1') }
 $executable = Join-Path $root 'Annex.exe'
 if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) { throw 'Annex.exe is missing. Build before using -SkipBuild.' }
@@ -58,5 +63,5 @@ try {
     Write-Host "Release executable, portable/source ZIPs and SHA256SUMS.txt written to $output"
 }
 finally {
-    foreach ($temporary in $temporaryFiles) { if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force } }
+    foreach ($temporary in $temporaryFiles) { if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue } }
 }

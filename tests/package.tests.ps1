@@ -5,20 +5,26 @@ $fixture = Join-Path ([IO.Path]::GetTempPath()) ('annex-package-' + [guid]::NewG
 $checks = 0
 function Assert-True($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-New-Item -ItemType Directory -Path (Join-Path $fixture 'scripts') | Out-Null
+New-Item -ItemType Directory -Path $fixture | Out-Null
 try {
     $package = Join-Path $root 'scripts\package.ps1'
     Assert-True (Test-Path -LiteralPath $package) 'Release packaging script is missing'
-    $manifest = Join-Path $root 'scripts\release-files.txt'
-    Copy-Item -LiteralPath $package -Destination (Join-Path $fixture 'scripts\package.ps1')
-    foreach ($relative in [IO.File]::ReadAllLines($manifest)) {
-        if (-not $relative -or $relative.StartsWith('#')) { continue }
+    & git -C $fixture init -q
+    Assert-True ($LASTEXITCODE -eq 0) 'Could not initialize temporary git fixture'
+    $tracked = @(& git -C $root -c core.quotepath=false ls-files)
+    Assert-True ($LASTEXITCODE -eq 0 -and $tracked.Count -gt 0) 'Could not enumerate tracked repository files'
+    foreach ($relative in $tracked) {
+        if (-not $relative) { continue }
+        $source = Join-Path $root $relative
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { continue }
         $target = Join-Path $fixture $relative
         New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force | Out-Null
-        Copy-Item -LiteralPath (Join-Path $root $relative) -Destination $target -Force
+        Copy-Item -LiteralPath $source -Destination $target -Force
     }
-    # Deliberately place harmless stand-ins at runtime and scratch paths.
-    foreach ($relative in @('Annex.exe', 'cred.bin', 'launcher.log', 'display.cfg', '.git\config', '.superpowers\scratch.txt', '.impeccable\review\capture.png', 'Sunshine\Sunshine\sunshine.exe', 'src\scratch-secret.cs', 'tests\scratch.txt')) {
+    & git -C $fixture add -A
+    Assert-True ($LASTEXITCODE -eq 0) 'Could not stage fixture repository files'
+    # Deliberately place harmless stand-ins at untracked runtime and scratch paths.
+    foreach ($relative in @('Annex.exe', 'cred.bin', 'launcher.log', 'display.cfg', '.superpowers\scratch.txt', '.impeccable\review\capture.png', 'Sunshine\Sunshine\sunshine.exe', 'src\scratch-secret.cs', 'tests\scratch.txt')) {
         $target = Join-Path $fixture $relative
         New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force | Out-Null
         [IO.File]::WriteAllText($target, 'harmless fixture; never executed')
@@ -28,7 +34,7 @@ try {
         $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $fixture ('dist\' + $name)))
         try {
             $entries = @($zip.Entries | ForEach-Object FullName)
-            foreach ($required in @('README.md', 'LICENSE', 'app.manifest', 'src/Annex.cs', 'src/SessionAgent.cs', 'scripts/setup.ps1', 'scripts/build.ps1')) {
+            foreach ($required in @('README.md', 'LICENSE', 'app.manifest', 'src/Annex.cs', 'src/HudText.cs', 'src/SessionAgent.cs', 'tests/SignInTests.cs', 'installer/wizard-100.bmp', 'scripts/setup.ps1', 'scripts/build.ps1')) {
                 Assert-True ($entries -ccontains $required) "Missing $required in $name"
             }
             foreach ($forbidden in @('cred.bin', 'launcher.log', 'display.cfg', '.git/config', '.superpowers/scratch.txt', '.impeccable/review/capture.png', 'Sunshine/Sunshine/sunshine.exe', 'src/scratch-secret.cs', 'tests/scratch.txt')) {
@@ -38,7 +44,12 @@ try {
         }
         finally { $zip.Dispose() }
     }
-    $checks++; Write-Host 'PASS release ZIPs include required files and exclude private/runtime/scratch data'
+    $checks++; Write-Host 'PASS release ZIPs include tracked sources/assets and exclude private/runtime/scratch data'
+    $extracted = Join-Path $fixture 'extracted-source'
+    [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $fixture 'dist\Annex-source.zip'), $extracted)
+    & (Join-Path $extracted 'scripts\build.ps1') | Out-Null
+    Assert-True (Test-Path -LiteralPath (Join-Path $extracted 'Annex.exe') -PathType Leaf) 'Extracted Annex-source.zip did not build Annex.exe'
+    $checks++; Write-Host 'PASS extracted Annex-source.zip builds cleanly'
     $lines = [IO.File]::ReadAllLines((Join-Path $fixture 'dist\SHA256SUMS.txt'))
     Assert-True ($lines.Length -eq 3) 'Checksums must cover executable and both ZIPs'
     foreach ($line in $lines) {
@@ -62,4 +73,4 @@ finally {
         Remove-Item -LiteralPath $resolvedFixture -Recurse -Force
     }
 }
-Write-Host "Packaging: $checks/3 passed"
+Write-Host "Packaging: $checks/4 passed"
