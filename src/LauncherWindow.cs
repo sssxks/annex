@@ -297,7 +297,7 @@ sealed class LauncherWindow : Form
     readonly TextBox address, settingsAddress;
     readonly PairingSteps pairingHelp;
 
-    readonly StagePanel workspace;
+    readonly StagePanel stage;
     readonly Timer hudTimer = new Timer { Interval = 16 };
     readonly List<HostEntry> hostEntries = new List<HostEntry>();
 
@@ -313,7 +313,7 @@ sealed class LauncherWindow : Form
     float hudProgress;
     long revealUntilTick, nudgeStartTick, noticeUntilTick;
     double aspectRatio = 16.0 / 9.0;
-    int guestWidth = 1280, guestHeight = 720;
+    int desktopWidth = 1280, desktopHeight = 720;
     Rectangle parkedBounds, windowedBounds;
     IntPtr savedExStyle;
     string selectedHostId = HostSelection.NoneId;
@@ -322,7 +322,7 @@ sealed class LauncherWindow : Form
     string customStageSubtitle = "";
     Control viewer;
 
-    public event EventHandler ConnectRequested, CancelConnectRequested, ReconnectRequested, StartHostRequested, StopHostRequested, SettingsRequested, EndSessionRequested, GuideRequested, MinimizeRequested;
+    public event EventHandler ConnectRequested, CancelConnectRequested, ReconnectRequested, StartHostRequested, StopHostRequested, SettingsRequested, EndSessionRequested, SetupRequested, MinimizeRequested;
     public event EventHandler RefreshHostsRequested, BrowseHostRequested, OpenAppRequested, QuickAppsRequested;
     public event Action<string> HostSelected, InstallRequested, QuickAppLaunchRequested;
     public event Action<int, int> ResolutionSelected;
@@ -372,7 +372,7 @@ sealed class LauncherWindow : Form
         };
 
         // ---- 16:9 Full-Bleed Desktop Stage ----
-        workspace = new StagePanel(this) {
+        stage = new StagePanel(this) {
             Name = "DesktopWorkspace",
             AccessibleName = "Annex desktop workspace",
             Dock = DockStyle.Fill,
@@ -380,14 +380,14 @@ sealed class LauncherWindow : Form
             Margin = Padding.Empty,
             Padding = Padding.Empty
         };
-        workspace.StageActionClicked += delegate {
-            if (!setupReady) Raise(GuideRequested);
+        stage.StageActionClicked += delegate {
+            if (!setupReady) Raise(SetupRequested);
             else Raise(ConnectRequested);
         };
-        workspace.MouseDown += OnStageMouseDown;
-        workspace.MouseMove += OnStageMouseMove;
-        workspace.MouseUp += OnStageMouseUp;
-        Controls.Add(workspace);
+        stage.MouseDown += OnStageMouseDown;
+        stage.MouseMove += OnStageMouseMove;
+        stage.MouseUp += OnStageMouseUp;
+        Controls.Add(stage);
 
         // ---- Off-viewport Accessible Backing Host ----
         var proxyHost = new Panel { Size = new Size(520, 320), Location = new Point(-4000, -4000), TabStop = false };
@@ -399,7 +399,7 @@ sealed class LauncherWindow : Form
             (s, e) => ToggleMorePopover(),
             (s, e) => { ClosePopovers(); ToggleFullscreen(); });
         pillDock.CancelClicked += delegate { ClosePopovers(); Raise(CancelConnectRequested); };
-        pillDock.SetupClicked += delegate { ClosePopovers(); Raise(GuideRequested); };
+        pillDock.SetupClicked += delegate { ClosePopovers(); Raise(SetupRequested); };
 
         cornerHud = new CornerHudForm(darkTip, proxyHost,
             (s, e) => SetPinnedOnTop(!pinnedOnTop),
@@ -422,7 +422,7 @@ sealed class LauncherWindow : Form
 
         morePopover.ResolutionMenuRequested += delegate { ToggleResolutionDropdown(); };
         morePopover.ReconnectClicked += delegate { ClosePopovers(); Raise(ReconnectRequested); };
-        morePopover.SetupClicked += delegate { ClosePopovers(); Raise(GuideRequested); };
+        morePopover.SetupClicked += delegate { ClosePopovers(); Raise(SetupRequested); };
         morePopover.EndSessionClicked += delegate { ClosePopovers(); Raise(EndSessionRequested); };
 
         // Backing accessible controls
@@ -436,7 +436,7 @@ sealed class LauncherWindow : Form
         endSession = MakeProxy("End session...", (s, e) => Raise(EndSessionRequested));
         refreshHosts = MakeProxy("Refresh hosts", (s, e) => Raise(RefreshHostsRequested));
         browseHost = MakeProxy("Browse host", (s, e) => Raise(BrowseHostRequested));
-        repairButton = MakeProxy("Setup / repair", (s, e) => Raise(GuideRequested));
+        repairButton = MakeProxy("Setup / repair", (s, e) => Raise(SetupRequested));
 
         address = new TextBox { ReadOnly = true, Text = "Available when host is running", AccessibleName = "Client pairing address" };
         copyAddress = MakeProxy("Copy address", (s, e) => CopyClientAddress());
@@ -475,20 +475,20 @@ sealed class LauncherWindow : Form
         Shown += delegate {
             PulseHud(2200);
             hudTimer.Start();
-            SyncOverlays();
+            SyncHud();
         };
-        Move += delegate { SyncOverlays(); };
+        Move += delegate { SyncHud(); };
         Resize += delegate {
-            if (viewer != null && workspace != null && viewer.Bounds != workspace.ClientRectangle) {
-                viewer.Bounds = workspace.ClientRectangle;
+            if (viewer != null && stage != null && viewer.Bounds != stage.ClientRectangle) {
+                viewer.Bounds = stage.ClientRectangle;
                 var box = viewer as RdpBox;
-                if (box != null) box.SyncHostBounds(workspace.ClientRectangle);
+                if (box != null) box.SyncHostBounds(stage.ClientRectangle);
             }
-            SyncOverlays();
+            SyncHud();
         };
         Activated += delegate {
             PulseHud(1200);
-            SyncOverlays();
+            SyncHud();
             if (connected && inputMode == ViewerInputMode.Takeover && viewer != null && viewer.Visible
                 && !appsPopoverOpen && !streamPopoverOpen && !morePopoverOpen && !floatingDropdown.IsOpen) {
                 var rdpBox = viewer as RdpBox;
@@ -501,7 +501,7 @@ sealed class LauncherWindow : Form
             hudTimer.Stop();
             darkTip.HideTip();
             ClosePopovers();
-            HideAllOverlays();
+            HideHud();
         };
         hudTimer.Tick += OnHudTimerTick;
 
@@ -577,7 +577,7 @@ sealed class LauncherWindow : Form
         CloseDropdown();
         if (changed) {
             UpdateActions();
-            SyncOverlays();
+            SyncHud();
         }
     }
 
@@ -592,7 +592,7 @@ sealed class LauncherWindow : Form
             Raise(QuickAppsRequested);
         }
         UpdateActions();
-        SyncOverlays();
+        SyncHud();
     }
 
     void ToggleStreamPopover()
@@ -604,7 +604,7 @@ sealed class LauncherWindow : Form
             morePopoverOpen = false;
         }
         UpdateActions();
-        SyncOverlays();
+        SyncHud();
     }
 
     void ToggleMorePopover()
@@ -616,7 +616,7 @@ sealed class LauncherWindow : Form
             streamPopoverOpen = false;
         }
         UpdateActions();
-        SyncOverlays();
+        SyncHud();
     }
 
     void ToggleHostDropdown()
@@ -687,7 +687,7 @@ sealed class LauncherWindow : Form
             items.Add(new DropdownEntry {
                 Label = labels[i],
                 Meta = tags[i],
-                Checked = guestWidth == pw && guestHeight == ph,
+                Checked = desktopWidth == pw && desktopHeight == ph,
                 OnClick = delegate { ChooseResolution(pw, ph); }
             });
         }
@@ -710,7 +710,7 @@ sealed class LauncherWindow : Form
                 if (entry.Id == id) hostName = entry.ShortName;
         }
         UpdateActions();
-        SyncOverlays();
+        SyncHud();
         if (HostSelected != null) HostSelected(id);
     }
 
@@ -746,7 +746,7 @@ sealed class LauncherWindow : Form
     void OnPrimaryHudClick(object sender, EventArgs e)
     {
         ClosePopovers();
-        if (!setupReady) { Raise(GuideRequested); return; }
+        if (!setupReady) { Raise(SetupRequested); return; }
         if (!connected) { Raise(ConnectRequested); return; }
         ToggleTakeover();
     }
@@ -777,12 +777,12 @@ sealed class LauncherWindow : Form
             }
         } else {
             ActiveControl = null;
-            if (workspace != null && workspace.IsHandleCreated) workspace.Focus();
+            if (stage != null && stage.IsHandleCreated) stage.Focus();
             PulseHud(1500);
         }
         UpdateActions();
         UpdateWindowChromeBorder();
-        SyncOverlays();
+        SyncHud();
     }
 
     void UpdateWindowChromeBorder()
@@ -814,7 +814,7 @@ sealed class LauncherWindow : Form
         pinnedOnTop = value;
         TopMost = value;
         cornerHud.Pinned = value;
-        SyncOverlays();
+        SyncHud();
     }
 
     public void ToggleFullscreen() { SetFullscreen(!isFullscreen); }
@@ -838,19 +838,19 @@ sealed class LauncherWindow : Form
         UpdateWindowChromeBorder();
         PulseHud(1600);
         UpdateActions();
-        SyncOverlays();
+        SyncHud();
     }
 
     public void SetDisplayResolution(int width, int height)
     {
         if (width >= 200 && height >= 200) {
-            guestWidth = width;
-            guestHeight = height;
+            desktopWidth = width;
+            desktopHeight = height;
             aspectRatio = (double)width / height;
         }
-        if (workspace.IsBooting) {
-            workspace.StageSubtitle = guestWidth + " × " + guestHeight;
-            workspace.Invalidate();
+        if (stage.IsBooting) {
+            stage.StageSubtitle = desktopWidth + " × " + desktopHeight;
+            stage.Invalidate();
         }
         UpdateActions();
     }
@@ -864,7 +864,7 @@ sealed class LauncherWindow : Form
 
     string DefaultStageMetadata()
     {
-        string res = guestWidth + " × " + guestHeight;
+        string res = desktopWidth + " × " + desktopHeight;
         if (localOnlyHost) return res + "  ·  Local desktop";
         string label = (!string.IsNullOrEmpty(hostName) && hostName != "host" && hostName != "No host") ? hostName : "Streaming";
         return res + "  ·  " + label + " ready";
@@ -971,40 +971,40 @@ sealed class LauncherWindow : Form
         pillDock.ConfigureState(connected, setupReady, isBooting, busy, ending, inputMode,
             hostRunning, appsPopoverOpen, streamPopoverOpen, morePopoverOpen, isFullscreen);
         fsNotch.Configure(connected, setupReady, inputMode == ViewerInputMode.Takeover, connected && !busy && !ending);
-        morePopover.Configure(guestWidth, guestHeight, connected && !ending, (connected || orphanedSession) && !ending && !Preview);
+        morePopover.Configure(desktopWidth, desktopHeight, connected && !ending, (connected || orphanedSession) && !ending && !Preview);
         SyncStreamPopoverState();
 
-        workspace.IsBooting = isBooting;
-        workspace.SetupRequired = !setupReady;
-        if (workspace.IsBooting) {
-            workspace.StageTitle = "Attaching Annex desktop";
-            workspace.StageSubtitle = guestWidth + " × " + guestHeight;
-            workspace.ActionLabel = "";
+        stage.IsBooting = isBooting;
+        stage.SetupRequired = !setupReady;
+        if (stage.IsBooting) {
+            stage.StageTitle = "Attaching Annex desktop";
+            stage.StageSubtitle = desktopWidth + " × " + desktopHeight;
+            stage.ActionLabel = "";
         } else if (!connected) {
             if (!setupReady) {
-                workspace.StageTitle = "One-time desktop setup";
-                workspace.StageSubtitle = string.IsNullOrEmpty(customStageSubtitle) ? "Enable Windows child sessions once to attach" : customStageSubtitle;
-                workspace.ActionLabel = ending ? "" : "Run setup & repair";
+                stage.StageTitle = "One-time desktop setup";
+                stage.StageSubtitle = string.IsNullOrEmpty(customStageSubtitle) ? "Enable Windows child sessions once to attach" : customStageSubtitle;
+                stage.ActionLabel = ending ? "" : "Run setup & repair";
             } else {
-                if (string.IsNullOrEmpty(workspace.StageTitle) || workspace.StageTitle == "Attaching Annex desktop" || workspace.StageTitle == "One-time desktop setup")
-                    workspace.StageTitle = "Annex desktop";
-                workspace.StageSubtitle = string.IsNullOrEmpty(customStageSubtitle) ? DefaultStageMetadata() : customStageSubtitle;
-                workspace.ActionLabel = ending ? "" : "Attach desktop";
+                if (string.IsNullOrEmpty(stage.StageTitle) || stage.StageTitle == "Attaching Annex desktop" || stage.StageTitle == "One-time desktop setup")
+                    stage.StageTitle = "Annex desktop";
+                stage.StageSubtitle = string.IsNullOrEmpty(customStageSubtitle) ? DefaultStageMetadata() : customStageSubtitle;
+                stage.ActionLabel = ending ? "" : "Attach desktop";
             }
         }
-        workspace.Invalidate();
+        stage.Invalidate();
 
-        if (IsHandleCreated && Visible) SyncOverlays();
+        if (IsHandleCreated && Visible) SyncHud();
     }
 
     public void SetBusy(bool value) { busy = value; UpdateActions(); }
     public void SetEnding(bool value) { ending = value; if (value) SetInputMode(ViewerInputMode.ViewOnly); UpdateActions(); }
     public void SetOrphanedSession(bool value) { if (orphanedSession == value) return; orphanedSession = value; UpdateActions(); }
-    public void SetBackdropPath(string path) { workspace.LoadBackdrop(path); }
+    public void SetBackdropPath(string path) { stage.LoadBackdrop(path); }
     public void SetQuickApps(AgentApp[] apps, string statusMessage)
     {
         appsPopover.Configure(apps, statusMessage);
-        if (appsPopoverOpen && IsHandleCreated && Visible) SyncOverlays();
+        if (appsPopoverOpen && IsHandleCreated && Visible) SyncHud();
     }
 
     static bool ShouldToastNotice(string message, out bool isError)
@@ -1028,10 +1028,10 @@ sealed class LauncherWindow : Form
         if (ShouldToastNotice(currentNotice, out err)) {
             noticeToast.Configure(currentNotice, err);
             noticeUntilTick = unchecked((uint)Environment.TickCount) + (err ? 3800 : 2600);
-            if (IsHandleCreated && Visible) SyncOverlays();
+            if (IsHandleCreated && Visible) SyncHud();
         } else if (noticeUntilTick != 0) {
             noticeUntilTick = 0;
-            if (IsHandleCreated && Visible) SyncOverlays();
+            if (IsHandleCreated && Visible) SyncHud();
         }
     }
 
@@ -1044,7 +1044,7 @@ sealed class LauncherWindow : Form
             || title.StartsWith("Signing out", StringComparison.OrdinalIgnoreCase));
         sessionTitle.Text = title;
         if (!attached && !connecting) {
-            workspace.StageTitle = ready ? "Annex desktop" : "One-time desktop setup";
+            stage.StageTitle = ready ? "Annex desktop" : "One-time desktop setup";
             customStageSubtitle = "";
         }
         ApplyViewerInputState();
@@ -1121,12 +1121,12 @@ sealed class LauncherWindow : Form
             || title.StartsWith("Reconnecting", StringComparison.OrdinalIgnoreCase)
             || title.StartsWith("One moment", StringComparison.OrdinalIgnoreCase)
             || title.StartsWith("Signing out", StringComparison.OrdinalIgnoreCase);
-        workspace.IsBooting = isBusyTitle;
-        workspace.StageTitle = isBusyTitle ? (title.StartsWith("Signing", StringComparison.OrdinalIgnoreCase) ? "Signing out Annex desktop" : "Attaching Annex desktop") : title;
+        stage.IsBooting = isBusyTitle;
+        stage.StageTitle = isBusyTitle ? (title.StartsWith("Signing", StringComparison.OrdinalIgnoreCase) ? "Signing out Annex desktop" : "Attaching Annex desktop") : title;
         customStageSubtitle = isBusyTitle || string.IsNullOrEmpty(body) ? "" : (body.Length > 76 ? body.Substring(0, 73) + "..." : body);
-        workspace.StageSubtitle = isBusyTitle ? (guestWidth + " × " + guestHeight) : (string.IsNullOrEmpty(customStageSubtitle) ? DefaultStageMetadata() : customStageSubtitle);
+        stage.StageSubtitle = isBusyTitle ? (desktopWidth + " × " + desktopHeight) : (string.IsNullOrEmpty(customStageSubtitle) ? DefaultStageMetadata() : customStageSubtitle);
         if (viewer != null) viewer.Visible = false;
-        workspace.Invalidate();
+        stage.Invalidate();
         UpdateActions();
     }
 
@@ -1137,46 +1137,46 @@ sealed class LauncherWindow : Form
         viewer.BackColor = Color.Black;
         viewer.Visible = false;
         ApplyViewerInputState();
-        workspace.Controls.Add(viewer);
+        stage.Controls.Add(viewer);
         // DockStyle.Fill skips invisible controls during initial layout, leaving AxHost at its
         // 5080x5080 HIMETRIC default (~288x288 at 150% DPI) when EnsureOcx creates the handle.
-        if (workspace.ClientRectangle.Width > 0 && workspace.ClientRectangle.Height > 0)
-            viewer.Bounds = workspace.ClientRectangle;
+        if (stage.ClientRectangle.Width > 0 && stage.ClientRectangle.Height > 0)
+            viewer.Bounds = stage.ClientRectangle;
     }
 
     public void DetachViewer(Control control)
     {
         if (control == null) return;
-        workspace.Controls.Remove(control);
+        stage.Controls.Remove(control);
         if (Object.ReferenceEquals(viewer, control)) viewer = null;
         SetInputMode(ViewerInputMode.ViewOnly);
-        workspace.Invalidate();
+        stage.Invalidate();
     }
 
     public void RevealViewer()
     {
         if (viewer != null) {
-            workspace.IsBooting = false;
-            workspace.StageTitle = "";
-            workspace.StageSubtitle = "";
-            workspace.ActionLabel = "";
-            Rectangle target = workspace.ClientRectangle;
+            stage.IsBooting = false;
+            stage.StageTitle = "";
+            stage.StageSubtitle = "";
+            stage.ActionLabel = "";
+            Rectangle target = stage.ClientRectangle;
             viewer.Visible = true;
             if (target.Width > 0 && target.Height > 0) viewer.Bounds = target;
-            workspace.PerformLayout();
+            stage.PerformLayout();
             var box = viewer as RdpBox;
-            if (box != null) box.SyncHostBounds(workspace.ClientRectangle);
+            if (box != null) box.SyncHostBounds(stage.ClientRectangle);
             ApplyViewerInputState();
             viewer.BringToFront();
-            workspace.Invalidate();
+            stage.Invalidate();
         }
     }
 
-    public void HideOverlaysForExit()
+    public void HideHudForExit()
     {
         hudTimer.Stop();
         ClosePopovers();
-        HideAllOverlays();
+        HideHud();
     }
 
     void PulseHud(int durationMs)
@@ -1190,7 +1190,7 @@ sealed class LauncherWindow : Form
         nudgeStartTick = unchecked((uint)Environment.TickCount);
         if (nudgeStartTick == 0) nudgeStartTick = 1;
         PulseHud(1800);
-        SyncOverlays();
+        SyncHud();
     }
 
     void ClearTakeoverNudge()
@@ -1201,11 +1201,11 @@ sealed class LauncherWindow : Form
         fsNotch.SetTakeoverNudge(0f, 0f);
     }
 
-    bool ShouldDisplayChrome()
+    bool ShouldShowHud()
     {
         if (!IsHandleCreated || !Visible || parkedInTray || WindowState == FormWindowState.Minimized) return false;
         if (Left < -10000 || Top < -10000) return false;
-        if (workspace.IsBooting) return true; // keep corner close/tray and Cancel dock accessible while attaching
+        if (stage.IsBooting) return true; // keep corner close/tray and Cancel dock accessible while attaching
         if (appsPopoverOpen || streamPopoverOpen || morePopoverOpen || floatingDropdown.IsOpen) return true;
 
         Point cursor = Cursor.Position;
@@ -1225,12 +1225,12 @@ sealed class LauncherWindow : Form
     void OnHudTimerTick(object sender, EventArgs e)
     {
         if (IsDisposed || !IsHandleCreated) return;
-        if (workspace.IsBooting) {
-            workspace.SpinnerAngle = (workspace.SpinnerAngle + 7f) % 360f;
-            workspace.Invalidate();
+        if (stage.IsBooting) {
+            stage.SpinnerAngle = (stage.SpinnerAngle + 7f) % 360f;
+            stage.Invalidate();
         }
         PollGlobalInput();
-        float target = ShouldDisplayChrome() ? 1f : 0f;
+        float target = ShouldShowHud() ? 1f : 0f;
         if (nudgeStartTick != 0) {
             long elapsed = unchecked((uint)Environment.TickCount) - nudgeStartTick;
             if (elapsed < 0 || elapsed >= 360 || !connected || inputMode != ViewerInputMode.ViewOnly) {
@@ -1246,15 +1246,15 @@ sealed class LauncherWindow : Form
         bool noticeActive = noticeUntilTick != 0 && unchecked((uint)Environment.TickCount) < noticeUntilTick;
         if (!noticeActive && noticeUntilTick != 0) {
             noticeUntilTick = 0;
-            SyncOverlays();
+            SyncHud();
         }
         if (Math.Abs(hudProgress - target) > 0.001f) {
             hudProgress = target > hudProgress
                 ? Math.Min(1f, hudProgress + 0.13f)
                 : Math.Max(0f, hudProgress - 0.10f);
-            SyncOverlays();
+            SyncHud();
         } else if (inputMode == ViewerInputMode.Takeover && (!takeoverFrame.Visible || takeoverFrame.ContentBounds != Bounds)) {
-            SyncOverlays();
+            SyncHud();
         }
     }
 
@@ -1322,7 +1322,7 @@ sealed class LauncherWindow : Form
         }));
     }
 
-    void HideAllOverlays()
+    void HideHud()
     {
         pillDock.HideOverlay();
         cornerHud.HideOverlay();
@@ -1336,10 +1336,10 @@ sealed class LauncherWindow : Form
         darkTip.HideTip();
     }
 
-    void SyncOverlays()
+    void SyncHud()
     {
         if (!IsHandleCreated || !Visible || parkedInTray || WindowState == FormWindowState.Minimized || Left < -10000 || Top < -10000) {
-            HideAllOverlays();
+            HideHud();
             return;
         }
         float s = Theme.Scale(this);
@@ -1399,7 +1399,7 @@ sealed class LauncherWindow : Form
             // 5. Centered Popovers above Pill Dock (clamped to monitor WorkingArea)
             int popBottom = dockTop - (int)Math.Round(8 * s);
             Rectangle work = Screen.FromHandle(Handle).WorkingArea;
-            if (appsPopoverOpen && !workspace.IsBooting) {
+            if (appsPopoverOpen && !stage.IsBooting) {
                 Size asz = appsPopover.DesiredSize(s);
                 int ax = Math.Max(work.Left + 6, Math.Min(work.Right - asz.Width - 6, Left + (Width - asz.Width) / 2));
                 int ay = Math.Max(work.Top + 6, popBottom - asz.Height);
@@ -1408,7 +1408,7 @@ sealed class LauncherWindow : Form
                 appsPopover.HideOverlay();
             }
 
-            if (streamPopoverOpen && !workspace.IsBooting) {
+            if (streamPopoverOpen && !stage.IsBooting) {
                 Size psz = streamPopover.DesiredSize(s);
                 int px = Math.Max(work.Left + 6, Math.Min(work.Right - psz.Width - 6, Left + (Width - psz.Width) / 2));
                 int py = Math.Max(work.Top + 6, popBottom - psz.Height);
@@ -1417,7 +1417,7 @@ sealed class LauncherWindow : Form
                 streamPopover.HideOverlay();
             }
 
-            if (morePopoverOpen && !workspace.IsBooting) {
+            if (morePopoverOpen && !stage.IsBooting) {
                 Size msz = morePopover.DesiredSize(s);
                 int mx = Math.Max(work.Left + 6, Math.Min(work.Right - msz.Width - 6, Left + (Width - msz.Width) / 2));
                 int my = Math.Max(work.Top + 6, popBottom - msz.Height);
@@ -1443,12 +1443,12 @@ sealed class LauncherWindow : Form
         Application.DoEvents();
         float s = overrideScale.HasValue ? overrideScale.Value : Theme.Scale(this);
         var bmp = new Bitmap(ClientSize.Width, ClientSize.Height, PixelFormat.Format32bppArgb);
-        float? prevStageScale = workspace.OverrideScale;
-        workspace.OverrideScale = overrideScale;
+        float? prevStageScale = stage.OverrideScale;
+        stage.OverrideScale = overrideScale;
         try {
             DrawToBitmap(bmp, new Rectangle(Point.Empty, ClientSize));
         } finally {
-            workspace.OverrideScale = prevStageScale;
+            stage.OverrideScale = prevStageScale;
         }
         using (var g = Graphics.FromImage(bmp)) {
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -1463,7 +1463,7 @@ sealed class LauncherWindow : Form
                 Point dockOrigin = new Point((ClientSize.Width - dsz.Width) / 2, ClientSize.Height - dsz.Height - (int)Math.Round(16 * s));
                 pillDock.PaintComposite(g, dockOrigin, dsz, s);
                 int popBottom = dockOrigin.Y - (int)Math.Round(8 * s);
-                if (!workspace.IsBooting) {
+                if (!stage.IsBooting) {
                     if (appsPopoverOpen) {
                         Size asz = appsPopover.DesiredSize(s);
                         appsPopover.PaintComposite(g, new Point((ClientSize.Width - asz.Width) / 2, popBottom - asz.Height), asz, s);
@@ -1487,7 +1487,7 @@ sealed class LauncherWindow : Form
         if (keyData == Keys.Escape) {
             if (floatingDropdown.IsOpen) { CloseDropdown(); return true; }
             if (appsPopoverOpen || streamPopoverOpen || morePopoverOpen) { ClosePopovers(); return true; }
-            if (workspace.IsBooting) { Raise(CancelConnectRequested); return true; }
+            if (stage.IsBooting) { Raise(CancelConnectRequested); return true; }
         }
         if (keyData == Keys.F11) {
             f11Latch = true;
@@ -1508,12 +1508,12 @@ sealed class LauncherWindow : Form
             if (connected) TriggerTakeoverNudge();
             return;
         }
-        if (!connected && workspace.HitsAction(e.Location)) return;
+        if (!connected && stage.HitsAction(e.Location)) return;
         stageDragging = true;
         stageMoved = false;
         dragCursorOrigin = Cursor.Position;
         dragFormOrigin = Location;
-        workspace.Capture = true;
+        stage.Capture = true;
     }
 
     void OnStageMouseMove(object sender, MouseEventArgs e)
@@ -1523,7 +1523,7 @@ sealed class LauncherWindow : Form
         int dx = cur.X - dragCursorOrigin.X, dy = cur.Y - dragCursorOrigin.Y;
         if (!stageMoved && (Math.Abs(dx) > 4 || Math.Abs(dy) > 4)) {
             stageMoved = true;
-            workspace.Cursor = Cursors.SizeAll;
+            stage.Cursor = Cursors.SizeAll;
         }
         if (stageMoved) {
             Location = new Point(dragFormOrigin.X + dx, dragFormOrigin.Y + dy);
@@ -1536,8 +1536,8 @@ sealed class LauncherWindow : Form
         bool wasClick = !stageMoved;
         stageDragging = false;
         stageMoved = false;
-        workspace.Capture = false;
-        workspace.Cursor = Cursors.Default;
+        stage.Capture = false;
+        stage.Cursor = Cursors.Default;
         if (wasClick && connected && inputMode == ViewerInputMode.ViewOnly) {
             TriggerTakeoverNudge();
         }
@@ -1612,7 +1612,7 @@ sealed class LauncherWindow : Form
     {
         if (parkedInTray) return;
         ClosePopovers();
-        HideAllOverlays();
+        HideHud();
         parkedFullscreen = isFullscreen;
         if (isFullscreen) SetFullscreen(false);
         IntPtr hwnd = Handle;
@@ -1643,7 +1643,7 @@ sealed class LauncherWindow : Form
         PulseHud(1800);
         Activate();
         UpdateWindowChromeBorder();
-        SyncOverlays();
+        SyncHud();
     }
 
     protected override void WndProc(ref Message m)
@@ -1670,8 +1670,8 @@ sealed class LauncherWindow : Form
                     int h = Math.Max(MinimumSize.Height, (int)Math.Round(w / aspectRatio));
                     Bounds = new Rectangle(suggested.Left, suggested.Top, w, h);
                 }
-                SyncOverlays();
-                workspace.Invalidate();
+                SyncHud();
+                stage.Invalidate();
             }
             m.Result = IntPtr.Zero;
             return;
@@ -1840,7 +1840,7 @@ static class LauncherPreview
         form.ConnectRequested += delegate { form.SetNotice("The desktop action is simulated."); };
         form.ReconnectRequested += delegate { form.SetNotice("Reconnect is simulated."); };
         form.SettingsRequested += delegate { form.SetNotice("Settings would open on the validated loopback URL."); };
-        form.GuideRequested += delegate { form.SetNotice("Setup is separate and requires administrator rights."); };
+        form.SetupRequested += delegate { form.SetNotice("Setup is separate and requires administrator rights."); };
         form.MinimizeRequested += delegate { form.WindowState = FormWindowState.Minimized; };
         return form;
     }
@@ -1898,7 +1898,7 @@ static class LauncherPreview
             saveLauncher(form, "attach-stage.png", true, false);
             form.Close();
         }
-        using (var apps = new ChildAppWindow()) {
+        using (var apps = new AppWindow()) {
             apps.ShowInTaskbar = false; apps.StartPosition = FormStartPosition.Manual; apps.Location = new Point(-20000, -20000);
             apps.ClientSize = new Size(596, 463);
             apps.SetApps(new[] {

@@ -28,7 +28,7 @@ static class PeerIdentity
 {
     public static bool IsTarget(uint target, uint current, uint console) { return target > 0 && target <= int.MaxValue && target != current && target != console; }
     public static bool MatchesChild(uint target, uint reported, bool querySucceeded, uint current, uint console) { return querySucceeded && target == reported && IsTarget(target, current, console); }
-    public static bool IsHelperSession(int current, int boundSession, uint console) { return current > 0 && current == boundSession && (uint)current != console; }
+    public static bool IsAgentSession(int current, int boundSession, uint console) { return current > 0 && current == boundSession && (uint)current != console; }
     public static bool IsServer(string path, int session, string expectedPath, uint expectedSession)
     {
         return expectedSession > 0 && expectedSession <= int.MaxValue && session == (int)expectedSession && HostController.SamePath(path, expectedPath);
@@ -87,7 +87,7 @@ static class PipeProtocol
     }
 }
 
-static class HostNative
+static class NativeProcess
 {
     public static int CurrentSession() { using (var process = Process.GetCurrentProcess()) return process.SessionId; }
     public static string ProcessPath(uint pid)
@@ -101,20 +101,20 @@ static class HostNative
         }
         finally { Win32.CloseHandle(handle); }
     }
-    public static HostProcess Peer(uint pid)
+    public static ProcessInfo Peer(uint pid)
     {
-        using (var process = Process.GetProcessById(checked((int)pid))) return new HostProcess(process.SessionId, ProcessPath(pid), false);
+        using (var process = Process.GetProcessById(checked((int)pid))) return new ProcessInfo(process.SessionId, ProcessPath(pid), false);
     }
-    public static HostProcess[] Processes(string executablePath)
+    public static ProcessInfo[] Processes(string executablePath)
     {
-        var result = new List<HostProcess>();
+        var result = new List<ProcessInfo>();
         foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executablePath)))
         using (process) {
             int session = -1;
-            try { session = process.SessionId; result.Add(new HostProcess(session, ProcessPath((uint)process.Id), false, process.Id, ProcessStartTicks(process.Id), null)); }
+            try { session = process.SessionId; result.Add(new ProcessInfo(session, ProcessPath((uint)process.Id), false, process.Id, ProcessStartTicks(process.Id), null)); }
             catch (InvalidOperationException) { } // Process exited during enumeration.
             catch (ArgumentException) { }
-            catch (Win32Exception) { result.Add(new HostProcess(session, null, true)); }
+            catch (Win32Exception) { result.Add(new ProcessInfo(session, null, true)); }
         }
         return result.ToArray();
     }
@@ -126,7 +126,7 @@ static class HostNative
     }
     // Ends a host that stopped answering, if it is still that same process. One that runs as administrator needs
     // the administrator prompt; declining it leaves the process (it holds no ports) until the desktop signs out.
-    public static void EndStalledHost(HostProcess host) {
+    public static void EndStalledHost(ProcessInfo host) {
         try {
             if (ProcessStartTicks(host.ProcessId) != host.StartTimeUtcTicks) return; // already gone; the PID was reused
             using (var process = Process.GetProcessById(host.ProcessId)) { process.Kill(); process.WaitForExit(5000); return; }
@@ -140,7 +140,7 @@ static class HostNative
         }
         catch (Exception ex) { Program.Log("could not end stalled host " + host.ProcessId + ": " + ex.Message); }
     }
-    public static HostLaunchReceipt StartHost(ChildHostProfile profile) {
+    public static HostLaunchReceipt StartHost(HostProfile profile) {
         if (profile.CurrentIdentity() != profile.Identity) throw new IOException("The host configuration changed. Refresh and confirm startup again.");
         if (HostPorts.Collides(profile.BasePort, HostPorts.Occupied())) throw new IOException("An Annex host TCP or UDP port is already in use. No existing listener was stopped. Close the conflicting app or change the host configuration.");
         HostLaunchSpec spec = HostProfiles.Adapter(profile.Installation).BuildLaunch(profile);
@@ -166,7 +166,7 @@ static class HostNative
 sealed class AgentClient
 {
     // The helper running in the Annex desktop is a different/older Annex.exe (e.g. Annex was updated while it ran).
-    public const string OutdatedHelper = "The Annex helper in this desktop is from a different or older Annex.exe. Use End session, then Start desktop to load the current helper.";
+    public const string OutdatedAgent = "The Annex helper in this desktop is from a different or older Annex.exe. Use End session, then Start desktop to load the current helper.";
     readonly string root;
     public AgentClient(string baseDirectory) { root = baseDirectory; }
     public AgentReply Request(uint childSessionId, AgentRequest request)
@@ -175,35 +175,35 @@ sealed class AgentClient
             string encoded = AgentCodec.Encode(request);
             uint reported;
             bool found = Win32.WTSGetChildSessionId(out reported);
-            if (!PeerIdentity.MatchesChild(childSessionId, reported, found, (uint)HostNative.CurrentSession(), Win32.WTSGetActiveConsoleSessionId())) return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, "Connect the actual Annex desktop before controlling its host.", 0) };
+            if (!PeerIdentity.MatchesChild(childSessionId, reported, found, (uint)NativeProcess.CurrentSession(), Win32.WTSGetActiveConsoleSessionId())) return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, "Connect the actual Annex desktop before controlling its host.", 0) };
             string sid; using (var identity = WindowsIdentity.GetCurrent()) sid = identity.User.Value;
             using (var pipe = new NamedPipeClientStream(".", PipeIdentity.Name(root, sid, childSessionId), PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification)) {
                 pipe.Connect(750); uint pid;
                 if (!Win32.GetNamedPipeServerProcessId(pipe.SafePipeHandle, out pid)) throw new Win32Exception(Marshal.GetLastWin32Error());
-                HostProcess peer = HostNative.Peer(pid);
+                ProcessInfo peer = NativeProcess.Peer(pid);
                 if (!PeerIdentity.IsServer(peer.ExecutablePath, peer.SessionId, System.Windows.Forms.Application.ExecutablePath, childSessionId)) throw new UnauthorizedAccessException("The helper's application or Windows session does not match.");
                 PipeProtocol.WriteText(pipe, encoded, 2000);
                 return AgentCodec.DecodeReply(PipeProtocol.ReadText(pipe, 2500));
             }
         }
-        catch (UnauthorizedAccessException) { return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, OutdatedHelper, 0), Diagnostic = "" }; }
+        catch (UnauthorizedAccessException) { return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, OutdatedAgent, 0), Diagnostic = "" }; }
         catch (InvalidDataException) { return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, "Annex helper upgrade/repair required. Restart this folder's Annex.exe -agent inside the Annex desktop, or use Setup / repair and reconnect after saving work. Folder: " + root, 0) }; }
         catch (Exception ex) {
-            if (ForeignHelperRunning(childSessionId)) return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, OutdatedHelper, 0), Diagnostic = "" };
-            if (HelperStartup.Disabled()) return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, HelperStartup.DisabledMessage, 0), Diagnostic = "" };
+            if (ForeignAgentRunning(childSessionId)) return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, OutdatedAgent, 0), Diagnostic = "" };
+            if (AgentStartup.Disabled()) return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, AgentStartup.DisabledMessage, 0), Diagnostic = "" };
             return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, "Annex helper unavailable for " + root + ". Use Setup / repair, then restart this folder's helper inside the Annex desktop. " + ex.Message, 0) };
         }
     }
     // The Annex desktop runs a helper from another Annex.exe (another copy or an older build): it
     // listens on that copy's pipe, so this launcher would otherwise just wait.
-    static bool ForeignHelperRunning(uint childSessionId)
+    static bool ForeignAgentRunning(uint childSessionId)
     {
         string own = System.Windows.Forms.Application.ExecutablePath;
         foreach (var process in Process.GetProcessesByName("Annex"))
             using (process) {
                 try {
                     if (process.SessionId != childSessionId) continue;
-                    string path = HostNative.ProcessPath((uint)process.Id);
+                    string path = NativeProcess.ProcessPath((uint)process.Id);
                     if (path != null && !string.Equals(path, own, StringComparison.OrdinalIgnoreCase)) return true;
                 } catch (Exception) { }
             }
@@ -229,7 +229,7 @@ static class SessionAgent
     public static int Run(string baseDirectory)
     {
         try {
-            int session = HostNative.CurrentSession(); if (session <= 0) return 1;
+            int session = NativeProcess.CurrentSession(); if (session <= 0) return 1;
             SecurityIdentifier user; using (var identity = WindowsIdentity.GetCurrent()) user = identity.User;
             string name = PipeIdentity.Name(baseDirectory, user.Value, (uint)session); bool created;
             using (var singleton = new Mutex(false, "Local\\" + name + ".Agent", out created)) {
@@ -238,8 +238,8 @@ static class SessionAgent
                 // AgentClient checks its actual child before EACH request, then both
                 // peers verify native path/session identity. A child has no child of
                 // its own: here validate the helper's bound, non-console session.
-                var service = new AgentService(baseDirectory, session, new NativeHostDiscovery(), HostNative.Processes, HostNative.StartHost,
-                    () => PeerIdentity.IsHelperSession(HostNative.CurrentSession(), session, Win32.WTSGetActiveConsoleSessionId()));
+                var service = new AgentService(baseDirectory, session, new NativeHostDiscovery(), NativeProcess.Processes, NativeProcess.StartHost,
+                    () => PeerIdentity.IsAgentSession(NativeProcess.CurrentSession(), session, Win32.WTSGetActiveConsoleSessionId()));
                 var security = CreatePipeSecurity(user);
                 for (;;)
                 using (var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, security)) {
@@ -247,7 +247,7 @@ static class SessionAgent
                     try {
                         uint pid;
                         if (!Win32.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out pid)) throw new Win32Exception(Marshal.GetLastWin32Error());
-                        HostProcess peer = HostNative.Peer(pid);
+                        ProcessInfo peer = NativeProcess.Peer(pid);
                         if (!PeerIdentity.IsCaller(peer.ExecutablePath, peer.SessionId, System.Windows.Forms.Application.ExecutablePath, session)) throw new UnauthorizedAccessException("Only this install's launcher in a parent session may control its host.");
                         string command = PipeProtocol.ReadText(pipe, 2000);
                         AgentReply reply;
@@ -265,7 +265,7 @@ static class SessionAgent
 
 // The helper starts from Startup\annex-helper.cmd. Turning it off in Task Manager / Settings > Startup apps
 // keeps it from starting in the Annex desktop, and the launcher would only report "unavailable".
-static class HelperStartup
+static class AgentStartup
 {
     public const string DisabledMessage = "Windows has the Annex helper turned off in Startup apps. Turn on \"annex-helper\" in Settings > Apps > Startup (or Task Manager > Startup apps), then End session and Start desktop.";
     public static bool Disabled()

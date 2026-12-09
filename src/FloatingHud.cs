@@ -1633,9 +1633,9 @@ sealed class MorePopoverForm : LayeredHudForm
         set { if (resMenuOpen == value) return; resMenuOpen = value; RepaintLayered(); }
     }
 
-    public void Configure(int guestW, int guestH, bool reconnectEnabled, bool endEnabled)
+    public void Configure(int desktopW, int desktopH, bool reconnectEnabled, bool endEnabled)
     {
-        resMeta = guestH == 720 ? "720p" : guestH == 1080 ? "1080p" : guestH == 1440 ? "1440p" : (guestW + "x" + guestH);
+        resMeta = desktopH == 720 ? "720p" : desktopH == 1080 ? "1080p" : desktopH == 1440 ? "1440p" : (desktopW + "x" + desktopH);
         canReconnect = reconnectEnabled;
         canEndSession = endEnabled;
         RepaintLayered();

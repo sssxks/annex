@@ -38,7 +38,7 @@ sealed class HostConfiguration
         };
     }
 
-    public static HostConfiguration ForProfile(ChildHostProfile profile) { return new HostConfiguration { BaseDirectory = profile.DataDirectory, ExecutablePath = profile.Installation.ExecutablePath, ConfigPath = profile.ConfigPath }; }
+    public static HostConfiguration ForProfile(HostProfile profile) { return new HostConfiguration { BaseDirectory = profile.DataDirectory, ExecutablePath = profile.Installation.ExecutablePath, ConfigPath = profile.ConfigPath }; }
 
     public static bool IsValidPort(int port) { return port >= 6 && port <= 65514; }
 
@@ -65,7 +65,7 @@ sealed class HostConfiguration
     }
 }
 
-sealed class HostProcess
+sealed class ProcessInfo
 {
     public int SessionId { get; private set; }
     public string ExecutablePath { get; private set; }
@@ -73,9 +73,9 @@ sealed class HostProcess
     public int ProcessId { get; private set; }
     public long StartTimeUtcTicks { get; private set; }
     public string ConfigPath { get; private set; }
-    public HostProcess(int sessionId, string executablePath, bool inspectionDenied)
+    public ProcessInfo(int sessionId, string executablePath, bool inspectionDenied)
         : this(sessionId, executablePath, inspectionDenied, 0, 0, null) { }
-    public HostProcess(int sessionId, string executablePath, bool inspectionDenied, int pid, long ticks, string configPath)
+    public ProcessInfo(int sessionId, string executablePath, bool inspectionDenied, int pid, long ticks, string configPath)
     {
         SessionId = sessionId; ExecutablePath = executablePath; InspectionDenied = inspectionDenied;
         ProcessId = pid; StartTimeUtcTicks = ticks; ConfigPath = configPath;
@@ -97,27 +97,27 @@ sealed class HostController
     public static Func<DateTime> UtcNow = () => DateTime.UtcNow;
     const string StalledMessage = "Sunshine stopped answering. This happens after Apply or Restart on its web page: Sunshine only comes back by itself when it runs as a Windows service. Choose Start to run it again.";
     // Shared by every controller in this helper, so a rebuilt controller (after a settings save) still knows them.
-    static readonly Dictionary<string, HostProcess> stalled = new Dictionary<string, HostProcess>();
-    public static Action<HostProcess> EndStalled = HostNative.EndStalledHost;
+    static readonly Dictionary<string, ProcessInfo> stalled = new Dictionary<string, ProcessInfo>();
+    public static Action<ProcessInfo> EndStalled = NativeProcess.EndStalledHost;
     int webSeenProcess;
     readonly object gate = new object();
     readonly HostConfiguration config;
     readonly int sessionId;
-    readonly Func<HostProcess[]> processes;
+    readonly Func<ProcessInfo[]> processes;
     readonly Action launch;
-    readonly ChildHostProfile profile;
+    readonly HostProfile profile;
     readonly Func<HostLaunchReceipt> profileLaunch;
     HostLaunchReceipt receipt;
     bool starting;
     string lastError;
 
-    public HostController(HostConfiguration config, int sessionId, Func<HostProcess[]> processes, Action launch)
+    public HostController(HostConfiguration config, int sessionId, Func<ProcessInfo[]> processes, Action launch)
     {
         if (sessionId <= 0) throw new ArgumentOutOfRangeException("sessionId");
         this.config = config; this.sessionId = sessionId; this.processes = processes; this.launch = launch;
     }
 
-    public HostController(ChildHostProfile profile, int sessionId, Func<HostProcess[]> processes, Func<HostLaunchReceipt> launch)
+    public HostController(HostProfile profile, int sessionId, Func<ProcessInfo[]> processes, Func<HostLaunchReceipt> launch)
         : this(HostConfiguration.ForProfile(profile), sessionId, processes, (Action)null)
     {
         this.profile = profile; profileLaunch = launch; receipt = HostLaunchReceipt.Load(profile.ReceiptPath);
@@ -154,9 +154,9 @@ sealed class HostController
         bool unknown = false;
         try
         {
-            HostProcess[] list = processes();
+            ProcessInfo[] list = processes();
             lock (stalled) foreach (string key in stalled.Keys.Where(k => k.StartsWith(StallPrefix, StringComparison.Ordinal) && !list.Any(p => StallKey(p) == k)).ToArray()) stalled.Remove(key);
-            foreach (HostProcess process in list)
+            foreach (ProcessInfo process in list)
             {
                 if (process.SessionId >= 0 && process.SessionId != sessionId) continue;
                 if (process.InspectionDenied) { unknown = true; continue; }
@@ -190,11 +190,11 @@ sealed class HostController
     // Ours if it is the process Annex launched, or if it serves this profile's own web port: saving settings in the
     // host's web page changes the profile identity, and "Apply" restarts the host under a new process ID.
     string StallPrefix { get { return (config.ExecutablePath ?? "").ToUpperInvariant() + "|"; } }
-    string StallKey(HostProcess process) { return StallPrefix + process.ProcessId + ":" + process.StartTimeUtcTicks; }
-    bool IsStalled(HostProcess process) { lock (stalled) return stalled.ContainsKey(StallKey(process)); }
-    HostProcess[] StalledHosts() { lock (stalled) return stalled.Where(e => e.Key.StartsWith(StallPrefix, StringComparison.Ordinal)).Select(e => e.Value).ToArray(); }
+    string StallKey(ProcessInfo process) { return StallPrefix + process.ProcessId + ":" + process.StartTimeUtcTicks; }
+    bool IsStalled(ProcessInfo process) { lock (stalled) return stalled.ContainsKey(StallKey(process)); }
+    ProcessInfo[] StalledHosts() { lock (stalled) return stalled.Where(e => e.Key.StartsWith(StallPrefix, StringComparison.Ordinal)).Select(e => e.Value).ToArray(); }
 
-    bool OwnProcess(HostProcess process, int port)
+    bool OwnProcess(ProcessInfo process, int port)
     {
         if (process.ConfigPath != null) return SamePath(process.ConfigPath, profile.ConfigPath);
         if (receipt != null && receipt.SameProcess(process)) return true;
@@ -215,7 +215,7 @@ sealed class HostController
                 string error = null;
                 try {
                     // Close a host that stopped answering first, so it does not linger next to the new one.
-                    foreach (HostProcess old in StalledHosts()) { try { EndStalled(old); } catch (Exception) { } }
+                    foreach (ProcessInfo old in StalledHosts()) { try { EndStalled(old); } catch (Exception) { } }
                     if (profile == null) launch();
                     else {
                         HostLaunchReceipt launched = profileLaunch();
@@ -247,7 +247,7 @@ sealed class HostController
             try { port = HostConfiguration.ParsePort(File.ReadAllText(config.ConfigPath)); }
             catch (Exception) { return Inspect(); }
             try {
-                foreach (HostProcess process in processes()) {
+                foreach (ProcessInfo process in processes()) {
                     if (process.InspectionDenied || process.SessionId != sessionId || !SamePath(process.ExecutablePath, config.ExecutablePath)) continue;
                     if (profile != null && !OwnProcess(process, port)) continue;
                     EndStalled(process);

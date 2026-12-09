@@ -39,11 +39,11 @@ public interface IRdpClientEvents
 }
 
 [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
-public sealed class RdpDisconnectSink : IRdpClientEvents
+public sealed class RdpEventSink : IRdpClientEvents
 {
     readonly Action<int> onDisconnect;
     readonly Action<int, int> onSizeChange;
-    public RdpDisconnectSink(Action<int> handler, Action<int, int> onSizeChange = null)
+    public RdpEventSink(Action<int> handler, Action<int, int> onSizeChange = null)
     {
         this.onDisconnect = handler;
         this.onSizeChange = onSizeChange;
@@ -305,7 +305,7 @@ static class Program
         IntPtr sessions; int count;
         if (!Win32.WTSEnumerateSessions(IntPtr.Zero, 0, 1, out sessions, out count)) return found.ToArray();
         try {
-            uint current = (uint)HostNative.CurrentSession();
+            uint current = (uint)NativeProcess.CurrentSession();
             uint console = Win32.WTSGetActiveConsoleSessionId();
             string expectedUser = Environment.UserName;
             int stride = Marshal.SizeOf(typeof(Win32.WTS_SESSION_INFO));
@@ -329,7 +329,7 @@ static class Program
     internal static int LogoffAllUserChildSessions(bool wait)
     {
         var targets = new System.Collections.Generic.HashSet<uint>();
-        uint current = (uint)HostNative.CurrentSession();
+        uint current = (uint)NativeProcess.CurrentSession();
         uint console = Win32.WTSGetActiveConsoleSessionId();
         foreach (UserChildSession item in FindUserChildSessions()) targets.Add(item.SessionId);
         uint reported;

@@ -32,12 +32,12 @@ sealed class LauncherApplication : IDisposable
     string selection = "", selectedName = "host";
     AgentHost[] knownHosts = new AgentHost[0];
     AgentApp[] knownApps = new AgentApp[0];
-    ChildAppWindow appWindow;
+    AppWindow appWindow;
     bool explicitExit, settingUp, installing;
     HostSnapshot host = new HostSnapshot(HostState.Waiting, "Start the Annex desktop to check its Sunshine instance.", 0);
 
     uint ActiveChild { get { var live = phase as SessionPhase.Connected; return live != null ? live.Child : 0; } }
-    bool HelperStarting { get { var live = phase as SessionPhase.Connected; return live != null && clock.ElapsedMilliseconds - live.ChildSince < 60000; } }
+    bool AgentStarting { get { var live = phase as SessionPhase.Connected; return live != null && clock.ElapsedMilliseconds - live.ChildSince < 60000; } }
 
     sealed class ModalScope : IDisposable
     {
@@ -91,7 +91,7 @@ sealed class LauncherApplication : IDisposable
             if (url != null && StillConnected(ActiveChild) && TryOpen(url))
                 window.SetNotice(LauncherPolicy.SettingsFeedback(false));
         };
-        window.GuideRequested += delegate { SetupRepair(); };
+        window.SetupRequested += delegate { SetupRepair(); };
         window.RefreshHostsRequested += delegate {
             var live = phase as SessionPhase.Connected;
             if (live != null) live.SyncedNoneChild = 0;
@@ -143,7 +143,7 @@ sealed class LauncherApplication : IDisposable
             // a single-wave non-blocking child logoff (skipping separate ocx.Disconnect first so Windows
             // tears down the session and RdpIdd together instead of firing two separate PnP disruption waves).
             CaptureBackdropSnapshot();
-            try { window.HideOverlaysForExit(); window.Hide(); } catch { }
+            try { window.HideHudForExit(); window.Hide(); } catch { }
             int loggedOff = 0;
             try { loggedOff = Program.LogoffAllUserChildSessions(false); } catch (Exception ex) { Program.Log("exit cleanup: " + ex.Message); }
             if (loggedOff == 0) {
@@ -189,7 +189,7 @@ sealed class LauncherApplication : IDisposable
         bool setupReady = known && enabled;
         phase = setupReady ? SessionPhase.Idle : SessionPhase.SetupRequired;
         var account = SignInAccount.Current(); bool gpu = HardwareGraphics.Enabled();
-        Program.Log("start: " + WindowsVersion() + ", child sessions " + (known ? enabled.ToString() : "unknown") + ", hardware graphics policy " + gpu + ", Microsoft account " + account.MicrosoftAccount + ", Hello-only sign-in " + account.PasswordlessOnly + ", helper startup disabled " + HelperStartup.Disabled());
+        Program.Log("start: " + WindowsVersion() + ", child sessions " + (known ? enabled.ToString() : "unknown") + ", hardware graphics policy " + gpu + ", Microsoft account " + account.MicrosoftAccount + ", Hello-only sign-in " + account.PasswordlessOnly + ", helper startup disabled " + AgentStartup.Disabled());
         if (RdpGraphicsHealth.IsPoolRestricted()) Program.Log(RdpGraphicsHealth.WarningMessage);
         if (setupReady && !gpu) { graphicsNotice = "The Annex desktop may be drawn without your graphics card (slow on Windows 10). Choose Setup / repair to fix it."; window.SetNotice(graphicsNotice); }
         if (setupReady && Program.FindUserChildSessions().Length > 0) {
@@ -241,7 +241,7 @@ sealed class LauncherApplication : IDisposable
     {
         if (phase.Kind != PhaseKind.Connected || session == 0 || State() != 1) return false;
         uint actual;
-        return Win32.WTSGetChildSessionId(out actual) && actual == session && PeerIdentity.IsTarget(actual, (uint)HostNative.CurrentSession(), Win32.WTSGetActiveConsoleSessionId());
+        return Win32.WTSGetChildSessionId(out actual) && actual == session && PeerIdentity.IsTarget(actual, (uint)NativeProcess.CurrentSession(), Win32.WTSGetActiveConsoleSessionId());
     }
     void DisposeRdp()
     {
@@ -344,7 +344,7 @@ sealed class LauncherApplication : IDisposable
                 try { ((IMsRdpClientNonScriptable5)ocx).put_AllowPromptingForCredentials(false); }
                 catch (Exception ex) { Program.Log("credential prompt setting: " + ex.Message); }
                 try {
-                    disconnectEvents = new AxHost.ConnectionPointCookie(ocx, new RdpDisconnectSink(
+                    disconnectEvents = new AxHost.ConnectionPointCookie(ocx, new RdpEventSink(
                         reason => { disconnectReason = reason; Program.Log("viewer disconnect reason " + reason); },
                         (w, h) => {
                             if (window.IsDisposed || !window.IsHandleCreated || rdp == null) return;
@@ -545,7 +545,7 @@ sealed class LauncherApplication : IDisposable
             CaptureBackdropSnapshot();
         window.SetOrphanedSession(false);
         uint actual = 0, found;
-        if (Win32.WTSGetChildSessionId(out found) && PeerIdentity.IsTarget(found, (uint)HostNative.CurrentSession(), Win32.WTSGetActiveConsoleSessionId()))
+        if (Win32.WTSGetChildSessionId(out found) && PeerIdentity.IsTarget(found, (uint)NativeProcess.CurrentSession(), Win32.WTSGetActiveConsoleSessionId()))
             actual = found;
         UpdateHostForChild(live.Child, actual);
         if (actual != 0 && actual != live.Child) { live.ChildSince = now; live.SyncedNoneChild = 0; }
@@ -569,7 +569,7 @@ sealed class LauncherApplication : IDisposable
     {
         uint target = ActiveChild;
         if (phase.IsEnding || !StillConnected(target)) return;
-        ChildAppWindow picker = op.Kind == AgentOpKind.AppPicker ? appWindow : null;
+        AppWindow picker = op.Kind == AgentOpKind.AppPicker ? appWindow : null;
         if (op.Kind == AgentOpKind.AppPicker && (picker == null || picker.IsDisposed)) return;
         if (!rpc.TryBegin(op)) return;
         int token = requests.Generation;
@@ -609,7 +609,7 @@ sealed class LauncherApplication : IDisposable
             if (!window.IsDisposed && !phase.IsEnding) {
                 switch (op.Kind) {
                     case AgentOpKind.Host:
-                        if (!HelperStarting) window.SetNotice("Host check failed: " + ex.Message);
+                        if (!AgentStarting) window.SetNotice("Host check failed: " + ex.Message);
                         break;
                     case AgentOpKind.QuickAppsRefresh:
                         if (knownApps.Length == 0) window.SetQuickApps(new AgentApp[0], ex.Message);
@@ -634,10 +634,10 @@ sealed class LauncherApplication : IDisposable
 
     void ApplyHostReply(AgentRequest request, AgentReply result, uint requestedChild)
     {
-        bool helperDown = result.Status.State == HostState.Unavailable || result.Status.State == HostState.Checking;
-        if (helperDown && (result.Hosts == null || result.Hosts.Length == 0) && knownHosts.Length > 0)
+        bool agentDown = result.Status.State == HostState.Unavailable || result.Status.State == HostState.Checking;
+        if (agentDown && (result.Hosts == null || result.Hosts.Length == 0) && knownHosts.Length > 0)
             result.Hosts = knownHosts;
-        if (helperDown && string.IsNullOrEmpty(result.SelectionId) && !string.IsNullOrEmpty(selection))
+        if (agentDown && string.IsNullOrEmpty(result.SelectionId) && !string.IsNullOrEmpty(selection))
             result.SelectionId = selection;
         selection = result.SelectionId; requests.Select(selection); selectedName = "host";
         knownHosts = result.Hosts ?? new AgentHost[0];
@@ -646,7 +646,7 @@ sealed class LauncherApplication : IDisposable
         if (live != null && selection == HostSelection.NoneId && result.Status.State != HostState.Unavailable)
             live.SyncedNoneChild = requestedChild;
         // The helper starts with the new desktop sign-in; give it a minute before calling it unavailable.
-        if (result.Status.State == HostState.Unavailable && HelperStarting && result.Status.Message != AgentClient.OutdatedHelper) {
+        if (result.Status.State == HostState.Unavailable && AgentStarting && result.Status.Message != AgentClient.OutdatedAgent) {
             result.Status = new HostSnapshot(HostState.Checking, "Starting the Annex helper in the new desktop...", 0);
             result.Diagnostic = "";
         }
@@ -764,7 +764,7 @@ sealed class LauncherApplication : IDisposable
     void OpenApps() {
         if (!StillConnected(ActiveChild)) return;
         if (appWindow != null && !appWindow.IsDisposed) { appWindow.Activate(); return; }
-        appWindow = new ChildAppWindow();
+        appWindow = new AppWindow();
         appWindow.FormClosed += delegate { appWindow = null; };
         appWindow.RefreshRequested += delegate { DispatchAgent(AgentOperation.AppPicker(new AgentRequest { Command = "LIST_APPS" })); };
         appWindow.LaunchRequested += id => DispatchAgent(AgentOperation.AppPicker(new AgentRequest { Command = "LAUNCH_APP", AppId = id }));
@@ -883,7 +883,7 @@ sealed class LauncherApplication : IDisposable
         // Cover the viewer first: it paints white while the desktop signs out.
         window.ShowGuidance("Signing out...", "Closing the Annex desktop and the apps running in it."); window.Update();
         try {
-            new ChildSessionController(Program.GetChildSessionId, Program.LogoffChildSession).EndConfirmedSession(approval.Child, (uint)HostNative.CurrentSession(), Win32.WTSGetActiveConsoleSessionId());
+            new ChildSessionController(Program.GetChildSessionId, Program.LogoffChildSession).EndConfirmedSession(approval.Child, (uint)NativeProcess.CurrentSession(), Win32.WTSGetActiveConsoleSessionId());
             window.SetNotice("Signing out the Annex desktop...");
         }
         catch (Exception ex) {

@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 // App picker for the Annex desktop: searchable list with app icons.
-sealed class ChildAppWindow : Form
+sealed class AppWindow : Form
 {
     readonly ListBox list; readonly AnnexButton open, browse, refresh; readonly Label detail; readonly TextBox search;
     readonly Dictionary<string, Bitmap> icons = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
@@ -19,7 +19,7 @@ sealed class ChildAppWindow : Form
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, string lParam);
 
-    public ChildAppWindow() {
+    public AppWindow() {
         Text = "Open an app in Annex"; Font = new Font("Segoe UI", 9.5f); AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new SizeF(96, 96);
         ClientSize = new Size(600, 520); MinimumSize = new Size(480, 420); StartPosition = FormStartPosition.CenterParent; BackColor = Theme.Background; ForeColor = Theme.Text;
         Theme.DarkChrome(this);

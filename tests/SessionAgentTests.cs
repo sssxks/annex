@@ -21,9 +21,9 @@ static class SessionAgentTests
     {
         check("helper validates its bound session while child lookup belongs to the parent", delegate {
             Assert(PeerIdentity.MatchesChild(7, 7, true, 1, 1), "parent's actual child was rejected");
-            Assert(PeerIdentity.IsHelperSession(7, 7, 1), "child helper incorrectly needs its own child session");
-            Assert(!PeerIdentity.IsHelperSession(1, 1, 1), "console helper can launch child apps");
-            Assert(!PeerIdentity.IsHelperSession(7, 8, 1) && !PeerIdentity.IsHelperSession(0, 0, 1), "unbound/service helper accepted");
+            Assert(PeerIdentity.IsAgentSession(7, 7, 1), "child helper incorrectly needs its own child session");
+            Assert(!PeerIdentity.IsAgentSession(1, 1, 1), "console helper can launch child apps");
+            Assert(!PeerIdentity.IsAgentSession(7, 8, 1) && !PeerIdentity.IsAgentSession(0, 0, 1), "unbound/service helper accepted");
         });
         check("pipe frame round trips Unicode diagnostic text", delegate {
             using (var stream = new MemoryStream()) {
@@ -96,8 +96,8 @@ static class SessionAgentTests
                     client.Connect(2000); PipeProtocol.WriteText(client, AgentCodec.Encode(new AgentRequest { Command = "STATUS" }), 2000);
                     uint pid;
                     Assert(Win32.GetNamedPipeServerProcessId(client.SafePipeHandle, out pid) && pid == (uint)Process.GetCurrentProcess().Id, "native server PID did not match actual peer");
-                    HostProcess actual = HostNative.Peer(pid);
-                    Assert(actual.SessionId == HostNative.CurrentSession() && HostController.SamePath(actual.ExecutablePath, typeof(SessionAgentTests).Assembly.Location), "native peer path/session inspection failed");
+                    ProcessInfo actual = NativeProcess.Peer(pid);
+                    Assert(actual.SessionId == NativeProcess.CurrentSession() && HostController.SamePath(actual.ExecutablePath, typeof(SessionAgentTests).Assembly.Location), "native peer path/session inspection failed");
                     Assert(AgentCodec.DecodeReply(PipeProtocol.ReadText(client, 2000)).Status.State == HostState.Stopped, "wrong server reply");
                 }
                 Assert(peer.Wait(3000), "server did not finish");

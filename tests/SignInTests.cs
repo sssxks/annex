@@ -105,30 +105,30 @@ static class SignInTests
         check("host saved from its web page or restarted by Apply is still recognised", delegate {
             string root = Path.Combine(Path.GetTempPath(), "annex-own-" + Guid.NewGuid().ToString("N"));
             string exe = Path.Combine(root, "Installed host", "sunshine.exe"); Directory.CreateDirectory(Path.GetDirectoryName(exe)); File.WriteAllText(exe, "fixture");
-            string receipts = ChildHostProfile.ReceiptRoot; ChildHostProfile.ReceiptRoot = Path.Combine(root, "receipts");
+            string receipts = HostProfile.ReceiptRoot; HostProfile.ReceiptRoot = Path.Combine(root, "receipts");
             var listener = HostController.ListenerProcess;
             try {
                 var hostInstall = new HostInstallation(exe, HostKind.Sunshine, new HostFileMetadata("Sunshine", "Sunshine", "2026.914.233613", "fixture"), "registry");
                 var p = HostProfiles.Prepare(root, hostInstall, new NetworkPort[0]);
-                HostProcess[] processes = new HostProcess[0];
+                ProcessInfo[] processes = new ProcessInfo[0];
                 HostController.ListenerProcess = port => 0;
-                var host = new HostController(p, 7, () => processes, () => { processes = new[] { new HostProcess(7, exe, false, 42, 123, null) }; return new HostLaunchReceipt(42, 123, p.Identity); });
+                var host = new HostController(p, 7, () => processes, () => { processes = new[] { new ProcessInfo(7, exe, false, 42, 123, null) }; return new HostLaunchReceipt(42, 123, p.Identity); });
                 host.RequestStart(); Assert(SpinWait.SpinUntil(() => host.GetStatus().State == HostState.Running, 3000), "launch not verified");
                 File.AppendAllText(p.ConfigPath, "\nmin_log_level = info\n"); // the web page saved a setting
                 var rebuilt = new HostController(HostProfiles.Prepare(root, hostInstall, new NetworkPort[0]), 7, () => processes, () => { throw new Exception("must not launch"); });
                 Assert(rebuilt.GetStatus().State == HostState.Running, "saved settings made the running host unknown");
-                processes = new[] { new HostProcess(7, exe, false, 77, 999, null) }; // Apply restarted it
+                processes = new[] { new ProcessInfo(7, exe, false, 77, 999, null) }; // Apply restarted it
                 Assert(rebuilt.GetStatus().State == HostState.Unknown, "unrelated process accepted without proof");
                 HostController.ListenerProcess = port => port == p.BasePort + 1 ? 77 : 0;
                 Assert(rebuilt.GetStatus().State == HostState.Running, "restarted host serving this profile's port not recognised");
                 HostController.ListenerProcess = port => port == p.BasePort + 1 ? 55 : 0;
                 Assert(rebuilt.GetStatus().State == HostState.Unknown, "port owned by another process accepted");
-            } finally { HostController.ListenerProcess = listener; ChildHostProfile.ReceiptRoot = receipts; Directory.Delete(root, true); }
+            } finally { HostController.ListenerProcess = listener; HostProfile.ReceiptRoot = receipts; Directory.Delete(root, true); }
         });
         check("a host stalled after Apply on its web page can be started again", delegate {
             string root = Path.Combine(Path.GetTempPath(), "annex-stall-" + Guid.NewGuid().ToString("N"));
             string exe = Path.Combine(root, "Installed host", "sunshine.exe"); Directory.CreateDirectory(Path.GetDirectoryName(exe)); File.WriteAllText(exe, "fixture");
-            string receipts = ChildHostProfile.ReceiptRoot; ChildHostProfile.ReceiptRoot = Path.Combine(root, "receipts");
+            string receipts = HostProfile.ReceiptRoot; HostProfile.ReceiptRoot = Path.Combine(root, "receipts");
             var web = HostController.WebReady; var now = HostController.UtcNow; var listener = HostController.ListenerProcess; var end = HostController.EndStalled;
             var ended = new List<int>(); HostController.EndStalled = old => ended.Add(old.ProcessId);
             try {
@@ -136,11 +136,11 @@ static class SignInTests
                 var p = HostProfiles.Prepare(root, hostInstall, new NetworkPort[0]);
                 DateTime clock = new DateTime(2026, 11, 24, 10, 0, 0, DateTimeKind.Utc); HostController.UtcNow = () => clock;
                 bool ready = false; HostController.WebReady = port => ready; HostController.ListenerProcess = port => 0;
-                HostProcess[] processes = new HostProcess[0]; int launches = 0;
+                ProcessInfo[] processes = new ProcessInfo[0]; int launches = 0;
                 var release = new ManualResetEvent(true);
                 var host = new HostController(p, 7, () => processes, () => {
                     launches++; int pid = 40 + launches; long ticks = clock.Ticks + launches;
-                    processes = processes.Concat(new[] { new HostProcess(7, exe, false, pid, ticks, null) }).ToArray();
+                    processes = processes.Concat(new[] { new ProcessInfo(7, exe, false, pid, ticks, null) }).ToArray();
                     release.WaitOne(); return new HostLaunchReceipt(pid, ticks, p.Identity);
                 });
                 host.RequestStart(); Assert(SpinWait.SpinUntil(() => !host.StartInProgress, 3000), "launch did not finish");
@@ -164,16 +164,16 @@ static class SignInTests
                 var rebuilt = new HostController(p, 7, () => processes, () => { throw new Exception("must not launch"); });
                 var left = rebuilt.GetStatus();
                 Assert(left.State == HostState.Error && LauncherPolicy.CanStartHost(left, true), "leftover stalled host made the status unknown: " + left.State);
-                processes = new HostProcess[0]; ready = false;
+                processes = new ProcessInfo[0]; ready = false;
                 Assert(host.GetStatus().State == HostState.Stopped, "host that exited not reported as off");
                 // A host that never opens its web page also stops blocking Start eventually.
-                processes = new[] { new HostProcess(7, exe, false, 90, clock.Ticks, null) };
+                processes = new[] { new ProcessInfo(7, exe, false, 90, clock.Ticks, null) };
                 var fresh = new HostController(p, 7, () => processes, () => { throw new Exception("must not launch"); });
                 HostController.ListenerProcess = port => 90;
                 Assert(fresh.GetStatus().State == HostState.Starting, "starting host declared stalled too early");
                 clock = clock.Add(HostController.StallAfter).AddSeconds(1);
                 Assert(fresh.GetStatus().State == HostState.Error, "never-ready host blocks Start forever");
-            } finally { HostController.WebReady = web; HostController.UtcNow = now; HostController.ListenerProcess = listener; HostController.EndStalled = end; ChildHostProfile.ReceiptRoot = receipts; Directory.Delete(root, true); }
+            } finally { HostController.WebReady = web; HostController.UtcNow = now; HostController.ListenerProcess = listener; HostController.EndStalled = end; HostProfile.ReceiptRoot = receipts; Directory.Delete(root, true); }
         });
         check("host files cannot be swapped between the elevation check and the start", delegate {
             string root = Path.Combine(Path.GetTempPath(), "annex-hold-" + Guid.NewGuid().ToString("N"));

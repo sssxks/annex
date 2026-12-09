@@ -61,7 +61,7 @@ interface IHostAdapter
     HostKind Kind { get; }
     string Validate(HostInstallation installation);
     string BuildConfiguration(HostInstallation installation, string directory, int basePort);
-    HostLaunchSpec BuildLaunch(ChildHostProfile profile);
+    HostLaunchSpec BuildLaunch(HostProfile profile);
 }
 
 sealed class SunshineFamilyAdapter : IHostAdapter
@@ -89,17 +89,17 @@ sealed class SunshineFamilyAdapter : IHostAdapter
         for (int i = 0; i < keys.Length; i++) config.AppendLine(keys[i] + " = " + Path.Combine(directory, files[i]));
         return config.ToString();
     }
-    public HostLaunchSpec BuildLaunch(ChildHostProfile profile) { return new HostLaunchSpec(profile.Installation.ExecutablePath, profile.Arguments, Path.GetDirectoryName(profile.Installation.ExecutablePath)); }
+    public HostLaunchSpec BuildLaunch(HostProfile profile) { return new HostLaunchSpec(profile.Installation.ExecutablePath, profile.Arguments, Path.GetDirectoryName(profile.Installation.ExecutablePath)); }
 }
 
-sealed class ChildHostProfile
+sealed class HostProfile
 {
     public readonly HostInstallation Installation; public readonly string ConfigPath, DataDirectory, Identity; public readonly int BasePort;
     public readonly string[] Arguments;
     // Kept outside the host folder, which setup may make admin-write only.
     public static string ReceiptRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Annex");
     public string ReceiptPath { get { return Path.Combine(ReceiptRoot, "launch-" + HostProfiles.Digest(DataDirectory.ToUpperInvariant()).Substring(0, 16) + ".txt"); } }
-    public ChildHostProfile(HostInstallation installation, string config, string directory, int port) {
+    public HostProfile(HostInstallation installation, string config, string directory, int port) {
         Installation = installation; ConfigPath = config; DataDirectory = directory; BasePort = port; Arguments = new[] { config }; Identity = CurrentIdentity();
     }
     public string CurrentIdentity() { return HostProfiles.Digest(Installation.Id + "|" + ConfigPath.ToUpperInvariant() + "|" + HostProfiles.ReadConfiguration(ConfigPath)); }
@@ -110,7 +110,7 @@ static class HostProfiles
     internal static string Digest(string text) { using (var hash = SHA256.Create()) return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-", "").ToLowerInvariant(); }
     internal static string ReadConfiguration(string path) { if (new FileInfo(path).Length > 1024 * 1024) throw new InvalidDataException("The host configuration exceeds 1 MiB."); return File.ReadAllText(path); }
     public static IHostAdapter Adapter(HostInstallation host) { return new SunshineFamilyAdapter(host.Kind); }
-    public static ChildHostProfile Prepare(string installRoot, HostInstallation host, NetworkPort[] occupied) {
+    public static HostProfile Prepare(string installRoot, HostInstallation host, NetworkPort[] occupied) {
         if (host == null) throw new ArgumentNullException("host");
         string error = Adapter(host).Validate(host); if (error != null) throw new NotSupportedException(error);
         if (!File.Exists(host.ExecutablePath)) throw new FileNotFoundException("The selected host executable is no longer installed.");
@@ -132,7 +132,7 @@ static class HostProfiles
             string apps = Path.Combine(directory, "apps.json");
             if (!File.Exists(apps)) File.WriteAllText(apps, "{\"env\":{},\"apps\":[{\"name\":\"Desktop\",\"image-path\":\"desktop.png\"}]}", new UTF8Encoding(false));
         }
-        return new ChildHostProfile(host, config, directory, port);
+        return new HostProfile(host, config, directory, port);
     }
 }
 
@@ -141,7 +141,7 @@ sealed class HostLaunchReceipt
     public readonly int ProcessId; public readonly long StartTimeUtcTicks; public readonly string ProfileIdentity;
     public HostLaunchReceipt(int pid, long ticks, string identity) { ProcessId = pid; StartTimeUtcTicks = ticks; ProfileIdentity = identity; }
     // The exact process Annex launched with this profile's config, even if its settings were saved since (which changes the identity).
-    public bool SameProcess(HostProcess process) { return ProcessId > 0 && StartTimeUtcTicks > 0 && ProcessId == process.ProcessId && StartTimeUtcTicks == process.StartTimeUtcTicks; }
+    public bool SameProcess(ProcessInfo process) { return ProcessId > 0 && StartTimeUtcTicks > 0 && ProcessId == process.ProcessId && StartTimeUtcTicks == process.StartTimeUtcTicks; }
     public void Save(string path) { Directory.CreateDirectory(Path.GetDirectoryName(path)); File.WriteAllText(path, ProcessId.ToString(CultureInfo.InvariantCulture) + "|" + StartTimeUtcTicks.ToString(CultureInfo.InvariantCulture) + "|" + ProfileIdentity, new UTF8Encoding(false)); }
     public static HostLaunchReceipt Load(string path) {
         try { if (new FileInfo(path).Length > 256) return null; string[] parts = File.ReadAllText(path).Split('|'); int pid; long ticks;

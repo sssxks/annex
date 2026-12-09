@@ -19,45 +19,45 @@ static class ChildAppTests
         string root = Path.Combine(Path.GetTempPath(), "annex-apps-" + Guid.NewGuid().ToString("N"));
         check("child browsers use stable independent profiles without importing normal data", delegate {
             Directory.CreateDirectory(root);
-            try { foreach (ChildAppKind kind in new[] { ChildAppKind.Chrome, ChildAppKind.Edge }) {
-                string exe = Path.Combine(root, kind + ".exe"); File.WriteAllText(exe, "fixture"); var app = new ChildApp(exe, kind);
-                var first = ChildAppLauncher.Build(app, root); var second = ChildAppLauncher.Build(app, root);
+            try { foreach (AppKind kind in new[] { AppKind.Chrome, AppKind.Edge }) {
+                string exe = Path.Combine(root, kind + ".exe"); File.WriteAllText(exe, "fixture"); var app = new App(exe, kind);
+                var first = AppLauncher.Build(app, root); var second = AppLauncher.Build(app, root);
                 Assert(first.Arguments.SequenceEqual(second.Arguments) && first.Arguments.Length == 1 && first.Arguments[0] == "--user-data-dir=" + Path.Combine(root, "Annex", kind + "-Child"), "wrong or unstable child profile");
                 Assert(!Directory.Exists(Path.Combine(root, "Google")) && !first.Arguments.Any(a => a.Contains("no-sandbox")), "normal browser data or sandbox changed");
             } } finally { Directory.Delete(root, true); }
         });
         check("registered apps reject missing executables shortcuts scripts shells and external flags", delegate {
             Directory.CreateDirectory(root); try {
-                foreach (string name in new[] { "absent.exe", "thing.lnk", "script.ps1", "cmd.exe", "powershell.exe" }) { string path = Path.Combine(root, name); if (name != "absent.exe") File.WriteAllText(path, "fixture"); Assert(Refused(() => ChildAppCatalog.Register(path)), "unsafe record accepted: " + name); }
-                string exe = Path.Combine(root, "game.exe"); File.WriteAllText(exe, "fixture"); Assert(Refused(() => new ChildApp(exe, ChildAppKind.Chrome, new[] { "--user-data-dir=C:\\normal", "--no-sandbox" })), "external profile/sandbox flags accepted");
-                var app = ChildAppCatalog.Register(exe); File.Delete(exe); Assert(Refused(() => ChildAppLauncher.Build(app, root)), "removed game dispatched");
+                foreach (string name in new[] { "absent.exe", "thing.lnk", "script.ps1", "cmd.exe", "powershell.exe" }) { string path = Path.Combine(root, name); if (name != "absent.exe") File.WriteAllText(path, "fixture"); Assert(Refused(() => AppCatalog.Register(path)), "unsafe record accepted: " + name); }
+                string exe = Path.Combine(root, "game.exe"); File.WriteAllText(exe, "fixture"); Assert(Refused(() => new App(exe, AppKind.Chrome, new[] { "--user-data-dir=C:\\normal", "--no-sandbox" })), "external profile/sandbox flags accepted");
+                var app = AppCatalog.Register(exe); File.Delete(exe); Assert(Refused(() => AppLauncher.Build(app, root)), "removed game dispatched");
             } finally { Directory.Delete(root, true); }
         });
         check("child app launch rejects stale child identity before dispatch", delegate {
-            var spec = new AppLaunchSpec("fixture.exe", new string[0], root, ChildAppKind.Other); bool started = false;
-            var result = ChildAppLauncher.Launch(spec, 7, () => 8, s => { started = true; return new AppLaunchResult(AppLaunchState.Dispatched, "unverified"); });
+            var spec = new AppLaunchSpec("fixture.exe", new string[0], root, AppKind.Other); bool started = false;
+            var result = AppLauncher.Launch(spec, 7, () => 8, s => { started = true; return new AppLaunchResult(AppLaunchState.Dispatched, "unverified"); });
             Assert(!started && result.State == AppLaunchState.Failed, "replacement child received app");
         });
         check("Steam ownership and denied inspection preserve other sessions", delegate {
-            string path = Path.Combine(root, "steam.exe"); var spec = new AppLaunchSpec(path, new string[0], root, ChildAppKind.Steam);
-            Assert(ChildAppLauncher.Ownership(spec, 7, new[] { new HostProcess(1, path, false) }).State == AppLaunchState.OtherSession, "main Steam ownership ignored");
-            Assert(ChildAppLauncher.Ownership(spec, 7, new[] { new HostProcess(-1, null, true) }).State == AppLaunchState.InspectionDenied, "unknown ownership guessed safe");
-            var browser = new AppLaunchSpec(path, new string[0], root, ChildAppKind.Chrome); Assert(ChildAppLauncher.Ownership(browser, 7, new[] { new HostProcess(1, path, false) }) == null, "isolated browser blocked by main instance");
+            string path = Path.Combine(root, "steam.exe"); var spec = new AppLaunchSpec(path, new string[0], root, AppKind.Steam);
+            Assert(AppLauncher.Ownership(spec, 7, new[] { new ProcessInfo(1, path, false) }).State == AppLaunchState.OtherSession, "main Steam ownership ignored");
+            Assert(AppLauncher.Ownership(spec, 7, new[] { new ProcessInfo(-1, null, true) }).State == AppLaunchState.InspectionDenied, "unknown ownership guessed safe");
+            var browser = new AppLaunchSpec(path, new string[0], root, AppKind.Chrome); Assert(AppLauncher.Ownership(browser, 7, new[] { new ProcessInfo(1, path, false) }) == null, "isolated browser blocked by main instance");
         });
         check("app dispatch failures and early exits never claim a usable child window", delegate {
-            var spec = new AppLaunchSpec("fixture.exe", new string[0], root, ChildAppKind.Other);
-            Assert(ChildAppLauncher.Launch(spec, 7, () => 7, s => { throw new IOException("denied"); }).State == AppLaunchState.Failed, "failure escaped");
-            var result = ChildAppLauncher.Launch(spec, 7, () => 7, s => new AppLaunchResult(AppLaunchState.EarlyExit, "exited")); Assert(result.State == AppLaunchState.EarlyExit, "early exit became success");
+            var spec = new AppLaunchSpec("fixture.exe", new string[0], root, AppKind.Other);
+            Assert(AppLauncher.Launch(spec, 7, () => 7, s => { throw new IOException("denied"); }).State == AppLaunchState.Failed, "failure escaped");
+            var result = AppLauncher.Launch(spec, 7, () => 7, s => new AppLaunchResult(AppLaunchState.EarlyExit, "exited")); Assert(result.State == AppLaunchState.EarlyExit, "early exit became success");
         });
         check("registered app IDs expire on replacement and helper restart", delegate {
             Directory.CreateDirectory(root); try {
                 string exe = Path.Combine(root, "registered game.exe"); File.WriteAllText(exe, "fixture");
-                var service = new AgentService(root, 7, new EmptyHosts(), path => new HostProcess[0], profile => { throw new Exception("unused"); }, () => true);
+                var service = new AgentService(root, 7, new EmptyHosts(), path => new ProcessInfo[0], profile => { throw new Exception("unused"); }, () => true);
                 var reply = service.Handle(new AgentRequest { Command = "REGISTER_APP", ExecutablePath = exe }); Assert(reply.Apps.Any(a => a.Path == exe), "registered app missing: " + reply.Diagnostic + " entries=" + string.Join(",", reply.Apps.Select(a => a.Path))); var app = reply.Apps.First(a => a.Path == exe);
                 File.WriteAllText(exe, "replacement fixture");
                 reply = service.Handle(new AgentRequest { Command = "LAUNCH_APP", AppId = app.Id }); Assert(reply.Diagnostic.Contains("changed"), "replacement received old app approval");
                 app = reply.Apps.First(a => a.Path == exe);
-                var restarted = new AgentService(root, 7, new EmptyHosts(), path => new HostProcess[0], profile => { throw new Exception("unused"); }, () => true);
+                var restarted = new AgentService(root, 7, new EmptyHosts(), path => new ProcessInfo[0], profile => { throw new Exception("unused"); }, () => true);
                 Assert(restarted.Handle(new AgentRequest { Command = "LAUNCH_APP", AppId = app.Id }).Diagnostic.Contains("changed"), "old helper app ID accepted");
             } finally { Directory.Delete(root, true); }
         });

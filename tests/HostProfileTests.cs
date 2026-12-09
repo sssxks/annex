@@ -16,12 +16,12 @@ static class HostProfileTests
             string path = Path.Combine(Root, "Installed host", "sunshine.exe"); Directory.CreateDirectory(Path.GetDirectoryName(path)); File.WriteAllText(path, "fixture");
             Host = new HostInstallation(path, HostKind.Sunshine, new HostFileMetadata("Sunshine", "Sunshine", "2026.914.233613", "fixture"), "registry");
         }
-        public ChildHostProfile Prepare() { return HostProfiles.Prepare(Root, Host, new NetworkPort[0]); }
+        public HostProfile Prepare() { return HostProfiles.Prepare(Root, Host, new NetworkPort[0]); }
         public void Dispose() { Directory.Delete(Root, true); }
     }
     public static void Run(Action<string, Action> check)
     {
-        ChildHostProfile.ReceiptRoot = Path.Combine(Path.GetTempPath(), "annex-receipts-" + Guid.NewGuid().ToString("N"));
+        HostProfile.ReceiptRoot = Path.Combine(Path.GetTempPath(), "annex-receipts-" + Guid.NewGuid().ToString("N"));
         check("hosts and configs the user can modify are never elevated", delegate {
             string dir = Path.Combine(Path.GetTempPath(), "annex-elevation-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
@@ -100,36 +100,36 @@ static class HostProfileTests
         check("profile controller never identifies unknown or different child config as running", delegate {
             using (var f = new Fixture()) { var p = f.Prepare();
                 foreach (string config in new[] { null, Path.Combine(f.Root, "other.conf") }) {
-                    var host = new HostController(p, 7, () => new[] { new HostProcess(7, p.Installation.ExecutablePath, false, 42, 123, config) }, () => { throw new Exception("must not launch"); });
+                    var host = new HostController(p, 7, () => new[] { new ProcessInfo(7, p.Installation.ExecutablePath, false, 42, 123, config) }, () => { throw new Exception("must not launch"); });
                     Assert(host.GetStatus().State == HostState.Unknown && host.GetStatus().BasePort == 0, "unverified config advertised"); Assert(host.RequestStart().State == HostState.Unknown, "duplicate permitted");
                 }
             }
         });
         check("profile process requires matching path session and validated config", delegate {
-            using (var f = new Fixture()) { var p = f.Prepare(); HostProcess[] processes = { new HostProcess(1, p.Installation.ExecutablePath, false, 42, 123, p.ConfigPath) };
+            using (var f = new Fixture()) { var p = f.Prepare(); ProcessInfo[] processes = { new ProcessInfo(1, p.Installation.ExecutablePath, false, 42, 123, p.ConfigPath) };
                 var host = new HostController(p, 7, () => processes, () => { throw new Exception("unused"); }); Assert(host.GetStatus().State == HostState.Stopped, "console accepted");
-                processes = new[] { new HostProcess(7, Path.Combine(f.Root, "other.exe"), false, 42, 123, p.ConfigPath) }; Assert(host.GetStatus().State == HostState.Stopped, "wrong executable accepted");
-                processes = new[] { new HostProcess(7, p.Installation.ExecutablePath, false, 42, 123, p.ConfigPath) }; Assert(host.GetStatus().State == HostState.Running && host.GetStatus().BasePort == p.BasePort, "verified config not accepted");
+                processes = new[] { new ProcessInfo(7, Path.Combine(f.Root, "other.exe"), false, 42, 123, p.ConfigPath) }; Assert(host.GetStatus().State == HostState.Stopped, "wrong executable accepted");
+                processes = new[] { new ProcessInfo(7, p.Installation.ExecutablePath, false, 42, 123, p.ConfigPath) }; Assert(host.GetStatus().State == HostState.Running && host.GetStatus().BasePort == p.BasePort, "verified config not accepted");
                 var ready = HostController.WebReady; HostController.WebReady = port => false;
                 try {
-                    var launching = new HostController(p, 7, () => new[] { new HostProcess(7, p.Installation.ExecutablePath, false, 43, DateTime.UtcNow.Ticks, p.ConfigPath) }, () => { throw new Exception("unused"); });
+                    var launching = new HostController(p, 7, () => new[] { new ProcessInfo(7, p.Installation.ExecutablePath, false, 43, DateTime.UtcNow.Ticks, p.ConfigPath) }, () => { throw new Exception("unused"); });
                     Assert(launching.GetStatus().State == HostState.Starting, "host offered settings before its web UI listens");
                     Assert(host.GetStatus().State == HostState.Error, "host that lost its web UI still shown as starting");
                 } finally { HostController.WebReady = ready; }
             }
         });
         check("owned launch receipt survives helper restart but rejects PID reuse and edited config", delegate {
-            using (var f = new Fixture()) { var p = f.Prepare(); HostProcess[] processes = new HostProcess[0];
-                var host = new HostController(p, 7, () => processes, () => { processes = new[] { new HostProcess(7, p.Installation.ExecutablePath, false, 42, 123, null) }; return new HostLaunchReceipt(42, 123, p.Identity); });
+            using (var f = new Fixture()) { var p = f.Prepare(); ProcessInfo[] processes = new ProcessInfo[0];
+                var host = new HostController(p, 7, () => processes, () => { processes = new[] { new ProcessInfo(7, p.Installation.ExecutablePath, false, 42, 123, null) }; return new HostLaunchReceipt(42, 123, p.Identity); });
                 host.RequestStart(); Assert(SpinWait.SpinUntil(() => host.GetStatus().State == HostState.Running, 3000), "owned launch not verified");
                 host = new HostController(f.Prepare(), 7, () => processes, () => { throw new Exception("unused"); }); Assert(host.GetStatus().State == HostState.Running, "receipt lost across restart");
-                processes = new[] { new HostProcess(7, p.Installation.ExecutablePath, false, 42, 123, Path.Combine(f.Root, "different.conf")) }; Assert(host.GetStatus().State == HostState.Unknown, "receipt overrode a known different config");
-                processes = new[] { new HostProcess(7, p.Installation.ExecutablePath, false, 42, 456, null) }; Assert(host.GetStatus().State == HostState.Unknown, "PID reuse accepted");
-                processes = new[] { new HostProcess(7, p.Installation.ExecutablePath, false, 42, 123, null) }; File.AppendAllText(p.ConfigPath, "\nport = 50000"); Assert(host.GetStatus().State != HostState.Running, "edited launch config accepted");
+                processes = new[] { new ProcessInfo(7, p.Installation.ExecutablePath, false, 42, 123, Path.Combine(f.Root, "different.conf")) }; Assert(host.GetStatus().State == HostState.Unknown, "receipt overrode a known different config");
+                processes = new[] { new ProcessInfo(7, p.Installation.ExecutablePath, false, 42, 456, null) }; Assert(host.GetStatus().State == HostState.Unknown, "PID reuse accepted");
+                processes = new[] { new ProcessInfo(7, p.Installation.ExecutablePath, false, 42, 123, null) }; File.AppendAllText(p.ConfigPath, "\nport = 50000"); Assert(host.GetStatus().State != HostState.Running, "edited launch config accepted");
             }
         });
         check("bind failure after preflight remains retryable and never running", delegate {
-            using (var f = new Fixture()) { var p = f.Prepare(); var host = new HostController(p, 7, () => new HostProcess[0], () => { throw new IOException("address already in use"); }); host.RequestStart(); Assert(SpinWait.SpinUntil(() => host.GetStatus().State == HostState.Error, 3000), "bind failure hidden"); Assert(host.GetStatus().Message.Contains("address already in use"), "failure reason lost"); }
+            using (var f = new Fixture()) { var p = f.Prepare(); var host = new HostController(p, 7, () => new ProcessInfo[0], () => { throw new IOException("address already in use"); }); host.RequestStart(); Assert(SpinWait.SpinUntil(() => host.GetStatus().State == HostState.Error, 3000), "bind failure hidden"); Assert(host.GetStatus().Message.Contains("address already in use"), "failure reason lost"); }
         });
     }
 }
