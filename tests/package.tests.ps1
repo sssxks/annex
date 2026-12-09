@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+. (Join-Path $root 'scripts\setup-common.ps1')
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('annex-package-' + [guid]::NewGuid().ToString('N'))
 $checks = 0
 function Assert-True($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
@@ -43,16 +44,16 @@ try {
     foreach ($line in $lines) {
         Assert-True ($line -match '^([A-Fa-f0-9]{64})  (Annex(?:\.exe|-portable\.zip|-source\.zip))$') 'Unexpected checksum entry'
         $expected = $Matches[1]; $fileName = $Matches[2]
-        Assert-True ((Get-FileHash -LiteralPath (Join-Path $fixture ('dist\' + $fileName)) -Algorithm SHA256).Hash -eq $expected) "Checksum mismatch for $fileName"
+        Assert-True ((Get-FileSha256 -Path (Join-Path $fixture ('dist\' + $fileName))) -ceq $expected.ToLowerInvariant()) "Checksum mismatch for $fileName"
     }
     $checks++; Write-Host 'PASS release checksums match every delivered artifact'
-    $oldHash = (Get-FileHash -LiteralPath (Join-Path $fixture 'dist\Annex-portable.zip')).Hash
+    $oldHash = Get-FileSha256 -Path (Join-Path $fixture 'dist\Annex-portable.zip')
     Remove-Item -LiteralPath (Join-Path $fixture 'README.md')
     $caught = $false
     try { & (Join-Path $fixture 'scripts\package.ps1') -SkipBuild *> (Join-Path $fixture 'expected-failure.txt') }
     catch { $caught = $_.Exception.Message -match 'README' }
     Assert-True $caught 'Incomplete source package was accepted'
-    Assert-True ((Get-FileHash -LiteralPath (Join-Path $fixture 'dist\Annex-portable.zip')).Hash -eq $oldHash) 'Failed package replaced previous artifact'
+    Assert-True ((Get-FileSha256 -Path (Join-Path $fixture 'dist\Annex-portable.zip')) -ceq $oldHash) 'Failed package replaced previous artifact'
     $checks++; Write-Host 'PASS missing release inputs fail before replacing existing artifacts'
 }
 finally {

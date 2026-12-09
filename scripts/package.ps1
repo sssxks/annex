@@ -3,6 +3,7 @@
 param([switch]$SkipBuild)
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent)).TrimEnd('\')
+. (Join-Path $PSScriptRoot 'setup-common.ps1')
 $manifest = Join-Path $PSScriptRoot 'release-files.txt'
 $files = @()
 foreach ($line in [IO.File]::ReadAllLines($manifest)) {
@@ -47,7 +48,7 @@ try {
     }
     $sums = @()
     for ($i = 0; $i -lt $artifacts.Count; $i++) {
-        $sums += (Get-FileHash -LiteralPath $temporaryFiles[$i] -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $artifacts[$i]
+        $sums += (Get-FileSha256 -Path $temporaryFiles[$i]) + '  ' + $artifacts[$i]
     }
     $temporarySums = Join-Path $output ($tag + '-SHA256SUMS.txt')
     $temporaryFiles += $temporarySums

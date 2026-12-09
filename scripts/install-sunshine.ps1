@@ -18,6 +18,7 @@ $root = Split-Path $PSScriptRoot -Parent
 $target = Join-Path $root 'Sunshine'
 $exe = Join-Path $target 'Sunshine\sunshine.exe'
 $work = Join-Path ([IO.Path]::GetTempPath()) ('annex-sunshine-' + [guid]::NewGuid().ToString('N'))
+. (Join-Path $PSScriptRoot 'setup-common.ps1')
 
 function Step([string]$text) { if ($Report) { [Console]::Out.WriteLine("STEP $text"); [Console]::Out.Flush() } else { Write-Host "  $text" } }
 function Ok([string]$text) { if ($Report) { [Console]::Out.WriteLine("OK $text"); [Console]::Out.Flush() } else { Write-Host '  ' -NoNewline; Write-Host ([char]0x2713) -ForegroundColor Green -NoNewline; Write-Host " $text" } }
@@ -68,8 +69,8 @@ try {
         $zip = Join-Path $work $name
         Step "Downloading Sunshine $($release.tag_name)..."
         Download $asset.browser_download_url $zip ([long]$asset.size)
-        $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
-        if ($actual -ne $expected.ToUpperInvariant()) { throw "Download checksum mismatch (expected $expected, got $actual). Nothing was installed." }
+        $actual = Get-FileSha256 -Path $zip
+        if ($actual -cne $expected.ToLowerInvariant()) { throw "Download checksum mismatch (expected $expected, got $actual). Nothing was installed." }
         Ok 'Downloaded and verified (SHA-256)'
 
         Step 'Unpacking...'

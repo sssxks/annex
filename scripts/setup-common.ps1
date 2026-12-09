@@ -1,4 +1,15 @@
 # Functions shared by setup and the non-destructive regression checks.
+function Get-FileSha256 {
+    param([Parameter(Mandatory)][string]$Path)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [IO.File]::OpenRead($Path)
+        try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+        finally { $stream.Dispose() }
+    }
+    finally { $sha.Dispose() }
+}
+
 function Initialize-SunshineConfiguration {
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$ComputerName)
     if (Test-Path -LiteralPath $Path) {
