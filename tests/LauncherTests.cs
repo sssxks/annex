@@ -373,8 +373,14 @@ static class LauncherTests
                 Assert(form.InputMode == ViewerInputMode.ViewOnly && !viewer.Enabled, "disconnect left Takeover armed");
                 form.SetSession("Connected", "", true, true);
                 form.SetInputMode(ViewerInputMode.Takeover);
+                form.ToggleFullscreen();
+                Assert(form.InputMode == ViewerInputMode.Takeover && viewer.Enabled, "entering fullscreen lost Takeover");
+                form.ToggleFullscreen();
+                Assert(form.InputMode == ViewerInputMode.Takeover && viewer.Enabled, "exiting fullscreen lost Takeover");
                 form.ParkToTray();
-                Assert(form.InputMode == ViewerInputMode.ViewOnly && !viewer.Enabled, "ParkToTray left Takeover armed");
+                Assert(form.InputMode == ViewerInputMode.Takeover && !viewer.Enabled, "ParkToTray should preserve Takeover while suspending viewer input");
+                form.RestoreFromTray();
+                Assert(form.InputMode == ViewerInputMode.Takeover && viewer.Enabled, "RestoreFromTray did not resume Takeover input");
                 form.Close();
             }
         });

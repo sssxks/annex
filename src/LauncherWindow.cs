@@ -488,7 +488,16 @@ sealed class LauncherWindow : Form
             }
             SyncOverlays();
         };
-        Activated += delegate { PulseHud(1200); SyncOverlays(); };
+        Activated += delegate {
+            PulseHud(1200);
+            SyncOverlays();
+            if (connected && inputMode == ViewerInputMode.Takeover && viewer != null && viewer.Visible
+                && !appsPopoverOpen && !streamPopoverOpen && !morePopoverOpen && !floatingDropdown.IsOpen) {
+                var rdpBox = viewer as RdpBox;
+                if (rdpBox != null) rdpBox.FocusInput();
+                else viewer.Focus();
+            }
+        };
         Deactivate += delegate { OnLauncherDeactivate(); };
         FormClosing += delegate {
             hudTimer.Stop();
@@ -781,10 +790,13 @@ sealed class LauncherWindow : Form
     void UpdateWindowChromeBorder()
     {
         if (!IsHandleCreated || Theme.HighContrast) return;
-        Color border = isFullscreen ? HudPalette.AppBg
-            : (connected && inputMode == ViewerInputMode.Takeover) ? Theme.Accent
-            : HudPalette.StrongBorder;
-        HudWin32.SetBorderColor(Handle, border);
+        if (isFullscreen) {
+            HudWin32.HideBorderColor(Handle);
+        } else if (connected && inputMode == ViewerInputMode.Takeover) {
+            HudWin32.SetBorderColor(Handle, Theme.Accent);
+        } else {
+            HudWin32.ResetBorderColor(Handle);
+        }
     }
 
     void ApplyViewerInputState()
@@ -819,12 +831,10 @@ sealed class LauncherWindow : Form
             if (IsHandleCreated && !Theme.HighContrast) HudWin32.SetCornerPreference(Handle, false);
             Screen monitor = IsHandleCreated ? Screen.FromHandle(Handle) : Screen.PrimaryScreen;
             Bounds = monitor.Bounds;
-            if (connected) SetInputMode(ViewerInputMode.Takeover);
         } else {
             if (IsHandleCreated && !Theme.HighContrast) HudWin32.SetCornerPreference(Handle, true);
             if (windowedBounds.Width >= MinimumSize.Width && windowedBounds.Height >= MinimumSize.Height)
                 Bounds = windowedBounds;
-            if (inputMode == ViewerInputMode.Takeover) SetInputMode(ViewerInputMode.ViewOnly);
         }
         takeoverFrame.RoundedCorners = !isFullscreen;
         UpdateWindowChromeBorder();
@@ -1305,13 +1315,11 @@ sealed class LauncherWindow : Form
     {
         if (!IsHandleCreated) {
             ClosePopovers();
-            if (inputMode == ViewerInputMode.Takeover) SetInputMode(ViewerInputMode.ViewOnly);
             return;
         }
         BeginInvoke(new Action(delegate {
             if (!IsDisposed && !IsProcessForeground()) {
                 ClosePopovers();
-                if (inputMode == ViewerInputMode.Takeover) SetInputMode(ViewerInputMode.ViewOnly);
             }
         }));
     }
@@ -1419,6 +1427,10 @@ sealed class LauncherWindow : Form
             } else {
                 morePopover.HideOverlay();
             }
+
+            if (floatingDropdown.IsOpen) {
+                HudWin32.BringToFrontNoActivate(floatingDropdown.Handle);
+            }
         } else {
             pillDock.HideOverlay();
             appsPopover.HideOverlay();
@@ -1443,8 +1455,8 @@ sealed class LauncherWindow : Form
         using (var g = Graphics.FromImage(bmp)) {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             if (showTakeover) {
-                takeoverFrame.RoundedCorners = !isFullscreen;
-                takeoverFrame.PaintComposite(g, Point.Empty, ClientSize, s);
+                using (var pen = new Pen(Theme.Accent, Math.Max(1f, s)))
+                    g.DrawRectangle(pen, 0.5f, 0.5f, ClientSize.Width - 1f, ClientSize.Height - 1f);
             }
             if (showHud) {
                 Size csz = cornerHud.DesiredSize(s);
@@ -1611,7 +1623,6 @@ sealed class LauncherWindow : Form
     {
         if (parkedInTray) return;
         ClosePopovers();
-        SetInputMode(ViewerInputMode.ViewOnly);
         HideAllOverlays();
         parkedFullscreen = isFullscreen;
         if (isFullscreen) SetFullscreen(false);
@@ -1623,6 +1634,7 @@ sealed class LauncherWindow : Form
         SetTaskbarTab(hwnd, false);
         SetWindowPos(hwnd, HWND_BOTTOM, -16000, -16000, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         parkedInTray = true;
+        ApplyViewerInputState();
     }
 
     public void RestoreFromTray()
@@ -1634,12 +1646,14 @@ sealed class LauncherWindow : Form
             SetWindowPos(hwnd, HWND_TOP, parkedBounds.X, parkedBounds.Y, parkedBounds.Width, parkedBounds.Height, SWP_FRAMECHANGED);
             SetTaskbarTab(hwnd, true);
             parkedInTray = false;
+            ApplyViewerInputState();
             if (parkedFullscreen) SetFullscreen(true);
         } else if (WindowState == FormWindowState.Minimized) {
             WindowState = FormWindowState.Normal;
         }
         PulseHud(1800);
         Activate();
+        UpdateWindowChromeBorder();
         SyncOverlays();
     }
 

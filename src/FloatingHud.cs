@@ -169,11 +169,17 @@ static class HudWin32
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
 
-    const uint SWP_NOSIZE = 0x0001, SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
+    const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
+    static readonly IntPtr HWND_TOP = IntPtr.Zero;
 
     public static void MoveWindowNoRepaint(IntPtr hwnd, int x, int y)
     {
         if (hwnd != IntPtr.Zero) SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    public static void BringToFrontNoActivate(IntPtr hwnd)
+    {
+        if (hwnd != IntPtr.Zero) SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -198,6 +204,22 @@ static class HudWin32
         try {
             int colorRef = color.R | (color.G << 8) | (color.B << 16);
             DwmSetWindowAttribute(hwnd, 34, ref colorRef, 4);
+        } catch { }
+    }
+
+    public static void ResetBorderColor(IntPtr hwnd)
+    {
+        try {
+            int def = unchecked((int)0xFFFFFFFF); // DWMWA_COLOR_DEFAULT (native Windows 11 OS border)
+            DwmSetWindowAttribute(hwnd, 34, ref def, 4);
+        } catch { }
+    }
+
+    public static void HideBorderColor(IntPtr hwnd)
+    {
+        try {
+            int none = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
+            DwmSetWindowAttribute(hwnd, 34, ref none, 4);
         } catch { }
     }
 
@@ -590,6 +612,7 @@ sealed class AnimatedDarkTip : Form
             HudText.DrawBatch(dib, textCalls, scale, spL, spT);
             HudWin32.CommitLayeredHdc(Handle, new Point(bx, by), dib.Hdc, dib.Size, (byte)Math.Max(1, Math.Min(255, (int)(eased * 250))));
             if (!Visible) HudWin32.ShowWindow(Handle, HudWin32.SW_SHOWNOACTIVATE);
+            HudWin32.BringToFrontNoActivate(Handle);
         }
     }
 
@@ -791,26 +814,36 @@ abstract class LayeredHudForm : Form
     }
 }
 
-// 2px #89b4fa live ring + soft inner accent glow aligned to Windows 11's 8px rounded corners.
+// Soft feathered #89b4fa outward glow radiating strictly outside the window's 8px Win11 rounded corners,
+// paired with DWM's native 1px accent border so zero pixels overlap the child desktop.
 sealed class TakeoverFrameForm : LayeredHudForm
 {
     public bool RoundedCorners = true;
     protected override bool ClickThrough { get { return true; } }
-    protected override Padding ShadowPad { get { return Padding.Empty; } }
+    protected override Padding ShadowPad { get { return new Padding(14); } }
 
     protected override void PaintSurface(Graphics g, SizeF size)
     {
         float radius = RoundedCorners ? 8f : 0f;
-        var glowRect = new RectangleF(3f, 3f, size.Width - 6f, size.Height - 6f);
-        if (glowRect.Width > 8f && glowRect.Height > 8f) {
-            using (var gpath = Theme.Rounded(glowRect, Math.Max(0f, radius - 2f)))
-            using (var gpen = new Pen(Color.FromArgb(46, Theme.Accent), 5f))
-                g.DrawPath(gpen, gpath);
+        var winRect = new RectangleF(0f, 0f, size.Width, size.Height);
+        GraphicsState saved = g.Save();
+        try {
+            using (var inner = Theme.Rounded(winRect, radius)) {
+                g.SetClip(inner, CombineMode.Exclude);
+                const int steps = 8;
+                for (int i = steps; i >= 1; i--) {
+                    float t = i / (float)steps;
+                    float spread = 11.5f * t;
+                    int alpha = Math.Max(2, (int)Math.Round(76f * (1f - t) * (1f - t) + 3f));
+                    RectangleF gr = RectangleF.Inflate(winRect, spread, spread);
+                    using (var gp = Theme.Rounded(gr, radius + spread * 0.72f))
+                    using (var fill = new SolidBrush(Color.FromArgb(alpha, Theme.Accent)))
+                        g.FillPath(fill, gp);
+                }
+            }
+        } finally {
+            g.Restore(saved);
         }
-        var rect = new RectangleF(1f, 1f, size.Width - 2f, size.Height - 2f);
-        using (var path = Theme.Rounded(rect, radius))
-        using (var pen = new Pen(Color.FromArgb(240, Theme.Accent), 2f))
-            g.DrawPath(pen, path);
     }
 }
 
@@ -1869,6 +1902,7 @@ sealed class FloatingDropdownForm : LayeredHudForm
             y = Math.Max(work.Top + 6, Math.Min(work.Bottom - ph - 6, y));
         }
         ShowOverlay(new Rectangle(x, y, pw, ph), 255, scale);
+        HudWin32.BringToFrontNoActivate(Handle);
     }
 
     public void CloseDropdown()
