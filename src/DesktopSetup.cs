@@ -95,27 +95,27 @@ static class DesktopSetup
                     using (var process = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "-setup " + sid) { UseShellExecute = true, Verb = "runas", WorkingDirectory = root })) {
                         if (process == null) return 1; process.WaitForExit(); return process.ExitCode;
                     }
-                } catch (Exception ex) { Program.Log("setup elevation failed: " + ex.Message); return 1; }
+                } catch (Exception ex) { AppLog.Write("setup elevation failed: " + ex.Message); return 1; }
             }
         }
         try {
             var plan = Create(root);
             // Setup / repair can be the first setup: remember the original values for uninstall before changing them.
             try { SetupState.RecordMissing(Path.Combine(plan.InstallRoot, "setup-state.json"), SetupState.NativeOriginals()); }
-            catch (Exception ex) { Program.Log("setup state: " + ex.Message); }
+            catch (Exception ex) { AppLog.Write("setup state: " + ex.Message); }
             var result = Apply(plan, new NativeDesktopSetupActions());
             if (RdpGraphicsHealth.IsPoolRestricted())
-                Program.Log(RdpGraphicsHealth.WarningMessage);
-            Program.Log("desktop setup: " + result.Message);
+                AppLog.Write(RdpGraphicsHealth.WarningMessage);
+            AppLog.Write("desktop setup: " + result.Message);
             MessageBox.Show(result.Message, "Annex setup", MessageBoxButtons.OK, result.Success ? MessageBoxIcon.Information : MessageBoxIcon.Error);
             return result.Success ? 0 : 1;
-        } catch (Exception ex) { Program.Log("setup failed: " + ex.Message); MessageBox.Show(ex.Message, "Annex setup", MessageBoxButtons.OK, MessageBoxIcon.Error); return 1; }
+        } catch (Exception ex) { AppLog.Write("setup failed: " + ex.Message); MessageBox.Show(ex.Message, "Annex setup", MessageBoxButtons.OK, MessageBoxIcon.Error); return 1; }
     }
 }
 
 sealed class NativeDesktopSetupActions : IDesktopSetupActions
 {
-    public bool EnableChildSessions() { return Program.EnableChildSessions(); }
+    public bool EnableChildSessions() { return Win32.EnableChildSessions(); }
     public void WriteRegistryDword(string path, string name, int value) { Registry.SetValue(path, name, value, RegistryValueKind.DWord); }
     public void WriteInstallationRecord(string root) { InstallationIdentity.Save(InstallationIdentity.RecordPath, root); }
 }
@@ -167,7 +167,7 @@ static class SetupState
             { "fDenyTSConnections", () => Registry.GetValue(ts, "fDenyTSConnections", null) },
             { "DWMFRAMEINTERVAL", () => Registry.GetValue(ts + @"\WinStations", "DWMFRAMEINTERVAL", null) },
             { "SuppressWhenMinimized", () => Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Terminal Server Client", "RemoteDesktop_SuppressWhenMinimized", null) },
-            { "ChildSessions", () => { bool enabled; return Program.ChildSessionsEnabled(out enabled) && enabled; } },
+            { "ChildSessions", () => { bool enabled; return Win32.ChildSessionsEnabled(out enabled) && enabled; } },
             { HardwareGraphics.ValueName, () => Registry.GetValue(HardwareGraphics.PolicyKey, HardwareGraphics.ValueName, null) },
         };
     }

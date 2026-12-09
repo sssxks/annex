@@ -31,7 +31,7 @@ static class ElevationPolicy
             return new HeldPaths(handles);
         } catch (Exception ex) {
             foreach (var handle in handles) handle.Dispose();
-            Program.Log("could not hold host files for an elevated start: " + ex.Message); return null;
+            AppLog.Write("could not hold host files for an elevated start: " + ex.Message); return null;
         }
     }
     static SafeFileHandle Open(string path, uint access, uint flags)
@@ -52,7 +52,7 @@ static class ElevationPolicy
         try {
             return IsProtectedFile(executable) && IsProtectedFolder(Path.GetDirectoryName(executable))
                 && IsProtectedFile(configPath) && IsProtectedFolder(Path.GetDirectoryName(configPath));
-        } catch (Exception ex) { Program.Log("elevation check failed: " + ex.Message); return false; }
+        } catch (Exception ex) { AppLog.Write("elevation check failed: " + ex.Message); return false; }
     }
 
     static bool OwnedByCurrentUser(FileSystemSecurity security)

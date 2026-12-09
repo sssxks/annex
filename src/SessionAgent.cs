@@ -138,7 +138,7 @@ static class NativeProcess
             var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "taskkill.exe"), "/PID " + host.ProcessId + " /F") { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
             using (var killer = Process.Start(start)) if (killer != null) killer.WaitForExit(15000);
         }
-        catch (Exception ex) { Program.Log("could not end stalled host " + host.ProcessId + ": " + ex.Message); }
+        catch (Exception ex) { AppLog.Write("could not end stalled host " + host.ProcessId + ": " + ex.Message); }
     }
     public static HostLaunchReceipt StartHost(HostProfile profile) {
         if (profile.CurrentIdentity() != profile.Identity) throw new IOException("The host configuration changed. Refresh and confirm startup again.");

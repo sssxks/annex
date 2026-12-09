@@ -549,10 +549,16 @@ sealed class DropdownForm : HudForm
     }
 }
 
+sealed class QuickAppEntry
+{
+    public string Id = "";
+    public string Name = "";
+}
+
 // 248px Quick-Launch "Launch in Annex" Popover above the bottom Pill Dock.
 sealed class AppsPopoverForm : HudForm
 {
-    readonly List<AgentApp> apps = new List<AgentApp>();
+    readonly List<QuickAppEntry> apps = new List<QuickAppEntry>();
     readonly List<RectangleF> appRects = new List<RectangleF>();
     RectangleF browseRect;
     string emptyMessage = "Loading apps...";
@@ -565,7 +571,7 @@ sealed class AppsPopoverForm : HudForm
 
     public int DisplayedCount { get { return apps.Count; } }
 
-    public void Configure(AgentApp[] list, string statusMessage)
+    public void Configure(QuickAppEntry[] list, string statusMessage)
     {
         apps.Clear();
         if (list != null) {

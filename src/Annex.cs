@@ -255,13 +255,7 @@ static class Program
     [DllImport("user32.dll")] static extern void DisableProcessWindowsGhosting();
 
     static string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-    static string logPath = Path.Combine(baseDir, "launcher.log");
     static string credPath = Path.Combine(baseDir, "cred.bin");
-
-    internal static void Log(string msg)
-    {
-        try { File.AppendAllText(logPath, DateTime.Now.ToString("HH:mm:ss.fff") + " " + msg + Environment.NewLine); } catch { }
-    }
 
     internal static string LoadPassword()
     {
@@ -270,20 +264,20 @@ static class Program
             if (File.Exists(credPath))
                 return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(credPath), null, DataProtectionScope.CurrentUser));
         }
-        catch (Exception ex) { Log("cred load failed: " + ex.Message); }
+        catch (Exception ex) { AppLog.Write("cred load failed: " + ex.Message); }
         return null;
     }
 
     internal static bool SavePassword(string pw)
     {
         try { File.WriteAllBytes(credPath, ProtectedData.Protect(Encoding.UTF8.GetBytes(pw), null, DataProtectionScope.CurrentUser)); return true; }
-        catch (Exception ex) { Log("cred save failed: " + ex.Message); return false; }
+        catch (Exception ex) { AppLog.Write("cred save failed: " + ex.Message); return false; }
     }
 
     internal static bool ClearPassword()
     {
         try { File.Delete(credPath); return true; }
-        catch (Exception ex) { Log("cred delete failed: " + ex.Message); return false; }
+        catch (Exception ex) { AppLog.Write("cred delete failed: " + ex.Message); return false; }
     }
 
     internal static uint GetChildSessionId()
@@ -296,7 +290,7 @@ static class Program
     internal static void LogoffChildSession(uint sessionId)
     {
         if (!Win32.WTSLogoffSession(IntPtr.Zero, sessionId, false)) throw new Win32Exception(Marshal.GetLastWin32Error());
-        Log("signout requested for child session " + sessionId);
+        AppLog.Write("signout requested for child session " + sessionId);
     }
 
     internal static UserChildSession[] FindUserChildSessions()
@@ -338,10 +332,10 @@ static class Program
         foreach (uint target in targets) {
             if (Win32.WTSLogoffSession(IntPtr.Zero, target, wait)) {
                 signedOut++;
-                Log("signout requested for child session " + target + " (wait=" + wait + ")");
+                AppLog.Write("signout requested for child session " + target + " (wait=" + wait + ")");
             } else {
                 int err = Marshal.GetLastWin32Error();
-                if (err != 2 && err != 1168 && err != 7022) Log("signout failed for child session " + target + ": error " + err);
+                if (err != 2 && err != 1168 && err != 7022) AppLog.Write("signout failed for child session " + target + ": error " + err);
             }
         }
         return signedOut;
@@ -357,7 +351,7 @@ static class Program
         IntPtr token;
         if (LogonUser(Environment.UserName, Environment.MachineName, password, 3 /* network */, 0, out token)) { Win32.CloseHandle(token); return false; }
         int error = Marshal.GetLastWin32Error();
-        Log("password check: error " + error);
+        AppLog.Write("password check: error " + error);
         return error == 1326;
     }
 
@@ -410,15 +404,6 @@ static class Program
         return d;
     }
 
-    internal static bool ChildSessionsEnabled(out bool enabled) { return Win32.WTSIsChildSessionsEnabled(out enabled); }
-    internal static bool EnableChildSessions()
-    {
-        bool ok = Win32.WTSEnableChildSessions(true); int error = Marshal.GetLastWin32Error(); bool enabled;
-        bool queried = Win32.WTSIsChildSessionsEnabled(out enabled);
-        Log("enable: result=" + ok + ", error=" + error + ", enabled=" + enabled);
-        return ok && queried && enabled;
-    }
-
     [STAThread]
     static int Main(string[] args)
     {
@@ -428,9 +413,9 @@ static class Program
         if (command == "-resetpass") return ClearPassword() ? 0 : 1;
         if (command == "-enable")
         {
-            return EnableChildSessions() ? 0 : 1;
+            return Win32.EnableChildSessions() ? 0 : 1;
         }
-        if (command == "-check") { bool enabled; return Win32.WTSIsChildSessionsEnabled(out enabled) && enabled ? 0 : 1; }
+        if (command == "-check") { bool enabled; return Win32.ChildSessionsEnabled(out enabled) && enabled ? 0 : 1; }
         // The RDP control can block the UI thread for a few seconds while the Annex desktop signs in;
         // without this Windows swaps in a white "Not Responding" ghost window meanwhile.
         DisableProcessWindowsGhosting();
@@ -439,7 +424,7 @@ static class Program
         // Unexpected UI errors: log them and keep running with a short Annex dialog, not the .NET crash box.
         bool reporting = false;
         Application.ThreadException += (s, e) => {
-            Log("unexpected error: " + e.Exception);
+            AppLog.Write("unexpected error: " + e.Exception);
             if (reporting) return;
             reporting = true;
             try { AnnexDialog.Tell(null, "Something went wrong", e.Exception.Message + " Annex keeps running; details are in launcher.log.", true); }
@@ -457,7 +442,7 @@ static class Program
                 using (var preview = LauncherPreview.Create(state)) Application.Run(preview);
                 return 0;
             }
-            if (command.Length != 0) { Log("Unknown command: " + command); return 2; }
+            if (command.Length != 0) { AppLog.Write("Unknown command: " + command); return 2; }
             string sid;
             using (var identity = System.Security.Principal.WindowsIdentity.GetCurrent()) sid = identity.User.Value;
             bool created;
@@ -467,7 +452,7 @@ static class Program
                 using (var app = new LauncherApplication(baseDir)) return app.Run();
             }
         }
-        catch (Exception ex) { Log("startup failed: " + ex); MessageBox.Show("Annex could not open.\n" + ex.Message, "Annex", MessageBoxButtons.OK, MessageBoxIcon.Error); return 1; }
+        catch (Exception ex) { AppLog.Write("startup failed: " + ex); MessageBox.Show("Annex could not open.\n" + ex.Message, "Annex", MessageBoxButtons.OK, MessageBoxIcon.Error); return 1; }
     }
 }
 
@@ -504,7 +489,7 @@ sealed class SignInAccount
     public static void OpenSignInOptions()
     {
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:signinoptions") { UseShellExecute = true }); }
-        catch (Exception ex) { Program.Log("open sign-in options: " + ex.Message); }
+        catch (Exception ex) { AppLog.Write("open sign-in options: " + ex.Message); }
     }
 
     [DllImport("netapi32.dll", CharSet = CharSet.Unicode)] static extern int NetUserGetInfo(string server, string user, int level, out IntPtr buffer);
@@ -521,11 +506,11 @@ sealed class SignInAccount
                 try { var info = (USER_INFO_24)Marshal.PtrToStructure(buffer, typeof(USER_INFO_24)); microsoft = info.InternetIdentity; principal = info.Principal; }
                 finally { NetApiBufferFree(buffer); }
             }
-        } catch (Exception ex) { Program.Log("account type: " + ex.Message); }
+        } catch (Exception ex) { AppLog.Write("account type: " + ex.Message); }
         try {
             object value = Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\PasswordLess\Device", "DevicePasswordLessBuildVersion", null);
             passwordless = value is int && (int)value == 2;
-        } catch (Exception ex) { Program.Log("passwordless setting: " + ex.Message); }
+        } catch (Exception ex) { AppLog.Write("passwordless setting: " + ex.Message); }
         return new SignInAccount(microsoft, principal, passwordless);
     }
 }

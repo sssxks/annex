@@ -121,7 +121,7 @@ sealed class LauncherWindow : Form
         };
 
         // ---- 16:9 Full-Bleed Desktop Stage ----
-        stage = new StagePanel(this) {
+        stage = new StagePanel(this, pt => (!isFullscreen && !parkedInTray) ? HitResizeGrip(pt) : 0) {
             Name = "DesktopWorkspace",
             AccessibleName = "Annex desktop workspace",
             Dock = DockStyle.Fill,
@@ -752,7 +752,13 @@ sealed class LauncherWindow : Form
     public void SetBackdropPath(string path) { stage.LoadBackdrop(path); }
     public void SetQuickApps(AgentApp[] apps, string statusMessage)
     {
-        appsPopover.Configure(apps, statusMessage);
+        QuickAppEntry[] entries = null;
+        if (apps != null) {
+            entries = new QuickAppEntry[apps.Length];
+            for (int i = 0; i < apps.Length; i++)
+                entries[i] = apps[i] == null ? null : new QuickAppEntry { Id = apps[i].Id, Name = apps[i].Name };
+        }
+        appsPopover.Configure(entries, statusMessage);
         if (appsPopoverOpen && IsHandleCreated && Visible) SyncHud();
     }
 
@@ -1351,7 +1357,7 @@ sealed class LauncherWindow : Form
             list.HrInit();
             if (visible) list.AddTab(hwnd); else list.DeleteTab(hwnd);
         } catch (Exception ex) {
-            Program.Log("taskbar tab update failed: " + ex.Message);
+            AppLog.Write("taskbar tab update failed: " + ex.Message);
         } finally {
             if (instance != null && Marshal.IsComObject(instance)) Marshal.ReleaseComObject(instance);
         }

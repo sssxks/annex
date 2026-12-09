@@ -1,8 +1,23 @@
 using System;
 using System.Drawing;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
+
+static class AppLog
+{
+    static readonly object gate = new object();
+    internal static string LogPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "launcher.log");
+
+    public static void Write(string message)
+    {
+        try {
+            lock (gate)
+                File.AppendAllText(LogPath, DateTime.Now.ToString("HH:mm:ss.fff") + " " + message + Environment.NewLine);
+        } catch { }
+    }
+}
 
 // Centralized Win32 P/Invoke declarations shared across session, process, window, DWM, and layered HUD layers.
 static class Win32
@@ -91,6 +106,18 @@ static class Win32
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] public static extern int SetWindowTheme(IntPtr hwnd, string app, string id);
 
     public static readonly uint CurrentProcessId = GetCurrentProcessId();
+
+    public static bool ChildSessionsEnabled(out bool enabled) { return WTSIsChildSessionsEnabled(out enabled); }
+
+    public static bool EnableChildSessions()
+    {
+        bool ok = WTSEnableChildSessions(true);
+        int error = Marshal.GetLastWin32Error();
+        bool enabled;
+        bool queried = WTSIsChildSessionsEnabled(out enabled);
+        AppLog.Write("enable: result=" + ok + ", error=" + error + ", enabled=" + enabled);
+        return ok && queried && enabled;
+    }
 
     public static Point PointFromLParam(IntPtr lParam)
     {

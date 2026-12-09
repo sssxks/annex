@@ -94,13 +94,12 @@ static class RegressionTests
             Directory.CreateDirectory(directory);
             string path = Path.Combine(directory, "cred.bin");
             FieldInfo credentialPath = typeof(Program).GetField("credPath", BindingFlags.NonPublic | BindingFlags.Static);
-            FieldInfo logPath = typeof(Program).GetField("logPath", BindingFlags.NonPublic | BindingFlags.Static);
             object previousPath = credentialPath.GetValue(null);
-            object previousLog = logPath.GetValue(null);
+            string previousLog = AppLog.LogPath;
             try
             {
                 credentialPath.SetValue(null, path);
-                logPath.SetValue(null, Path.Combine(directory, "launcher.log"));
+                AppLog.LogPath = Path.Combine(directory, "launcher.log");
                 File.WriteAllText(path, "test credential fixture");
                 File.SetAttributes(path, FileAttributes.ReadOnly);
                 MethodInfo main = typeof(Program).GetMethod("Main", BindingFlags.NonPublic | BindingFlags.Static);
@@ -113,7 +112,7 @@ static class RegressionTests
             finally
             {
                 credentialPath.SetValue(null, previousPath);
-                logPath.SetValue(null, previousLog);
+                AppLog.LogPath = previousLog;
                 if (File.Exists(path)) File.SetAttributes(path, FileAttributes.Normal);
                 Directory.Delete(directory, true);
             }

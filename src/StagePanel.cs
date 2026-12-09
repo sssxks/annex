@@ -9,7 +9,8 @@ using System.Windows.Forms;
 // animated Auto-Attach spinner, and forwards 8px edge resize hit-tests.
 sealed class StagePanel : Panel
 {
-    readonly LauncherWindow owner;
+    readonly Control scaleTarget;
+    readonly Func<Point, int> hitResizeGrip;
 
     public bool IsBooting;
     public bool SetupRequired;
@@ -24,9 +25,10 @@ sealed class StagePanel : Panel
     bool hoverAction, downAction;
     public event EventHandler StageActionClicked;
 
-    public StagePanel(LauncherWindow owner)
+    public StagePanel(Control scaleTarget, Func<Point, int> hitResizeGrip)
     {
-        this.owner = owner;
+        this.scaleTarget = scaleTarget;
+        this.hitResizeGrip = hitResizeGrip;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
     }
 
@@ -56,7 +58,7 @@ sealed class StagePanel : Panel
     protected override void OnPaint(PaintEventArgs e)
     {
         if (Width <= 0 || Height <= 0) return;
-        float s = OverrideScale.HasValue ? OverrideScale.Value : Theme.Scale(owner ?? (Control)this);
+        float s = OverrideScale.HasValue ? OverrideScale.Value : Theme.Scale(scaleTarget ?? (Control)this);
         if (stageSurface == null || stageSurface.Width != Width || stageSurface.Height != Height) {
             if (stageSurface != null) stageSurface.Dispose();
             stageSurface = new HudCanvas(Width, Height);
@@ -246,8 +248,8 @@ sealed class StagePanel : Panel
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == 0x0084 && owner != null && !owner.IsFullscreen && !owner.ParkedInTray) {
-            if (owner.HitResizeGrip(Win32.PointFromLParam(m.LParam)) != 0) {
+        if (m.Msg == 0x0084 && hitResizeGrip != null) {
+            if (hitResizeGrip(Win32.PointFromLParam(m.LParam)) != 0) {
                 m.Result = new IntPtr(-1);
                 return;
             }

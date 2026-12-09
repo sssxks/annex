@@ -102,7 +102,7 @@ sealed class LauncherApplication : IDisposable
             selection = id;
             if (id == HostSelection.NoneId) {
                 try { HostSelectionStore.Save(Path.Combine(root, "host-selection.txt"), HostSelection.NoneId); }
-                catch (Exception ex) { Program.Log("save none selection: " + ex.Message); }
+                catch (Exception ex) { AppLog.Write("save none selection: " + ex.Message); }
                 host = LauncherPolicy.LocalOnlySnapshot();
                 window.SetDiscovery(new AgentReply { SelectionId = HostSelection.NoneId, Status = host, Hosts = knownHosts });
             }
@@ -145,7 +145,7 @@ sealed class LauncherApplication : IDisposable
             CaptureBackdropSnapshot();
             try { window.HideHudForExit(); window.Hide(); } catch { }
             int loggedOff = 0;
-            try { loggedOff = Program.LogoffAllUserChildSessions(false); } catch (Exception ex) { Program.Log("exit cleanup: " + ex.Message); }
+            try { loggedOff = Program.LogoffAllUserChildSessions(false); } catch (Exception ex) { AppLog.Write("exit cleanup: " + ex.Message); }
             if (loggedOff == 0) {
                 try { if (State() != 0) ocx.Disconnect(); } catch { }
             }
@@ -174,7 +174,7 @@ sealed class LauncherApplication : IDisposable
                 }
             }
         };
-        timer.Tick += delegate { long t = clock.ElapsedMilliseconds; Poll(); long took = clock.ElapsedMilliseconds - t; if (took > 300) Program.Log("slow poll: " + took + " ms"); };
+        timer.Tick += delegate { long t = clock.ElapsedMilliseconds; Poll(); long took = clock.ElapsedMilliseconds - t; if (took > 300) AppLog.Write("slow poll: " + took + " ms"); };
         DisplaySettings initialDisplay = LoadDisplaySettings();
         window.SetDisplayResolution(initialDisplay.Width, initialDisplay.Height);
         window.SetBackdropPath(BackdropPath());
@@ -185,12 +185,12 @@ sealed class LauncherApplication : IDisposable
             window.SetDiscovery(new AgentReply { SelectionId = HostSelection.NoneId, Status = host });
         }
         bool enabled;
-        bool known = Program.ChildSessionsEnabled(out enabled);
+        bool known = Win32.ChildSessionsEnabled(out enabled);
         bool setupReady = known && enabled;
         phase = setupReady ? SessionPhase.Idle : SessionPhase.SetupRequired;
         var account = SignInAccount.Current(); bool gpu = HardwareGraphics.Enabled();
-        Program.Log("start: " + WindowsVersion() + ", child sessions " + (known ? enabled.ToString() : "unknown") + ", hardware graphics policy " + gpu + ", Microsoft account " + account.MicrosoftAccount + ", Hello-only sign-in " + account.PasswordlessOnly + ", helper startup disabled " + AgentStartup.Disabled());
-        if (RdpGraphicsHealth.IsPoolRestricted()) Program.Log(RdpGraphicsHealth.WarningMessage);
+        AppLog.Write("start: " + WindowsVersion() + ", child sessions " + (known ? enabled.ToString() : "unknown") + ", hardware graphics policy " + gpu + ", Microsoft account " + account.MicrosoftAccount + ", Hello-only sign-in " + account.PasswordlessOnly + ", helper startup disabled " + AgentStartup.Disabled());
+        if (RdpGraphicsHealth.IsPoolRestricted()) AppLog.Write(RdpGraphicsHealth.WarningMessage);
         if (setupReady && !gpu) { graphicsNotice = "The Annex desktop may be drawn without your graphics card (slow on Windows 10). Choose Setup / repair to fix it."; window.SetNotice(graphicsNotice); }
         if (setupReady && Program.FindUserChildSessions().Length > 0) {
             window.SetOrphanedSession(true);
@@ -217,7 +217,7 @@ sealed class LauncherApplication : IDisposable
         timer.Start(); watch.Start();
         try { Application.Run(window); }
         // A menu that WinForms still tracks after the window closed must not turn a normal exit into an error.
-        catch (ObjectDisposedException ex) { if (!window.IsDisposed) throw; Program.Log("ignored after close: " + ex.Message.Split('\n')[0]); }
+        catch (ObjectDisposedException ex) { if (!window.IsDisposed) throw; AppLog.Write("ignored after close: " + ex.Message.Split('\n')[0]); }
         return 0;
     }
     void Show() { window.RestoreFromTray(); }
@@ -230,12 +230,12 @@ sealed class LauncherApplication : IDisposable
     bool TryOpen(string target)
     {
         try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); return true; }
-        catch (Exception ex) { Program.Log("open failed: " + ex.Message); window.SetNotice("Could not open it: " + ex.Message + ". Copy the displayed URL and open it manually."); return false; }
+        catch (Exception ex) { AppLog.Write("open failed: " + ex.Message); window.SetNotice("Could not open it: " + ex.Message + ". Copy the displayed URL and open it manually."); return false; }
     }
     int State()
     {
         try { return ocx == null ? 0 : (int)ocx.Connected; }
-        catch (Exception ex) { Program.Log("RDP state: " + ex.Message); return 0; }
+        catch (Exception ex) { AppLog.Write("RDP state: " + ex.Message); return 0; }
     }
     bool StillConnected(uint session)
     {
@@ -260,7 +260,7 @@ sealed class LauncherApplication : IDisposable
         try {
             string path = Path.Combine(root, "display.cfg");
             if (File.Exists(path)) display = DisplaySettings.Parse(File.ReadAllText(path));
-        } catch (Exception ex) { Program.Log("display.cfg: " + ex.Message); }
+        } catch (Exception ex) { AppLog.Write("display.cfg: " + ex.Message); }
         return display;
     }
     string BackdropPath() { return Path.Combine(root, "stage-backdrop.png"); }
@@ -289,7 +289,7 @@ sealed class LauncherApplication : IDisposable
                     window.SetNotice("Guest resolution updated to " + updated.Width + " × " + updated.Height + ".");
                     return;
                 } catch (Exception ex) {
-                    Program.Log("in-place display update failed, reconnecting: " + ex.Message);
+                    AppLog.Write("in-place display update failed, reconnecting: " + ex.Message);
                 }
             }
             window.SetNotice("Guest resolution set to " + updated.Width + " × " + updated.Height + ".");
@@ -342,10 +342,10 @@ sealed class LauncherApplication : IDisposable
                 // A refused password must come back to Annex as a disconnect. Windows' own "Your credentials did not
                 // work" prompt would block the viewer, and whatever is typed there never reaches Annex.
                 try { ((IMsRdpClientNonScriptable5)ocx).put_AllowPromptingForCredentials(false); }
-                catch (Exception ex) { Program.Log("credential prompt setting: " + ex.Message); }
+                catch (Exception ex) { AppLog.Write("credential prompt setting: " + ex.Message); }
                 try {
                     disconnectEvents = new AxHost.ConnectionPointCookie(ocx, new RdpEventSink(
-                        reason => { disconnectReason = reason; Program.Log("viewer disconnect reason " + reason); },
+                        reason => { disconnectReason = reason; AppLog.Write("viewer disconnect reason " + reason); },
                         (w, h) => {
                             if (window.IsDisposed || !window.IsHandleCreated || rdp == null) return;
                             rdp.RefreshSmartSizing();
@@ -354,7 +354,7 @@ sealed class LauncherApplication : IDisposable
                             }));
                         }), typeof(IRdpClientEvents));
                 }
-                catch (Exception ex) { Program.Log("disconnect events: " + ex.Message); }
+                catch (Exception ex) { AppLog.Write("disconnect events: " + ex.Message); }
                 scale = new RdpScaleSettings(name => { object value; ((IMsRdpExtendedSettings)ocx).get_Property(name, out value); return value; }, (name, value) => { ((IMsRdpExtendedSettings)ocx).put_Property(name, ref value); });
             }
             ocx.Server = "localhost"; ocx.UserName = account; ocx.AdvancedSettings2.ClearTextPassword = password;
@@ -362,7 +362,7 @@ sealed class LauncherApplication : IDisposable
             window.SetDisplayResolution(display.Width, display.Height);
             ocx.DesktopWidth = display.Width; ocx.DesktopHeight = display.Height;
             try { ocx.AdvancedSettings2.SmartSizing = true; } catch { }
-            try { scale.Apply(display.Scale); } catch (Exception ex) { Program.Log("scale: " + ex.Message); }
+            try { scale.Apply(display.Scale); } catch (Exception ex) { AppLog.Write("scale: " + ex.Message); }
             try { ocx.ColorDepth = 32; } catch { }
             try { ocx.AdvancedSettings9.EnableCredSspSupport = true; }
             catch { try { ocx.AdvancedSettings7.EnableCredSspSupport = true; } catch { } }
@@ -384,11 +384,11 @@ sealed class LauncherApplication : IDisposable
             window.ShowGuidance("Connecting...", "Opening your Annex desktop. This takes a few seconds.");
             window.Update();
             long started = clock.ElapsedMilliseconds;
-            RdpInputSettings.Connect(ocx, new Action<string>(message => { Program.Log(message); window.SetNotice(message); }));
-            Program.Log("connect call took " + (clock.ElapsedMilliseconds - started) + " ms");
+            RdpInputSettings.Connect(ocx, new Action<string>(message => { AppLog.Write(message); window.SetNotice(message); }));
+            AppLog.Write("connect call took " + (clock.ElapsedMilliseconds - started) + " ms");
         }
         catch (Exception ex) {
-            Program.Log("connect failed: " + ex);
+            AppLog.Write("connect failed: " + ex);
             if (phase.Kind != PhaseKind.Exiting) {
                 phase = SessionPhase.Idle;
                 window.SetSession("Connection failed", ex.Message, false, true);
@@ -716,7 +716,7 @@ sealed class LauncherApplication : IDisposable
             };
             using (var process = new Process { StartInfo = start, EnableRaisingEvents = true }) {
                 process.OutputDataReceived += (s, e) => { if (e.Data != null && !progress.IsDisposed) progress.BeginInvoke(new Action(() => progress.Report(e.Data))); };
-                process.ErrorDataReceived += (s, e) => { if (!string.IsNullOrEmpty(e.Data)) Program.Log("install-sunshine: " + e.Data); };
+                process.ErrorDataReceived += (s, e) => { if (!string.IsNullOrEmpty(e.Data)) AppLog.Write("install-sunshine: " + e.Data); };
                 Task<int> finished = null;
                 progress.Shown += delegate {
                     try { process.Start(); process.BeginOutputReadLine(); process.BeginErrorReadLine(); }
@@ -741,7 +741,7 @@ sealed class LauncherApplication : IDisposable
             using (var process = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "-setup") { UseShellExecute = true, WorkingDirectory = root, WindowStyle = ProcessWindowStyle.Hidden })) {
                 if (process == null) throw new IOException("Windows did not start setup."); await Task.Run(() => process.WaitForExit());
                 if (phase.IsEnding || window.IsDisposed) return;
-                bool enabled; bool ready = process.ExitCode == 0 && Program.ChildSessionsEnabled(out enabled) && enabled; if (HardwareGraphics.Enabled()) graphicsNotice = null;
+                bool enabled; bool ready = process.ExitCode == 0 && Win32.ChildSessionsEnabled(out enabled) && enabled; if (HardwareGraphics.Enabled()) graphicsNotice = null;
                 if (ready && phase.Kind == PhaseKind.SetupRequired) phase = SessionPhase.Idle;
                 if (ready && State() == 0) { window.SetSession("Ready", "Windows desktop setup is ready. A streaming host is optional.", false, true); window.ShowGuidance("Ready for a second desktop", "Choose Start desktop. If a helper is already running from an older EXE, restart it inside the Annex desktop after saving your work."); }
                 window.SetNotice(ready ? "Setup is ready. Existing Annex desktops may need their helper restarted; your apps were left open." : "Setup did not finish. Review the setup message and launcher.log, then retry.");
@@ -801,9 +801,9 @@ sealed class LauncherApplication : IDisposable
     {
         int reason = -1;
         try { reason = (int)ocx.ExtendedDisconnectReason; } catch (Exception) { }
-        Program.Log("viewer disconnected, extended reason " + reason);
+        AppLog.Write("viewer disconnected, extended reason " + reason);
         if (!wasConnected && !reclaimedOrphan && (reason == 12 || reason == 18 || reason == 5) && Program.FindUserChildSessions().Length > 0) {
-            Program.Log("reclaiming wedged child session after extended reason " + reason);
+            AppLog.Write("reclaiming wedged child session after extended reason " + reason);
             window.SetNotice("Reclaiming a wedged background session and opening a clean Annex desktop...");
             Program.LogoffAllUserChildSessions(true);
             window.SetOrphanedSession(false);
@@ -822,7 +822,7 @@ sealed class LauncherApplication : IDisposable
         bool cleared = false;
         if (passwordWasUnverified) password = null; // typed just now and never saved
         else if (SignInFailure.ForgetPassword(reason)) { password = null; cleared = Program.ClearPassword(); }
-        Program.Log("sign-in refused (reason " + reason + ")" + (passwordWasUnverified ? "; the new password was not saved" : cleared ? "; saved password removed" : ""));
+        AppLog.Write("sign-in refused (reason " + reason + ")" + (passwordWasUnverified ? "; the new password was not saved" : cleared ? "; saved password removed" : ""));
         disconnectReason = 0;
         phase = SessionPhase.Idle;
         bool locked = reason == SignInFailure.AccountLockedOut;
@@ -891,7 +891,7 @@ sealed class LauncherApplication : IDisposable
             window.SetEnding(false);
             var restored = phase as SessionPhase.Connected;
             if (restored != null) { restored.ViewerShown = true; window.RevealViewer(); }
-            Program.Log("signout failed: " + ex.Message);
+            AppLog.Write("signout failed: " + ex.Message);
             using (EnterModal()) AnnexDialog.Tell(window, "Could not sign out", ex.Message, true);
         }
     }
