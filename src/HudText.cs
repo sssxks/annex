@@ -57,34 +57,47 @@ sealed class HudDibSurface : IDisposable
     {
         Width = Math.Max(1, width);
         Height = Math.Max(1, height);
-        hdc = CreateCompatibleDC(IntPtr.Zero);
-        if (hdc == IntPtr.Zero) throw new InvalidOperationException("CreateCompatibleDC failed.");
-        var bmi = new BITMAPINFOHEADER {
-            biSize = (uint)Marshal.SizeOf(typeof(BITMAPINFOHEADER)),
-            biWidth = Width,
-            biHeight = -Height, // top-down matching GDI+ Format32bppPArgb scanline order
-            biPlanes = 1,
-            biBitCount = 32,
-            biCompression = 0
-        };
-        hbmp = CreateDIBSection(hdc, ref bmi, 0, out bits, IntPtr.Zero, 0);
-        if (hbmp == IntPtr.Zero || bits == IntPtr.Zero) {
-            DeleteDC(hdc); hdc = IntPtr.Zero;
-            throw new InvalidOperationException("CreateDIBSection failed.");
+        try {
+            hdc = CreateCompatibleDC(IntPtr.Zero);
+            if (hdc == IntPtr.Zero) throw new InvalidOperationException("CreateCompatibleDC failed.");
+            var bmi = new BITMAPINFOHEADER {
+                biSize = (uint)Marshal.SizeOf(typeof(BITMAPINFOHEADER)),
+                biWidth = Width,
+                biHeight = -Height, // top-down matching GDI+ Format32bppPArgb scanline order
+                biPlanes = 1,
+                biBitCount = 32,
+                biCompression = 0
+            };
+            hbmp = CreateDIBSection(hdc, ref bmi, 0, out bits, IntPtr.Zero, 0);
+            if (hbmp == IntPtr.Zero || bits == IntPtr.Zero)
+                throw new InvalidOperationException("CreateDIBSection failed.");
+            oldBmp = SelectObject(hdc, hbmp);
+            bitmap = new Bitmap(Width, Height, Width * 4, PixelFormat.Format32bppPArgb, bits);
+        } catch {
+            Dispose();
+            throw;
         }
-        oldBmp = SelectObject(hdc, hbmp);
-        bitmap = new Bitmap(Width, Height, Width * 4, PixelFormat.Format32bppPArgb, bits);
     }
+
+    ~HudDibSurface() { Dispose(false); }
 
     public void Dispose()
     {
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+
+    void Dispose(bool disposing)
+    {
         if (disposed) return;
         disposed = true;
-        if (bitmap != null) { bitmap.Dispose(); bitmap = null; }
-        if (hdc != null && hdc != IntPtr.Zero) {
+        if (disposing && bitmap != null) { bitmap.Dispose(); bitmap = null; }
+        if (hdc != IntPtr.Zero) {
             if (oldBmp != IntPtr.Zero) { SelectObject(hdc, oldBmp); oldBmp = IntPtr.Zero; }
             if (hbmp != IntPtr.Zero) { DeleteObject(hbmp); hbmp = IntPtr.Zero; }
             DeleteDC(hdc); hdc = IntPtr.Zero;
+        } else if (hbmp != IntPtr.Zero) {
+            DeleteObject(hbmp); hbmp = IntPtr.Zero;
         }
         bits = IntPtr.Zero;
     }
@@ -252,17 +265,11 @@ static class HudText
         [PreserveSig] int GetMetrics(out DWRITE_TEXT_METRICS metrics);
     }
 
-    sealed class FormatEntry
-    {
-        public IntPtr Ptr;
-        public IDWriteTextFormat Rcw;
-    }
-
     static bool initAttempted, available;
     static ID2D1Factory d2dFactory;
     static IDWriteFactory dwFactory;
     static ID2D1DCRenderTarget dcTarget;
-    static readonly Dictionary<string, FormatEntry> formatCache = new Dictionary<string, FormatEntry>();
+    static readonly Dictionary<string, IntPtr> formatCache = new Dictionary<string, IntPtr>();
     static readonly Dictionary<int, IntPtr> brushCache = new Dictionary<int, IntPtr>();
     static readonly string monoFamily = PickInstalled("Cascadia Mono", "Consolas");
 
@@ -272,7 +279,13 @@ static class HudText
         catch { return fallback; }
     }
 
-    public static bool IsAvailable { get { EnsureInit(); return available; } }
+    static void ReleaseCom<T>(ref T rcw) where T : class
+    {
+        if (rcw != null) {
+            if (Marshal.IsComObject(rcw)) Marshal.ReleaseComObject(rcw);
+            rcw = null;
+        }
+    }
 
     static void EnsureInit()
     {
@@ -281,20 +294,31 @@ static class HudText
         try {
             Guid gD2D = new Guid("06152247-6f50-465a-9245-118bfd3b6007");
             var opts = new D2D1_FACTORY_OPTIONS { debugLevel = 0 };
-            IntPtr pD2D;
+            IntPtr pD2D = IntPtr.Zero;
             if (D2D1CreateFactory(0, ref gD2D, ref opts, out pD2D) != 0 || pD2D == IntPtr.Zero) return;
-            d2dFactory = (ID2D1Factory)Marshal.GetObjectForIUnknown(pD2D);
-            Marshal.Release(pD2D);
+            try { d2dFactory = (ID2D1Factory)Marshal.GetObjectForIUnknown(pD2D); }
+            finally { Marshal.Release(pD2D); }
 
             Guid gDW = new Guid("b859ee5a-d838-4b5b-a2e8-1adc7d93db48");
-            IntPtr pDW;
-            if (DWriteCreateFactory(0, ref gDW, out pDW) != 0 || pDW == IntPtr.Zero) return;
-            dwFactory = (IDWriteFactory)Marshal.GetObjectForIUnknown(pDW);
-            Marshal.Release(pDW);
+            IntPtr pDW = IntPtr.Zero;
+            if (DWriteCreateFactory(0, ref gDW, out pDW) != 0 || pDW == IntPtr.Zero) {
+                ReleaseCom(ref d2dFactory);
+                return;
+            }
+            try { dwFactory = (IDWriteFactory)Marshal.GetObjectForIUnknown(pDW); }
+            finally { Marshal.Release(pDW); }
 
             CreateTarget();
             available = dcTarget != null;
+            if (!available) {
+                ReleaseCom(ref dwFactory);
+                ReleaseCom(ref d2dFactory);
+            }
         } catch {
+            ClearBrushes();
+            ReleaseCom(ref dcTarget);
+            ReleaseCom(ref dwFactory);
+            ReleaseCom(ref d2dFactory);
             available = false;
         }
     }
@@ -302,7 +326,7 @@ static class HudText
     static void CreateTarget()
     {
         ClearBrushes();
-        dcTarget = null;
+        ReleaseCom(ref dcTarget);
         if (d2dFactory == null) return;
         var props = new D2D1_RENDER_TARGET_PROPERTIES {
             type = 0, // D2D1_RENDER_TARGET_TYPE_DEFAULT
@@ -338,30 +362,41 @@ static class HudText
         string key = ((int)style).ToString(CultureInfo.InvariantCulture) + "|"
             + rounded.ToString("0.##", CultureInfo.InvariantCulture) + "|"
             + ((int)hAlign) + "|" + ((int)vAlign) + "|" + (ellipsis ? "1" : "0") + "|" + (wrap ? "1" : "0");
-        FormatEntry entry;
-        if (formatCache.TryGetValue(key, out entry)) return entry.Ptr;
+        IntPtr cached;
+        if (formatCache.TryGetValue(key, out cached)) return cached;
 
-        IntPtr pFmt;
+        IntPtr pFmt = IntPtr.Zero;
         int hr = dwFactory.CreateTextFormat(FamilyFor(style), IntPtr.Zero, WeightFor(style), 0, 5, rounded, "en-us", out pFmt);
         if (hr != 0 || pFmt == IntPtr.Zero) return IntPtr.Zero;
-        var fmt = (IDWriteTextFormat)Marshal.GetObjectForIUnknown(pFmt);
-        // DWRITE_TEXT_ALIGNMENT: 0=LEADING, 1=TRAILING, 2=CENTER
-        uint dwH = hAlign == StringAlignment.Center ? 2u : hAlign == StringAlignment.Far ? 1u : 0u;
-        // DWRITE_PARAGRAPH_ALIGNMENT: 0=NEAR, 1=FAR, 2=CENTER
-        uint dwV = vAlign == StringAlignment.Center ? 2u : vAlign == StringAlignment.Far ? 1u : 0u;
-        fmt.SetTextAlignment(dwH);
-        fmt.SetParagraphAlignment(dwV);
-        fmt.SetWordWrapping(wrap ? 0u : 1u); // 0=WRAP, 1=NO_WRAP
-        if (ellipsis && !wrap) {
-            IntPtr pSign;
-            if (dwFactory.CreateEllipsisTrimmingSign(pFmt, out pSign) == 0 && pSign != IntPtr.Zero) {
-                var trim = new DWRITE_TRIMMING { granularity = 1 /* CHARACTER */, delimiter = 0, delimiterCount = 0 };
-                fmt.SetTrimming(ref trim, pSign);
-                Marshal.Release(pSign);
+        IDWriteTextFormat fmt = null;
+        try {
+            fmt = (IDWriteTextFormat)Marshal.GetObjectForIUnknown(pFmt);
+            // DWRITE_TEXT_ALIGNMENT: 0=LEADING, 1=TRAILING, 2=CENTER
+            uint dwH = hAlign == StringAlignment.Center ? 2u : hAlign == StringAlignment.Far ? 1u : 0u;
+            // DWRITE_PARAGRAPH_ALIGNMENT: 0=NEAR, 1=FAR, 2=CENTER
+            uint dwV = vAlign == StringAlignment.Center ? 2u : vAlign == StringAlignment.Far ? 1u : 0u;
+            fmt.SetTextAlignment(dwH);
+            fmt.SetParagraphAlignment(dwV);
+            fmt.SetWordWrapping(wrap ? 0u : 1u); // 0=WRAP, 1=NO_WRAP
+            if (ellipsis && !wrap) {
+                IntPtr pSign = IntPtr.Zero;
+                if (dwFactory.CreateEllipsisTrimmingSign(pFmt, out pSign) == 0 && pSign != IntPtr.Zero) {
+                    try {
+                        var trim = new DWRITE_TRIMMING { granularity = 1 /* CHARACTER */, delimiter = 0, delimiterCount = 0 };
+                        fmt.SetTrimming(ref trim, pSign);
+                    } finally {
+                        Marshal.Release(pSign);
+                    }
+                }
             }
+            formatCache[key] = pFmt;
+            return pFmt;
+        } catch {
+            Marshal.Release(pFmt);
+            return IntPtr.Zero;
+        } finally {
+            ReleaseCom(ref fmt);
         }
-        formatCache[key] = new FormatEntry { Ptr = pFmt, Rcw = fmt };
-        return pFmt;
     }
 
     static IntPtr GetBrush(Color color)
@@ -370,7 +405,7 @@ static class HudText
         IntPtr ptr;
         if (brushCache.TryGetValue(key, out ptr)) return ptr;
         var c = new D2D1_COLOR_F(color);
-        if (dcTarget.CreateSolidColorBrush(ref c, IntPtr.Zero, out ptr) != 0) return IntPtr.Zero;
+        if (dcTarget.CreateSolidColorBrush(ref c, IntPtr.Zero, out ptr) != 0 || ptr == IntPtr.Zero) return IntPtr.Zero;
         brushCache[key] = ptr;
         return ptr;
     }

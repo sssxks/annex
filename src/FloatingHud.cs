@@ -796,12 +796,22 @@ abstract class LayeredHudForm : Form
     void RebuildAndCommit(Rectangle outer, float s)
     {
         if (outer.Width <= 0 || outer.Height <= 0) return;
-        if (cachedSurface != null) { cachedSurface.Dispose(); cachedSurface = null; }
         Padding pad = ShadowPad;
         float logicalW = contentBounds.Width > 0 ? contentBounds.Width / s : Math.Max(1f, outer.Width / s - pad.Horizontal);
         float logicalH = contentBounds.Height > 0 ? contentBounds.Height / s : Math.Max(1f, outer.Height / s - pad.Vertical);
-        var dib = new HudDibSurface(outer.Width, outer.Height);
-        RenderIntoSurface(dib, logicalW, logicalH, s, pad);
+        HudDibSurface dib = cachedSurface;
+        bool created = false;
+        if (dib == null || dib.Width != outer.Width || dib.Height != outer.Height) {
+            if (cachedSurface != null) { cachedSurface.Dispose(); cachedSurface = null; }
+            dib = new HudDibSurface(outer.Width, outer.Height);
+            created = true;
+        }
+        try {
+            RenderIntoSurface(dib, logicalW, logicalH, s, pad);
+        } catch {
+            if (created) dib.Dispose();
+            throw;
+        }
         cachedSurface = dib;
         cachedPixelSize = outer.Size;
         cachedScale = s;
