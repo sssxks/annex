@@ -189,6 +189,7 @@ sealed class AnnexButton : Button
     protected override void OnPaint(PaintEventArgs e)
     {
         if (Theme.HighContrast) { base.OnPaint(e); return; }
+        if (Width <= 2 || Height <= 2) return;
         var g = e.Graphics;
         g.Clear(Parent != null ? Parent.BackColor : Theme.Background);
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -241,6 +242,7 @@ sealed class LogoMark : Control
 
     public static void Draw(Graphics g, Rectangle bounds)
     {
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         float size = Math.Min(bounds.Width, bounds.Height), u = size / 64f;
         float ox = bounds.X + (bounds.Width - size) / 2, oy = bounds.Y + (bounds.Height - size) / 2;
@@ -302,6 +304,7 @@ sealed class FieldBox : Panel
     protected override void OnPaint(PaintEventArgs e)
     {
         if (Theme.HighContrast) { base.OnPaint(e); return; }
+        if (Width <= 2 || Height <= 2) return;
         e.Graphics.Clear(Parent != null ? Parent.BackColor : Theme.Background);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using (var path = Theme.Rounded(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 8 * Theme.Scale(this))) {

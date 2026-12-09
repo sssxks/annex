@@ -37,20 +37,21 @@ enum HudGlyph
 
 static class HudPalette
 {
-    public static readonly Color AppBg = Color.FromArgb(13, 15, 20);
-    public static readonly Color Elevated = Color.FromArgb(27, 31, 42);
-    public static readonly Color Hover = Color.FromArgb(37, 42, 57);
-    public static readonly Color HudGlass = Color.FromArgb(222, 13, 15, 20);
-    public static readonly Color CornerGlass = Color.FromArgb(178, 13, 15, 20);
-    public static readonly Color PopoverGlass = Color.FromArgb(245, 19, 22, 30);
-    public static readonly Color Hairline = Color.FromArgb(34, 255, 255, 255);
-    public static readonly Color StrongBorder = Color.FromArgb(38, 43, 56);
-    public static readonly Color OffWhite = Color.FromArgb(245, 235, 241, 255);
-    public static readonly Color PureWhite = Color.FromArgb(255, 255, 255);
-    public static readonly Color IconHover = Color.FromArgb(30, 255, 255, 255);
-    public static readonly Color IconActive = Color.FromArgb(42, 255, 255, 255);
-    public static readonly Color DangerSoft = Color.FromArgb(40, 243, 139, 168);
-    public static readonly Color CloseHover = Color.FromArgb(226, 243, 139, 168);
+    static Color Pick(Color dark, Color system) { return Theme.HighContrast ? system : dark; }
+    public static readonly Color AppBg = Pick(Color.FromArgb(13, 15, 20), SystemColors.Window);
+    public static readonly Color Elevated = Pick(Color.FromArgb(27, 31, 42), SystemColors.Window);
+    public static readonly Color Hover = Pick(Color.FromArgb(37, 42, 57), SystemColors.Highlight);
+    public static readonly Color HudGlass = Pick(Color.FromArgb(222, 13, 15, 20), SystemColors.Window);
+    public static readonly Color CornerGlass = Pick(Color.FromArgb(178, 13, 15, 20), SystemColors.Window);
+    public static readonly Color PopoverGlass = Pick(Color.FromArgb(245, 19, 22, 30), SystemColors.Window);
+    public static readonly Color Hairline = Pick(Color.FromArgb(34, 255, 255, 255), SystemColors.WindowText);
+    public static readonly Color StrongBorder = Pick(Color.FromArgb(38, 43, 56), SystemColors.WindowText);
+    public static readonly Color OffWhite = Pick(Color.FromArgb(245, 235, 241, 255), SystemColors.Highlight);
+    public static readonly Color PureWhite = Pick(Color.FromArgb(255, 255, 255), SystemColors.HighlightText);
+    public static readonly Color IconHover = Pick(Color.FromArgb(30, 255, 255, 255), SystemColors.Highlight);
+    public static readonly Color IconActive = Pick(Color.FromArgb(42, 255, 255, 255), SystemColors.Highlight);
+    public static readonly Color DangerSoft = Pick(Color.FromArgb(40, 243, 139, 168), SystemColors.Window);
+    public static readonly Color CloseHover = Pick(Color.FromArgb(226, 243, 139, 168), SystemColors.Highlight);
 }
 
 // Pixel-unit font cache: uses true Segoe UI Variable Text / Semibold (Regular, never faux-bold)
