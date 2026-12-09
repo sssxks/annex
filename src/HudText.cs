@@ -167,14 +167,14 @@ static class HudText
         void _FillMesh();
         void _FillOpacityMask();
         void _DrawBitmap();
-        void DrawText([MarshalAs(UnmanagedType.LPWStr)] string str, uint stringLength, IntPtr textFormat, ref D2D1_RECT_F layoutRect, IntPtr defaultFillBrush, uint options, uint measuringMode);
+        [PreserveSig] void DrawText([MarshalAs(UnmanagedType.LPWStr)] string str, uint stringLength, IntPtr textFormat, ref D2D1_RECT_F layoutRect, IntPtr defaultFillBrush, uint options, uint measuringMode);
         void _DrawTextLayout();
         void _DrawGlyphRun();
-        void SetTransform(ref D2D1_MATRIX_3X2_F transform);
+        [PreserveSig] void SetTransform(ref D2D1_MATRIX_3X2_F transform);
         void _GetTransform();
-        void SetAntialiasMode(uint mode);
+        [PreserveSig] void SetAntialiasMode(uint mode);
         void _GetAntialiasMode();
-        void SetTextAntialiasMode(uint textAntialiasMode);
+        [PreserveSig] void SetTextAntialiasMode(uint textAntialiasMode);
         void _GetTextAntialiasMode();
         void _SetTextRenderingParams();
         void _GetTextRenderingParams();
@@ -188,7 +188,7 @@ static class HudText
         void _PushAxisAlignedClip();
         void _PopAxisAlignedClip();
         void _Clear();
-        void BeginDraw();
+        [PreserveSig] void BeginDraw();
         [PreserveSig] int EndDraw(out ulong tag1, out ulong tag2);
         void _GetPixelFormat();
         void _SetDpi();
@@ -450,54 +450,59 @@ static class HudText
 
     static bool TryDrawDirectWrite(HudDibSurface surface, IList<HudTextCall> calls, float s, float ox, float oy)
     {
-        for (int attempt = 0; attempt < 2; attempt++) {
-            if (dcTarget == null) CreateTarget();
-            if (dcTarget == null) return false;
-            var sub = new RECT { left = 0, top = 0, right = surface.Width, bottom = surface.Height };
-            if (dcTarget.BindDC(surface.Hdc, ref sub) != 0) { CreateTarget(); continue; }
+        try {
+            for (int attempt = 0; attempt < 2; attempt++) {
+                if (dcTarget == null) CreateTarget();
+                if (dcTarget == null) return false;
+                var sub = new RECT { left = 0, top = 0, right = surface.Width, bottom = surface.Height };
+                if (dcTarget.BindDC(surface.Hdc, ref sub) != 0) { CreateTarget(); continue; }
 
-            dcTarget.BeginDraw();
-            var identity = new D2D1_MATRIX_3X2_F { m11 = 1f, m22 = 1f };
-            dcTarget.SetTransform(ref identity);
-            dcTarget.SetTextAntialiasMode(2); // D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE
+                dcTarget.BeginDraw();
+                var identity = new D2D1_MATRIX_3X2_F { m11 = 1f, m22 = 1f };
+                dcTarget.SetTransform(ref identity);
+                dcTarget.SetTextAntialiasMode(2); // D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE
 
-            for (int i = 0; i < calls.Count; i++) {
-                HudTextCall call = calls[i];
-                if (string.IsNullOrEmpty(call.Text)) continue;
-                IntPtr pFmt = GetFormat(call.Style, call.CssPx * s, call.HAlign, call.VAlign, call.Ellipsis, call.Wrap);
-                IntPtr pBrush = GetBrush(call.Color);
-                if (pFmt == IntPtr.Zero || pBrush == IntPtr.Zero) continue;
-                bool rotated = Math.Abs(call.RotateDeg) > 0.01f;
-                if (rotated) {
-                    float rad = call.RotateDeg * (float)(Math.PI / 180.0);
-                    float cos = (float)Math.Cos(rad), sin = (float)Math.Sin(rad);
-                    float cx = (call.RotateCenterLogical.X + ox) * s;
-                    float cy = (call.RotateCenterLogical.Y + oy) * s;
-                    var rot = new D2D1_MATRIX_3X2_F {
-                        m11 = cos, m12 = sin, m21 = -sin, m22 = cos,
-                        m31 = cx - cx * cos + cy * sin,
-                        m32 = cy - cx * sin - cy * cos
+                for (int i = 0; i < calls.Count; i++) {
+                    HudTextCall call = calls[i];
+                    if (string.IsNullOrEmpty(call.Text)) continue;
+                    IntPtr pFmt = GetFormat(call.Style, call.CssPx * s, call.HAlign, call.VAlign, call.Ellipsis, call.Wrap);
+                    IntPtr pBrush = GetBrush(call.Color);
+                    if (pFmt == IntPtr.Zero || pBrush == IntPtr.Zero) continue;
+                    bool rotated = Math.Abs(call.RotateDeg) > 0.01f;
+                    if (rotated) {
+                        float rad = call.RotateDeg * (float)(Math.PI / 180.0);
+                        float cos = (float)Math.Cos(rad), sin = (float)Math.Sin(rad);
+                        float cx = (call.RotateCenterLogical.X + ox) * s;
+                        float cy = (call.RotateCenterLogical.Y + oy) * s;
+                        var rot = new D2D1_MATRIX_3X2_F {
+                            m11 = cos, m12 = sin, m21 = -sin, m22 = cos,
+                            m31 = cx - cx * cos + cy * sin,
+                            m32 = cy - cx * sin - cy * cos
+                        };
+                        dcTarget.SetTransform(ref rot);
+                    }
+                    var r = new D2D1_RECT_F {
+                        left = (call.LogicalRect.Left + ox) * s,
+                        top = (call.LogicalRect.Top + oy) * s,
+                        right = (call.LogicalRect.Right + ox) * s,
+                        bottom = (call.LogicalRect.Bottom + oy) * s
                     };
-                    dcTarget.SetTransform(ref rot);
+                    // options = 1 (D2D1_DRAW_TEXT_OPTIONS_CLIP) prevents ellipsis text bleeding outside box
+                    dcTarget.DrawText(call.Text, (uint)call.Text.Length, pFmt, ref r, pBrush, 1u, 0u);
+                    if (rotated) dcTarget.SetTransform(ref identity);
                 }
-                var r = new D2D1_RECT_F {
-                    left = (call.LogicalRect.Left + ox) * s,
-                    top = (call.LogicalRect.Top + oy) * s,
-                    right = (call.LogicalRect.Right + ox) * s,
-                    bottom = (call.LogicalRect.Bottom + oy) * s
-                };
-                // options = 1 (D2D1_DRAW_TEXT_OPTIONS_CLIP) prevents ellipsis text bleeding outside box
-                dcTarget.DrawText(call.Text, (uint)call.Text.Length, pFmt, ref r, pBrush, 1u, 0u);
-                if (rotated) dcTarget.SetTransform(ref identity);
-            }
 
-            ulong t1, t2;
-            int hr = dcTarget.EndDraw(out t1, out t2);
-            if (hr == 0) return true;
-            if (hr == D2DERR_RECREATE_TARGET) { CreateTarget(); continue; }
+                ulong t1, t2;
+                int hr = dcTarget.EndDraw(out t1, out t2);
+                if (hr == 0) return true;
+                if (hr == D2DERR_RECREATE_TARGET) { CreateTarget(); continue; }
+                return false;
+            }
+            return false;
+        } catch {
+            CreateTarget();
             return false;
         }
-        return false;
     }
 
     static void DrawFallbackGdiPlus(Bitmap target, IList<HudTextCall> calls, float s, float ox, float oy)
