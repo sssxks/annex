@@ -260,7 +260,7 @@ sealed class StagePanel : Panel
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == 0x0084 && owner != null && !owner.IsFullscreen && !owner.ParkedInTray) {
-            if (owner.HitResizeGrip(HudWin32.PointFromLParam(m.LParam)) != 0) {
+            if (owner.HitResizeGrip(Win32.PointFromLParam(m.LParam)) != 0) {
                 m.Result = new IntPtr(-1);
                 return;
             }
@@ -365,8 +365,8 @@ sealed class LauncherWindow : Form
         Theme.DarkChrome(this);
         HandleCreated += delegate {
             if (!Theme.HighContrast) {
-                HudWin32.SetCornerPreference(Handle, !isFullscreen);
-                HudWin32.EnableDwmShadow(Handle);
+                Win32.SetCornerPreference(Handle, !isFullscreen);
+                Win32.EnableDwmShadow(Handle);
                 UpdateWindowChromeBorder();
             }
         };
@@ -789,11 +789,11 @@ sealed class LauncherWindow : Form
     {
         if (!IsHandleCreated || Theme.HighContrast) return;
         if (isFullscreen) {
-            HudWin32.HideBorderColor(Handle);
+            Win32.HideBorderColor(Handle);
         } else if (connected && inputMode == ViewerInputMode.Takeover) {
-            HudWin32.SetBorderColor(Handle, Theme.Accent);
+            Win32.SetBorderColor(Handle, Theme.Accent);
         } else {
-            HudWin32.ResetBorderColor(Handle);
+            Win32.ResetBorderColor(Handle);
         }
     }
 
@@ -826,11 +826,11 @@ sealed class LauncherWindow : Form
         isFullscreen = value;
         if (isFullscreen) {
             windowedBounds = Bounds;
-            if (IsHandleCreated && !Theme.HighContrast) HudWin32.SetCornerPreference(Handle, false);
+            if (IsHandleCreated && !Theme.HighContrast) Win32.SetCornerPreference(Handle, false);
             Screen monitor = IsHandleCreated ? Screen.FromHandle(Handle) : Screen.PrimaryScreen;
             Bounds = monitor.Bounds;
         } else {
-            if (IsHandleCreated && !Theme.HighContrast) HudWin32.SetCornerPreference(Handle, true);
+            if (IsHandleCreated && !Theme.HighContrast) Win32.SetCornerPreference(Handle, true);
             if (windowedBounds.Width >= MinimumSize.Width && windowedBounds.Height >= MinimumSize.Height)
                 Bounds = windowedBounds;
         }
@@ -1262,7 +1262,7 @@ sealed class LauncherWindow : Form
     {
         // Close popovers / dropdown cleanly if the user clicked outside them and outside the dock
         if (appsPopoverOpen || streamPopoverOpen || morePopoverOpen || floatingDropdown.IsOpen) {
-            bool lmb = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+            bool lmb = (Win32.GetAsyncKeyState(0x01) & 0x8000) != 0;
             if (lmb && !mouseLatch) {
                 Point pt = Cursor.Position;
                 bool insideDropdown = floatingDropdown.IsOpen && floatingDropdown.ContentBounds.Contains(pt);
@@ -1280,18 +1280,18 @@ sealed class LauncherWindow : Form
             }
             mouseLatch = lmb;
         } else {
-            mouseLatch = (GetAsyncKeyState(0x01) & 0x8000) != 0;
+            mouseLatch = (Win32.GetAsyncKeyState(0x01) & 0x8000) != 0;
         }
 
         if (!Visible || parkedInTray || !IsProcessForeground()) {
             f11Latch = false;
             return;
         }
-        bool ctrl = (GetAsyncKeyState(0x11) & 0x8000) != 0;
-        bool alt = (GetAsyncKeyState(0x12) & 0x8000) != 0;
-        bool shift = (GetAsyncKeyState(0x10) & 0x8000) != 0;
+        bool ctrl = (Win32.GetAsyncKeyState(0x11) & 0x8000) != 0;
+        bool alt = (Win32.GetAsyncKeyState(0x12) & 0x8000) != 0;
+        bool shift = (Win32.GetAsyncKeyState(0x10) & 0x8000) != 0;
 
-        bool f11Now = (GetAsyncKeyState(0x7A) & 0x8000) != 0;
+        bool f11Now = (Win32.GetAsyncKeyState(0x7A) & 0x8000) != 0;
         if (f11Now && !f11Latch && !ctrl && !alt && !shift) {
             f11Latch = true;
             ToggleFullscreen();
@@ -1302,11 +1302,11 @@ sealed class LauncherWindow : Form
 
     bool IsProcessForeground()
     {
-        IntPtr fg = GetForegroundWindow();
+        IntPtr fg = Win32.GetForegroundWindow();
         if (fg == IntPtr.Zero) return false;
         uint pid;
-        GetWindowThreadProcessId(fg, out pid);
-        return pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+        Win32.GetWindowThreadProcessId(fg, out pid);
+        return pid == Win32.CurrentProcessId;
     }
 
     void OnLauncherDeactivate()
@@ -1427,7 +1427,7 @@ sealed class LauncherWindow : Form
             }
 
             if (floatingDropdown.IsOpen) {
-                HudWin32.BringToFrontNoActivate(floatingDropdown.Handle);
+                Win32.BringToFrontNoActivate(floatingDropdown.Handle);
             }
         } else {
             pillDock.HideOverlay();
@@ -1591,22 +1591,6 @@ sealed class LauncherWindow : Form
         m.Result = new IntPtr(1);
     }
 
-    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
-    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
-    [DllImport("user32.dll", SetLastError = true)]
-    static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
-    static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
-    static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-
-    const int GWL_EXSTYLE = -20;
-    const int WS_EX_TOOLWINDOW = 0x00000080;
-    const int WS_EX_APPWINDOW = 0x00040000;
-    const uint SWP_NOSIZE = 0x0001, SWP_NOACTIVATE = 0x0010, SWP_FRAMECHANGED = 0x0020;
-    static readonly IntPtr HWND_BOTTOM = new IntPtr(1), HWND_TOP = IntPtr.Zero;
-
     static void SetTaskbarTab(IntPtr hwnd, bool visible)
     {
         object instance = null;
@@ -1633,11 +1617,11 @@ sealed class LauncherWindow : Form
         if (isFullscreen) SetFullscreen(false);
         IntPtr hwnd = Handle;
         parkedBounds = Bounds;
-        savedExStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
-        long toolStyle = (savedExStyle.ToInt64() | WS_EX_TOOLWINDOW) & ~(long)WS_EX_APPWINDOW;
-        SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(toolStyle));
+        savedExStyle = Win32.GetWindowLongPtr(hwnd, Win32.GWL_EXSTYLE);
+        long toolStyle = (savedExStyle.ToInt64() | Win32.WS_EX_TOOLWINDOW) & ~(long)Win32.WS_EX_APPWINDOW;
+        Win32.SetWindowLongPtr(hwnd, Win32.GWL_EXSTYLE, new IntPtr(toolStyle));
         SetTaskbarTab(hwnd, false);
-        SetWindowPos(hwnd, HWND_BOTTOM, -16000, -16000, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        Win32.SetWindowPos(hwnd, Win32.HWND_BOTTOM, -16000, -16000, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE | Win32.SWP_FRAMECHANGED);
         parkedInTray = true;
         ApplyViewerInputState();
     }
@@ -1647,8 +1631,8 @@ sealed class LauncherWindow : Form
         if (!Visible) Show();
         if (parkedInTray && IsHandleCreated) {
             IntPtr hwnd = Handle;
-            SetWindowLongPtr(hwnd, GWL_EXSTYLE, savedExStyle);
-            SetWindowPos(hwnd, HWND_TOP, parkedBounds.X, parkedBounds.Y, parkedBounds.Width, parkedBounds.Height, SWP_FRAMECHANGED);
+            Win32.SetWindowLongPtr(hwnd, Win32.GWL_EXSTYLE, savedExStyle);
+            Win32.SetWindowPos(hwnd, Win32.HWND_TOP, parkedBounds.X, parkedBounds.Y, parkedBounds.Width, parkedBounds.Height, Win32.SWP_FRAMECHANGED);
             SetTaskbarTab(hwnd, true);
             parkedInTray = false;
             ApplyViewerInputState();
@@ -1669,7 +1653,7 @@ sealed class LauncherWindow : Form
             return;
         }
         if (m.Msg == 0x0084 && !isFullscreen && !parkedInTray) {
-            int hit = HitResizeGrip(HudWin32.PointFromLParam(m.LParam));
+            int hit = HitResizeGrip(Win32.PointFromLParam(m.LParam));
             if (hit != 0) {
                 m.Result = new IntPtr(hit);
                 return;

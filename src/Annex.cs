@@ -55,7 +55,6 @@ public sealed class RdpDisconnectSink : IRdpClientEvents
 public class RdpBox : AxHost
 {
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
     [DllImport("user32.dll")] static extern bool EnableWindow(IntPtr hWnd, bool bEnable);
     [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr hWnd);
     [DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr hWnd);
@@ -95,10 +94,10 @@ public class RdpBox : AxHost
         if (target.Width <= 0 || target.Height <= 0) return;
         if (Bounds != target) Bounds = target;
         if (IsHandleCreated) {
-            SetWindowPos(Handle, IntPtr.Zero, target.X, target.Y, target.Width, target.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+            Win32.SetWindowPos(Handle, IntPtr.Zero, target.X, target.Y, target.Width, target.Height, SWP_NOZORDER | SWP_NOACTIVATE);
             IntPtr child = GetWindow(Handle, GW_CHILD);
             if (child != IntPtr.Zero)
-                SetWindowPos(child, IntPtr.Zero, 0, 0, target.Width, target.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+                Win32.SetWindowPos(child, IntPtr.Zero, 0, 0, target.Width, target.Height, SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
 
@@ -111,12 +110,12 @@ public class RdpBox : AxHost
         Rectangle target = Parent != null ? Parent.ClientRectangle : Bounds;
         if (target.Width < 4 || target.Height < 4) return;
         IntPtr child = GetWindow(Handle, GW_CHILD);
-        SetWindowPos(Handle, IntPtr.Zero, target.X, target.Y, target.Width - 1, target.Height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+        Win32.SetWindowPos(Handle, IntPtr.Zero, target.X, target.Y, target.Width - 1, target.Height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
         if (child != IntPtr.Zero)
-            SetWindowPos(child, IntPtr.Zero, 0, 0, target.Width - 1, target.Height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
-        SetWindowPos(Handle, IntPtr.Zero, target.X, target.Y, target.Width, target.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+            Win32.SetWindowPos(child, IntPtr.Zero, 0, 0, target.Width - 1, target.Height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+        Win32.SetWindowPos(Handle, IntPtr.Zero, target.X, target.Y, target.Width, target.Height, SWP_NOZORDER | SWP_NOACTIVATE);
         if (child != IntPtr.Zero)
-            SetWindowPos(child, IntPtr.Zero, 0, 0, target.Width, target.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+            Win32.SetWindowPos(child, IntPtr.Zero, 0, 0, target.Width, target.Height, SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
     // Enforce native Win32 EnableWindow directly so View-Only blocks 100% of mouse/keyboard input
@@ -254,30 +253,6 @@ internal struct UserChildSession
 static class Program
 {
     [DllImport("user32.dll")] static extern void DisableProcessWindowsGhosting();
-    [DllImport("wtsapi32.dll", SetLastError = true, CallingConvention = CallingConvention.Cdecl)]
-    static extern bool WTSEnableChildSessions(bool enable);
-    [DllImport("wtsapi32.dll", SetLastError = true, CallingConvention = CallingConvention.Cdecl)]
-    static extern bool WTSIsChildSessionsEnabled(out bool enabled);
-    [DllImport("wtsapi32.dll", SetLastError = true, CallingConvention = CallingConvention.Cdecl)]
-    static extern bool WTSGetChildSessionId(out uint sessionId);
-    [DllImport("wtsapi32.dll", SetLastError = true)]
-    static extern bool WTSLogoffSession(IntPtr server, uint sessionId, bool wait);
-    [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    static extern bool WTSEnumerateSessions(IntPtr server, int reserved, int version, out IntPtr sessionInfo, out int count);
-    [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    static extern bool WTSQuerySessionInformation(IntPtr server, uint sessionId, int infoClass, out IntPtr buffer, out uint bytesReturned);
-    [DllImport("wtsapi32.dll")]
-    static extern void WTSFreeMemory(IntPtr memory);
-    [DllImport("kernel32.dll")]
-    static extern uint WTSGetActiveConsoleSessionId();
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    struct WTS_SESSION_INFO
-    {
-        public uint SessionId;
-        public string WinStationName;
-        public int State;
-    }
 
     static string baseDir = AppDomain.CurrentDomain.BaseDirectory;
     static string logPath = Path.Combine(baseDir, "launcher.log");
@@ -314,13 +289,13 @@ static class Program
     internal static uint GetChildSessionId()
     {
         uint sessionId;
-        if (!WTSGetChildSessionId(out sessionId)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        if (!Win32.WTSGetChildSessionId(out sessionId)) throw new Win32Exception(Marshal.GetLastWin32Error());
         return sessionId;
     }
 
     internal static void LogoffChildSession(uint sessionId)
     {
-        if (!WTSLogoffSession(IntPtr.Zero, sessionId, false)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        if (!Win32.WTSLogoffSession(IntPtr.Zero, sessionId, false)) throw new Win32Exception(Marshal.GetLastWin32Error());
         Log("signout requested for child session " + sessionId);
     }
 
@@ -328,26 +303,26 @@ static class Program
     {
         var found = new System.Collections.Generic.List<UserChildSession>();
         IntPtr sessions; int count;
-        if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out sessions, out count)) return found.ToArray();
+        if (!Win32.WTSEnumerateSessions(IntPtr.Zero, 0, 1, out sessions, out count)) return found.ToArray();
         try {
             uint current = (uint)HostNative.CurrentSession();
-            uint console = WTSGetActiveConsoleSessionId();
+            uint console = Win32.WTSGetActiveConsoleSessionId();
             string expectedUser = Environment.UserName;
-            int stride = Marshal.SizeOf(typeof(WTS_SESSION_INFO));
+            int stride = Marshal.SizeOf(typeof(Win32.WTS_SESSION_INFO));
             for (int i = 0; i < count; i++) {
-                var info = (WTS_SESSION_INFO)Marshal.PtrToStructure(IntPtr.Add(sessions, i * stride), typeof(WTS_SESSION_INFO));
+                var info = (Win32.WTS_SESSION_INFO)Marshal.PtrToStructure(IntPtr.Add(sessions, i * stride), typeof(Win32.WTS_SESSION_INFO));
                 if (!PeerIdentity.IsTarget(info.SessionId, current, console)) continue;
                 IntPtr buffer; uint bytes;
-                if (!WTSQuerySessionInformation(IntPtr.Zero, info.SessionId, 5 /* WTSUserName */, out buffer, out bytes)) continue;
+                if (!Win32.WTSQuerySessionInformation(IntPtr.Zero, info.SessionId, 5 /* WTSUserName */, out buffer, out bytes)) continue;
                 try {
                     string user = Marshal.PtrToStringUni(buffer);
                     if (string.Equals(user, expectedUser, StringComparison.OrdinalIgnoreCase))
                         found.Add(new UserChildSession(info.SessionId, info.State));
                 }
-                finally { WTSFreeMemory(buffer); }
+                finally { Win32.WTSFreeMemory(buffer); }
             }
         }
-        finally { WTSFreeMemory(sessions); }
+        finally { Win32.WTSFreeMemory(sessions); }
         return found.ToArray();
     }
 
@@ -355,13 +330,13 @@ static class Program
     {
         var targets = new System.Collections.Generic.HashSet<uint>();
         uint current = (uint)HostNative.CurrentSession();
-        uint console = WTSGetActiveConsoleSessionId();
+        uint console = Win32.WTSGetActiveConsoleSessionId();
         foreach (UserChildSession item in FindUserChildSessions()) targets.Add(item.SessionId);
         uint reported;
-        if (WTSGetChildSessionId(out reported) && PeerIdentity.IsTarget(reported, current, console)) targets.Add(reported);
+        if (Win32.WTSGetChildSessionId(out reported) && PeerIdentity.IsTarget(reported, current, console)) targets.Add(reported);
         int signedOut = 0;
         foreach (uint target in targets) {
-            if (WTSLogoffSession(IntPtr.Zero, target, wait)) {
+            if (Win32.WTSLogoffSession(IntPtr.Zero, target, wait)) {
                 signedOut++;
                 Log("signout requested for child session " + target + " (wait=" + wait + ")");
             } else {
@@ -374,14 +349,13 @@ static class Program
 
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     static extern bool LogonUser(string user, string domain, string password, int logonType, int provider, out IntPtr token);
-    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
 
     // Windows' own check of the typed password, so a typo is caught before connecting (and never saved).
     // Only a definite "wrong user name or password" counts; anything else is left to the real sign-in.
     internal static bool PasswordRejected(string password)
     {
         IntPtr token;
-        if (LogonUser(Environment.UserName, Environment.MachineName, password, 3 /* network */, 0, out token)) { CloseHandle(token); return false; }
+        if (LogonUser(Environment.UserName, Environment.MachineName, password, 3 /* network */, 0, out token)) { Win32.CloseHandle(token); return false; }
         int error = Marshal.GetLastWin32Error();
         Log("password check: error " + error);
         return error == 1326;
@@ -436,11 +410,11 @@ static class Program
         return d;
     }
 
-    internal static bool ChildSessionsEnabled(out bool enabled) { return WTSIsChildSessionsEnabled(out enabled); }
+    internal static bool ChildSessionsEnabled(out bool enabled) { return Win32.WTSIsChildSessionsEnabled(out enabled); }
     internal static bool EnableChildSessions()
     {
-        bool ok = WTSEnableChildSessions(true); int error = Marshal.GetLastWin32Error(); bool enabled;
-        bool queried = WTSIsChildSessionsEnabled(out enabled);
+        bool ok = Win32.WTSEnableChildSessions(true); int error = Marshal.GetLastWin32Error(); bool enabled;
+        bool queried = Win32.WTSIsChildSessionsEnabled(out enabled);
         Log("enable: result=" + ok + ", error=" + error + ", enabled=" + enabled);
         return ok && queried && enabled;
     }
@@ -456,7 +430,7 @@ static class Program
         {
             return EnableChildSessions() ? 0 : 1;
         }
-        if (command == "-check") { bool enabled; return WTSIsChildSessionsEnabled(out enabled) && enabled ? 0 : 1; }
+        if (command == "-check") { bool enabled; return Win32.WTSIsChildSessionsEnabled(out enabled) && enabled ? 0 : 1; }
         // The RDP control can block the UI thread for a few seconds while the Annex desktop signs in;
         // without this Windows swaps in a white "Not Responding" ghost window meanwhile.
         DisableProcessWindowsGhosting();

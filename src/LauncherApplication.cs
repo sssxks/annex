@@ -241,7 +241,7 @@ sealed class LauncherApplication : IDisposable
     {
         if (phase.Kind != PhaseKind.Connected || session == 0 || State() != 1) return false;
         uint actual;
-        return HostNative.WTSGetChildSessionId(out actual) && actual == session && PeerIdentity.IsTarget(actual, (uint)HostNative.CurrentSession(), HostNative.WTSGetActiveConsoleSessionId());
+        return Win32.WTSGetChildSessionId(out actual) && actual == session && PeerIdentity.IsTarget(actual, (uint)HostNative.CurrentSession(), Win32.WTSGetActiveConsoleSessionId());
     }
     void DisposeRdp()
     {
@@ -545,7 +545,7 @@ sealed class LauncherApplication : IDisposable
             CaptureBackdropSnapshot();
         window.SetOrphanedSession(false);
         uint actual = 0, found;
-        if (HostNative.WTSGetChildSessionId(out found) && PeerIdentity.IsTarget(found, (uint)HostNative.CurrentSession(), HostNative.WTSGetActiveConsoleSessionId()))
+        if (Win32.WTSGetChildSessionId(out found) && PeerIdentity.IsTarget(found, (uint)HostNative.CurrentSession(), Win32.WTSGetActiveConsoleSessionId()))
             actual = found;
         UpdateHostForChild(live.Child, actual);
         if (actual != 0 && actual != live.Child) { live.ChildSince = now; live.SyncedNoneChild = 0; }
@@ -883,7 +883,7 @@ sealed class LauncherApplication : IDisposable
         // Cover the viewer first: it paints white while the desktop signs out.
         window.ShowGuidance("Signing out...", "Closing the Annex desktop and the apps running in it."); window.Update();
         try {
-            new ChildSessionController(Program.GetChildSessionId, Program.LogoffChildSession).EndConfirmedSession(approval.Child, (uint)HostNative.CurrentSession(), HostNative.WTSGetActiveConsoleSessionId());
+            new ChildSessionController(Program.GetChildSessionId, Program.LogoffChildSession).EndConfirmedSession(approval.Child, (uint)HostNative.CurrentSession(), Win32.WTSGetActiveConsoleSessionId());
             window.SetNotice("Signing out the Annex desktop...");
         }
         catch (Exception ex) {

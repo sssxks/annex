@@ -27,36 +27,28 @@ static class Theme
 
     static Color Pick(Color dark, Color system) { return HighContrast ? system : dark; }
 
-    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
-    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr hwnd, string app, string id);
-    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
-    [DllImport("user32.dll")] static extern uint GetDpiForSystem();
-    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hWnd);
-    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
-    [DllImport("gdi32.dll")] static extern int GetDeviceCaps(IntPtr hdc, int nIndex);
-
     // Control.DeviceDpi stays 96 under .NET Framework 4.0 quirks mode (direct csc.exe builds without a 4.7+ config).
     // Query Win32 directly so 125%/150%/200% and Per-Monitor V2 displays always get their true DPI.
     public static int Dpi(Control control)
     {
         if (control != null && control.IsHandleCreated) {
             try {
-                uint d = GetDpiForWindow(control.Handle);
+                uint d = Win32.GetDpiForWindow(control.Handle);
                 if (d >= 96) return (int)d;
             } catch (EntryPointNotFoundException) { }
               catch (DllNotFoundException) { }
         }
         try {
-            uint sys = GetDpiForSystem();
+            uint sys = Win32.GetDpiForSystem();
             if (sys >= 96) return (int)sys;
         } catch (EntryPointNotFoundException) { }
           catch (DllNotFoundException) { }
-        IntPtr dc = GetDC(IntPtr.Zero);
+        IntPtr dc = Win32.GetDC(IntPtr.Zero);
         if (dc != IntPtr.Zero) {
             try {
-                int logX = GetDeviceCaps(dc, 88);
+                int logX = Win32.GetDeviceCaps(dc, 88);
                 if (logX >= 96) return logX;
-            } finally { ReleaseDC(IntPtr.Zero, dc); }
+            } finally { Win32.ReleaseDC(IntPtr.Zero, dc); }
         }
         return control != null && control.DeviceDpi >= 96 ? control.DeviceDpi : 96;
     }
@@ -74,16 +66,16 @@ static class Theme
         if (HighContrast) return;
         form.HandleCreated += delegate {
             try {
-                int on = 1; DwmSetWindowAttribute(form.Handle, 20, ref on, 4);
-                int caption = Background.R | Background.G << 8 | Background.B << 16; DwmSetWindowAttribute(form.Handle, 35, ref caption, 4);
-                int cloak = 1; DwmSetWindowAttribute(form.Handle, 13, ref cloak, 4);
+                int on = 1; Win32.DwmSetWindowAttribute(form.Handle, 20, ref on, 4);
+                int caption = Background.R | Background.G << 8 | Background.B << 16; Win32.DwmSetWindowAttribute(form.Handle, 35, ref caption, 4);
+                int cloak = 1; Win32.DwmSetWindowAttribute(form.Handle, 13, ref cloak, 4);
             } catch (Exception) { }
         };
         form.Shown += delegate {
             PaintNow(form);
             form.BeginInvoke(new Action(delegate {
                 PaintNow(form);
-                try { int cloak = 0; DwmSetWindowAttribute(form.Handle, 13, ref cloak, 4); } catch (Exception) { }
+                try { int cloak = 0; Win32.DwmSetWindowAttribute(form.Handle, 13, ref cloak, 4); } catch (Exception) { }
             }));
         };
     }
@@ -98,16 +90,14 @@ static class Theme
     public static void DarkScrollbars(Control control)
     {
         if (HighContrast) return;
-        EventHandler apply = delegate { try { SetWindowTheme(control.Handle, "DarkMode_Explorer", null); } catch (Exception) { } };
+        EventHandler apply = delegate { try { Win32.SetWindowTheme(control.Handle, "DarkMode_Explorer", null); } catch (Exception) { } };
         if (control.IsHandleCreated) apply(control, EventArgs.Empty); else control.HandleCreated += apply;
     }
-
-    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
 
     // Inner left/right padding for borderless text boxes.
     public static void TextMargins(TextBox box, int pixels)
     {
-        EventHandler apply = delegate { int px = pixels * Theme.Dpi(box) / 96; SendMessage(box.Handle, 0xD3, (IntPtr)3, (IntPtr)(px | px << 16)); };
+        EventHandler apply = delegate { int px = pixels * Theme.Dpi(box) / 96; Win32.SendMessage(box.Handle, 0xD3, (IntPtr)3, (IntPtr)(px | px << 16)); };
         if (box.IsHandleCreated) apply(box, EventArgs.Empty); else box.HandleCreated += apply;
     }
 
@@ -115,7 +105,7 @@ static class Theme
     public static void DarkCombo(ComboBox combo)
     {
         if (HighContrast) return;
-        EventHandler apply = delegate { try { SetWindowTheme(combo.Handle, "DarkMode_CFD", null); } catch (Exception) { } };
+        EventHandler apply = delegate { try { Win32.SetWindowTheme(combo.Handle, "DarkMode_CFD", null); } catch (Exception) { } };
         if (combo.IsHandleCreated) apply(combo, EventArgs.Empty); else combo.HandleCreated += apply;
     }
 

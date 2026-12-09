@@ -508,7 +508,7 @@ static class LauncherTests
         });
         check("PointFromLParam decodes negative multi-monitor coordinates without x64 overflow", delegate {
             long raw = ((long)unchecked((ushort)(short)-10) << 16) | unchecked((ushort)(short)-200);
-            System.Drawing.Point pt = HudWin32.PointFromLParam(new IntPtr(raw));
+            System.Drawing.Point pt = Win32.PointFromLParam(new IntPtr(raw));
             Assert(pt.X == -200 && pt.Y == -10, "expected (-200, -10), got " + pt);
         });
         check("AgentRpcQueue preserves operation kind across queued QuickApp launch and refresh", delegate {

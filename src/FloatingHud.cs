@@ -116,132 +116,6 @@ static class HudFonts
     }
 }
 
-static class HudWin32
-{
-    public const int WS_EX_TOOLWINDOW = 0x00000080;
-    public const int WS_EX_LAYERED = 0x00080000;
-    public const int WS_EX_TRANSPARENT = 0x00000020;
-    public const int WS_EX_NOACTIVATE = 0x08000000;
-    public const int WM_MOUSEACTIVATE = 0x0021;
-    public const int MA_NOACTIVATE = 3;
-    public const int SW_SHOWNOACTIVATE = 4;
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct POINT { public int X, Y; public POINT(int x, int y) { X = x; Y = y; } }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct SIZE { public int CX, CY; public SIZE(int cx, int cy) { CX = cx; CY = cy; } }
-
-    [StructLayout(LayoutKind.Sequential, Pack = 1)]
-    public struct BLENDFUNCTION
-    {
-        public byte BlendOp;
-        public byte BlendFlags;
-        public byte SourceConstantAlpha;
-        public byte AlphaFormat;
-    }
-
-    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
-    public static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize,
-        IntPtr hdcSrc, ref POINT pptSrc, int crKey, ref BLENDFUNCTION pblend, int dwFlags);
-
-    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
-    public static extern IntPtr GetDC(IntPtr hWnd);
-
-    [DllImport("user32.dll", ExactSpelling = true)]
-    public static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
-
-    const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
-    static readonly IntPtr HWND_TOP = IntPtr.Zero;
-
-    public static Point PointFromLParam(IntPtr lParam)
-    {
-        long lp = lParam.ToInt64();
-        return new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF));
-    }
-
-    public static void MoveWindowNoRepaint(IntPtr hwnd, int x, int y)
-    {
-        if (hwnd != IntPtr.Zero) SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-    }
-
-    public static void BringToFrontNoActivate(IntPtr hwnd)
-    {
-        if (hwnd != IntPtr.Zero) SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct MARGINS { public int Left, Right, Top, Bottom; }
-
-    [DllImport("dwmapi.dll")]
-    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
-
-    [DllImport("dwmapi.dll")]
-    static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS margins);
-
-    public static void SetCornerPreference(IntPtr hwnd, bool rounded)
-    {
-        try {
-            int pref = rounded ? 2 : 1;
-            DwmSetWindowAttribute(hwnd, 33, ref pref, 4);
-        } catch { }
-    }
-
-    public static void SetBorderColor(IntPtr hwnd, Color color)
-    {
-        try {
-            int colorRef = color.R | (color.G << 8) | (color.B << 16);
-            DwmSetWindowAttribute(hwnd, 34, ref colorRef, 4);
-        } catch { }
-    }
-
-    public static void ResetBorderColor(IntPtr hwnd)
-    {
-        try {
-            int def = unchecked((int)0xFFFFFFFF); // DWMWA_COLOR_DEFAULT (native Windows 11 OS border)
-            DwmSetWindowAttribute(hwnd, 34, ref def, 4);
-        } catch { }
-    }
-
-    public static void HideBorderColor(IntPtr hwnd)
-    {
-        try {
-            int none = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
-            DwmSetWindowAttribute(hwnd, 34, ref none, 4);
-        } catch { }
-    }
-
-    public static void EnableDwmShadow(IntPtr hwnd)
-    {
-        try {
-            var m = new MARGINS { Left = 0, Right = 0, Top = 0, Bottom = 1 };
-            DwmExtendFrameIntoClientArea(hwnd, ref m);
-        } catch { }
-    }
-
-    public static void CommitLayeredHdc(IntPtr hwnd, Point screenLocation, IntPtr srcHdc, Size size, byte masterAlpha)
-    {
-        if (hwnd == IntPtr.Zero || srcHdc == IntPtr.Zero || size.Width <= 0 || size.Height <= 0) return;
-        IntPtr screenDc = GetDC(IntPtr.Zero);
-        if (screenDc == IntPtr.Zero) return;
-        try {
-            var dst = new POINT(screenLocation.X, screenLocation.Y);
-            var sz = new SIZE(size.Width, size.Height);
-            var src = new POINT(0, 0);
-            var blend = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = masterAlpha, AlphaFormat = 1 };
-            UpdateLayeredWindow(hwnd, screenDc, ref dst, ref sz, srcHdc, ref src, 0, ref blend, 2);
-        } finally {
-            ReleaseDC(IntPtr.Zero, screenDc);
-        }
-    }
-}
-
 // Soft multi-pass feathered ARGB drop shadows painted in 1x logical CSS coordinates.
 static class HudShadow
 {
@@ -500,7 +374,7 @@ sealed class AnimatedDarkTip : Form
     {
         get {
             CreateParams cp = base.CreateParams;
-            cp.ExStyle |= HudWin32.WS_EX_LAYERED | HudWin32.WS_EX_TRANSPARENT | HudWin32.WS_EX_TOOLWINDOW | HudWin32.WS_EX_NOACTIVATE;
+            cp.ExStyle |= Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE;
             return cp;
         }
     }
@@ -593,9 +467,9 @@ sealed class AnimatedDarkTip : Form
                 }
             }
             HudText.DrawBatch(dib, textCalls, scale, spL, spT);
-            HudWin32.CommitLayeredHdc(Handle, new Point(bx, by), dib.Hdc, dib.Size, (byte)Math.Max(1, Math.Min(255, (int)(eased * 250))));
-            if (!Visible) HudWin32.ShowWindow(Handle, HudWin32.SW_SHOWNOACTIVATE);
-            HudWin32.BringToFrontNoActivate(Handle);
+            Win32.CommitLayeredHdc(Handle, new Point(bx, by), dib.Hdc, dib.Size, (byte)Math.Max(1, Math.Min(255, (int)(eased * 250))));
+            if (!Visible) Win32.ShowWindow(Handle, Win32.SW_SHOWNOACTIVATE);
+            Win32.BringToFrontNoActivate(Handle);
         }
     }
 
@@ -658,8 +532,8 @@ abstract class LayeredHudForm : Form
     {
         get {
             CreateParams cp = base.CreateParams;
-            cp.ExStyle |= HudWin32.WS_EX_LAYERED | HudWin32.WS_EX_TOOLWINDOW | HudWin32.WS_EX_NOACTIVATE;
-            if (ClickThrough) cp.ExStyle |= HudWin32.WS_EX_TRANSPARENT;
+            cp.ExStyle |= Win32.WS_EX_LAYERED | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE;
+            if (ClickThrough) cp.ExStyle |= Win32.WS_EX_TRANSPARENT;
             return cp;
         }
     }
@@ -668,12 +542,12 @@ abstract class LayeredHudForm : Form
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == HudWin32.WM_MOUSEACTIVATE) {
-            m.Result = new IntPtr(HudWin32.MA_NOACTIVATE);
+        if (m.Msg == Win32.WM_MOUSEACTIVATE) {
+            m.Result = new IntPtr(Win32.MA_NOACTIVATE);
             return;
         }
         if (m.Msg == 0x0084 && !ClickThrough && !contentBounds.IsEmpty) { // WM_NCHITTEST
-            if (!contentBounds.Contains(HudWin32.PointFromLParam(m.LParam))) {
+            if (!contentBounds.Contains(Win32.PointFromLParam(m.LParam))) {
                 m.Result = new IntPtr(-1); // HTTRANSPARENT: let shadow-margin clicks hit resize grips/underneath
                 return;
             }
@@ -710,16 +584,16 @@ abstract class LayeredHudForm : Form
         outerBounds = outer;
 
         if (!wasVisible) {
-            if (cacheHit) HudWin32.CommitLayeredHdc(Handle, outer.Location, cachedSurface.Hdc, cachedSurface.Size, currentAlpha);
+            if (cacheHit) Win32.CommitLayeredHdc(Handle, outer.Location, cachedSurface.Hdc, cachedSurface.Size, currentAlpha);
             else RebuildAndCommit(outer, s);
-            HudWin32.ShowWindow(Handle, HudWin32.SW_SHOWNOACTIVATE);
+            Win32.ShowWindow(Handle, Win32.SW_SHOWNOACTIVATE);
             return;
         }
         if (cacheHit) {
             if (!alphaChanged) {
-                if (posChanged) HudWin32.MoveWindowNoRepaint(Handle, outer.X, outer.Y);
+                if (posChanged) Win32.MoveWindowNoRepaint(Handle, outer.X, outer.Y);
             } else {
-                HudWin32.CommitLayeredHdc(Handle, outer.Location, cachedSurface.Hdc, cachedSurface.Size, currentAlpha);
+                Win32.CommitLayeredHdc(Handle, outer.Location, cachedSurface.Hdc, cachedSurface.Size, currentAlpha);
             }
             return;
         }
@@ -793,7 +667,7 @@ abstract class LayeredHudForm : Form
         cachedPixelSize = outer.Size;
         cachedScale = s;
         surfaceDirty = false;
-        HudWin32.CommitLayeredHdc(Handle, outer.Location, cachedSurface.Hdc, cachedSurface.Size, currentAlpha);
+        Win32.CommitLayeredHdc(Handle, outer.Location, cachedSurface.Hdc, cachedSurface.Size, currentAlpha);
     }
 
     public void PaintComposite(Graphics target, Point contentOriginPx, Size contentSizePx, float scale)
@@ -1956,7 +1830,7 @@ sealed class FloatingDropdownForm : LayeredHudForm
             y = Math.Max(work.Top + 6, Math.Min(work.Bottom - ph - 6, y));
         }
         ShowOverlay(new Rectangle(x, y, pw, ph), 255, scale);
-        HudWin32.BringToFrontNoActivate(Handle);
+        Win32.BringToFrontNoActivate(Handle);
     }
 
     public void CloseDropdown()

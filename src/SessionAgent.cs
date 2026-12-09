@@ -89,25 +89,17 @@ static class PipeProtocol
 
 static class HostNative
 {
-    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint id);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder path, ref uint length);
-    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-    [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessTimes(IntPtr process, out long created, out long exited, out long kernel, out long user);
-    [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint id);
-    [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint id);
-    [DllImport("kernel32.dll")] public static extern uint WTSGetActiveConsoleSessionId();
-    [DllImport("wtsapi32.dll", SetLastError = true, CallingConvention = CallingConvention.Cdecl)] public static extern bool WTSGetChildSessionId(out uint session);
     public static int CurrentSession() { using (var process = Process.GetCurrentProcess()) return process.SessionId; }
     public static string ProcessPath(uint pid)
     {
-        IntPtr handle = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+        IntPtr handle = Win32.OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
         if (handle == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
         try {
             var path = new StringBuilder(32768); uint size = (uint)path.Capacity;
-            if (!QueryFullProcessImageName(handle, 0, path, ref size)) throw new Win32Exception(Marshal.GetLastWin32Error());
+            if (!Win32.QueryFullProcessImageName(handle, 0, path, ref size)) throw new Win32Exception(Marshal.GetLastWin32Error());
             return path.ToString();
         }
-        finally { CloseHandle(handle); }
+        finally { Win32.CloseHandle(handle); }
     }
     public static HostProcess Peer(uint pid)
     {
@@ -127,10 +119,10 @@ static class HostNative
         return result.ToArray();
     }
     internal static long ProcessStartTicks(int pid) {
-        IntPtr handle = OpenProcess(0x1000, false, (uint)pid);
+        IntPtr handle = Win32.OpenProcess(0x1000, false, (uint)pid);
         if (handle == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
-        try { long created, exited, kernel, user; if (!GetProcessTimes(handle, out created, out exited, out kernel, out user)) throw new Win32Exception(Marshal.GetLastWin32Error()); return DateTime.FromFileTimeUtc(created).Ticks; }
-        finally { CloseHandle(handle); }
+        try { long created, exited, kernel, user; if (!Win32.GetProcessTimes(handle, out created, out exited, out kernel, out user)) throw new Win32Exception(Marshal.GetLastWin32Error()); return DateTime.FromFileTimeUtc(created).Ticks; }
+        finally { Win32.CloseHandle(handle); }
     }
     // Ends a host that stopped answering, if it is still that same process. One that runs as administrator needs
     // the administrator prompt; declining it leaves the process (it holds no ports) until the desktop signs out.
@@ -182,12 +174,12 @@ sealed class AgentClient
         try {
             string encoded = AgentCodec.Encode(request);
             uint reported;
-            bool found = HostNative.WTSGetChildSessionId(out reported);
-            if (!PeerIdentity.MatchesChild(childSessionId, reported, found, (uint)HostNative.CurrentSession(), HostNative.WTSGetActiveConsoleSessionId())) return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, "Connect the actual Annex desktop before controlling its host.", 0) };
+            bool found = Win32.WTSGetChildSessionId(out reported);
+            if (!PeerIdentity.MatchesChild(childSessionId, reported, found, (uint)HostNative.CurrentSession(), Win32.WTSGetActiveConsoleSessionId())) return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, "Connect the actual Annex desktop before controlling its host.", 0) };
             string sid; using (var identity = WindowsIdentity.GetCurrent()) sid = identity.User.Value;
             using (var pipe = new NamedPipeClientStream(".", PipeIdentity.Name(root, sid, childSessionId), PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification)) {
                 pipe.Connect(750); uint pid;
-                if (!HostNative.GetNamedPipeServerProcessId(pipe.SafePipeHandle, out pid)) throw new Win32Exception(Marshal.GetLastWin32Error());
+                if (!Win32.GetNamedPipeServerProcessId(pipe.SafePipeHandle, out pid)) throw new Win32Exception(Marshal.GetLastWin32Error());
                 HostProcess peer = HostNative.Peer(pid);
                 if (!PeerIdentity.IsServer(peer.ExecutablePath, peer.SessionId, System.Windows.Forms.Application.ExecutablePath, childSessionId)) throw new UnauthorizedAccessException("The helper's application or Windows session does not match.");
                 PipeProtocol.WriteText(pipe, encoded, 2000);
@@ -247,14 +239,14 @@ static class SessionAgent
                 // peers verify native path/session identity. A child has no child of
                 // its own: here validate the helper's bound, non-console session.
                 var service = new AgentService(baseDirectory, session, new NativeHostDiscovery(), HostNative.Processes, HostNative.StartHost,
-                    () => PeerIdentity.IsHelperSession(HostNative.CurrentSession(), session, HostNative.WTSGetActiveConsoleSessionId()));
+                    () => PeerIdentity.IsHelperSession(HostNative.CurrentSession(), session, Win32.WTSGetActiveConsoleSessionId()));
                 var security = CreatePipeSecurity(user);
                 for (;;)
                 using (var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, security)) {
                     pipe.WaitForConnection();
                     try {
                         uint pid;
-                        if (!HostNative.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out pid)) throw new Win32Exception(Marshal.GetLastWin32Error());
+                        if (!Win32.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out pid)) throw new Win32Exception(Marshal.GetLastWin32Error());
                         HostProcess peer = HostNative.Peer(pid);
                         if (!PeerIdentity.IsCaller(peer.ExecutablePath, peer.SessionId, System.Windows.Forms.Application.ExecutablePath, session)) throw new UnauthorizedAccessException("Only this install's launcher in a parent session may control its host.");
                         string command = PipeProtocol.ReadText(pipe, 2000);

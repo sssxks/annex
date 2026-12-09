@@ -95,7 +95,7 @@ static class SessionAgentTests
                 using (var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous)) {
                     client.Connect(2000); PipeProtocol.WriteText(client, AgentCodec.Encode(new AgentRequest { Command = "STATUS" }), 2000);
                     uint pid;
-                    Assert(HostNative.GetNamedPipeServerProcessId(client.SafePipeHandle, out pid) && pid == (uint)Process.GetCurrentProcess().Id, "native server PID did not match actual peer");
+                    Assert(Win32.GetNamedPipeServerProcessId(client.SafePipeHandle, out pid) && pid == (uint)Process.GetCurrentProcess().Id, "native server PID did not match actual peer");
                     HostProcess actual = HostNative.Peer(pid);
                     Assert(actual.SessionId == HostNative.CurrentSession() && HostController.SamePath(actual.ExecutablePath, typeof(SessionAgentTests).Assembly.Location), "native peer path/session inspection failed");
                     Assert(AgentCodec.DecodeReply(PipeProtocol.ReadText(client, 2000)).Status.State == HostState.Stopped, "wrong server reply");
