@@ -3,29 +3,6 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
-// Rounded card container for the sidebar sections.
-sealed class CardPanel : TableLayoutPanel
-{
-    public CardPanel()
-    {
-        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-        BackColor = Theme.Card; Padding = new Padding(16, 14, 16, 10); ColumnCount = 1;
-        AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink; Dock = DockStyle.Top;
-        ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-    }
-    public void Add(Control control) { int row = RowCount++; RowStyles.Add(new RowStyle(SizeType.AutoSize)); Controls.Add(control, 0, row); }
-    protected override void OnPaintBackground(PaintEventArgs e)
-    {
-        if (Theme.HighContrast) { base.OnPaintBackground(e); return; }
-        e.Graphics.Clear(Parent != null ? Parent.BackColor : Theme.Rail);
-        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var path = Theme.Rounded(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 12 * DeviceDpi / 96f)) {
-            using (var fill = new SolidBrush(Theme.Card)) e.Graphics.FillPath(fill, path);
-            using (var pen = new Pen(Theme.Border)) e.Graphics.DrawPath(pen, path);
-        }
-    }
-}
-
 // Pairing steps as numbered cards: four in a row on wide windows, two columns otherwise.
 sealed class PairingSteps : Control
 {

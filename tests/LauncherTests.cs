@@ -10,6 +10,13 @@ static class LauncherTests
             if (button != null && button.AccessibleName == name) return button;
             var found = FindButton(control, name); if (found != null) return found;
         }
+        var form = parent as Form;
+        if (form != null) {
+            foreach (Form owned in form.OwnedForms) {
+                var found = FindButton(owned, name);
+                if (found != null) return found;
+            }
+        }
         return null;
     }
     static void Assert(bool value, string message) { if (!value) throw new Exception(message); }
@@ -20,6 +27,13 @@ static class LauncherTests
             if (field != null && field.AccessibleName == name) return field;
             var found = FindField(control, name); if (found != null) return found;
         }
+        var form = parent as Form;
+        if (form != null) {
+            foreach (Form owned in form.OwnedForms) {
+                var found = FindField(owned, name);
+                if (found != null) return found;
+            }
+        }
         return null;
     }
     static PairingSteps FindSteps(Control parent)
@@ -28,12 +42,23 @@ static class LauncherTests
             var steps = control as PairingSteps; if (steps != null) return steps;
             var found = FindSteps(control); if (found != null) return found;
         }
+        var form = parent as Form;
+        if (form != null) {
+            foreach (Form owned in form.OwnedForms) {
+                var found = FindSteps(owned);
+                if (found != null) return found;
+            }
+        }
         return null;
     }
     static bool HasText(Control parent, string text)
     {
         if (parent.Text == text) return true;
         foreach (Control control in parent.Controls) if (HasText(control, text)) return true;
+        var form = parent as Form;
+        if (form != null) {
+            foreach (Form owned in form.OwnedForms) if (HasText(owned, text)) return true;
+        }
         return false;
     }
     public static void Run(Action<string, Action> check)
@@ -75,13 +100,18 @@ static class LauncherTests
         check("new host selection prompts once while a repeated status does not", delegate {
             var policy = new HostPromptPolicy(); Assert(policy.ShouldAsk(7, "first", HostState.Stopped, true), "first host not prompted");
             Assert(!policy.ShouldAsk(7, "first", HostState.Stopped, true), "decline repeated"); Assert(policy.ShouldAsk(7, "second", HostState.Stopped, true), "new host inherited decline");
+            Assert(!policy.ShouldAsk(7, HostSelection.NoneId, HostState.Stopped, true), "none selection still prompted");
         });
         check("selected host primary action stays visible at the minimum window size", delegate {
             using (var form = new LauncherWindow(false)) {
                 string first = new string('a', 64); form.SetSession("Connected", "The child desktop is attached. You can keep using your physical desktop.", true, true);
                 form.SetDiscovery(new AgentReply { SelectionId = first, Hosts = new[] { new AgentHost { Id = first, Name = "Apollo", Path = @"C:\A long installed host folder\sunshine.exe", Version = "0.4" }, new AgentHost { Id = new string('b', 64), Name = "Sunshine", Path = @"C:\Other host\sunshine.exe", Version = "2026.1" } }, Status = new HostSnapshot(HostState.Stopped, "The child host is off. Start it to make this desktop available to your client.", 48989) });
                 form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Location = new System.Drawing.Point(-20000, -20000); form.Size = form.MinimumSize; form.Show(); Application.DoEvents();
-                var start = FindButton(form, "Start Apollo"); Assert(form.ClientRectangle.Contains(form.RectangleToClient(start.RectangleToScreen(start.ClientRectangle))), "primary host action falls below the scroll fold"); form.Close();
+                FindButton(form, "Streaming host").PerformClick(); Application.DoEvents();
+                var start = FindButton(form, "Start Apollo");
+                Form hostPop = start.FindForm();
+                Assert(hostPop != null && hostPop.ClientRectangle.Contains(hostPop.RectangleToClient(start.RectangleToScreen(start.ClientRectangle))), "primary host action clips inside host popover");
+                form.Close();
             }
         });
         check("RDP input routing is set before every connection and failures are reported", delegate {
@@ -230,18 +260,19 @@ static class LauncherTests
             using (var form = LauncherPreview.Create(HostState.Running)) {
                 form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Location = new System.Drawing.Point(-20000, -20000);
                 form.Show(); Application.DoEvents();
+                FindButton(form, "Streaming host").PerformClick(); Application.DoEvents();
                 FindButton(form, "Show pairing steps").PerformClick(); Application.DoEvents();
                 var guide = FindSteps(form);
                 Assert(guide.Visible && guide.Steps.Length == 4 && guide.Height >= 100, "steps collapsed: height=" + guide.Height);
-                Assert(guide.Height <= 280, "expanded steps exceed their height budget: " + guide.Height); // two columns on small screens
-                form.ClientSize = new System.Drawing.Size(900, 640); Application.DoEvents();
-                Assert(guide.Height >= 100 && guide.Height <= 280, "compact steps sized badly: " + guide.Height);
-                int workspaceHeight = form.Controls.Find("DesktopWorkspace", true)[0].ClientSize.Height;
-                Assert(workspaceHeight >= 140, "compact steps consumed the desktop workspace: viewer=" + workspaceHeight + ", steps=" + guide.Height);
+                Assert(guide.Height <= 320, "expanded steps exceed their height budget: " + guide.Height);
+                var workspace = form.Controls.Find("DesktopWorkspace", true)[0];
+                Assert(workspace.ClientSize == form.ClientSize, "popover crowded out the 16:9 desktop stage");
                 form.Size = form.MinimumSize; Application.DoEvents();
+                Assert(workspace.ClientSize == form.ClientSize, "minimum PiP size lost full-bleed desktop stage");
                 var copy = FindButton(form, "Copy settings URL");
-                var copyBounds = form.RectangleToClient(copy.RectangleToScreen(copy.ClientRectangle));
-                Assert(form.ClientRectangle.Contains(copyBounds), "settings copy action clips at the actual minimum window: button=" + copyBounds + ", client=" + form.ClientRectangle);
+                Form hostPop = copy.FindForm();
+                var copyBounds = hostPop.RectangleToClient(copy.RectangleToScreen(copy.ClientRectangle));
+                Assert(hostPop.ClientRectangle.Contains(copyBounds), "settings copy action clips inside host popover: button=" + copyBounds + ", client=" + hostPop.ClientRectangle);
                 form.Close();
             }
         });
@@ -293,6 +324,78 @@ static class LauncherTests
                 Assert(!form.ParkedInTray && form.Left == 120 && form.Top == 140, "RestoreFromTray did not restore bounds");
                 form.Close();
             }
+        });
+        check("Takeover input shield defaults to ViewOnly and auto-disarms on release disconnect and park", delegate {
+            using (var form = new LauncherWindow(false))
+            using (var viewer = new Panel()) {
+                form.ShowInTaskbar = false;
+                form.StartPosition = FormStartPosition.Manual;
+                form.Location = new System.Drawing.Point(-20000, -20000);
+                form.AttachViewer(viewer);
+                form.Show();
+                Application.DoEvents();
+                Assert(form.InputMode == ViewerInputMode.ViewOnly && !viewer.Enabled, "viewer accepted input before connection");
+                form.SetInputMode(ViewerInputMode.Takeover);
+                Assert(form.InputMode == ViewerInputMode.ViewOnly && !viewer.Enabled, "Takeover armed while disconnected");
+                form.SetSession("Connected", "", true, true);
+                form.RevealViewer();
+                Assert(form.InputMode == ViewerInputMode.ViewOnly && !viewer.Enabled, "connected session did not start in ViewOnly");
+                FindButton(form, "Takeover").PerformClick();
+                Assert(form.InputMode == ViewerInputMode.Takeover && viewer.Enabled, "Takeover click did not enable viewer input");
+                Assert(FindButton(form, "Release") != null, "dock did not switch primary button to Release");
+                FindButton(form, "Release").PerformClick();
+                Assert(form.InputMode == ViewerInputMode.ViewOnly && !viewer.Enabled, "Release click left viewer input enabled");
+                form.SetInputMode(ViewerInputMode.Takeover);
+                form.SetSession("Reconnecting...", "", false, true);
+                Assert(form.InputMode == ViewerInputMode.ViewOnly && !viewer.Enabled, "disconnect left Takeover armed");
+                form.SetSession("Connected", "", true, true);
+                form.SetInputMode(ViewerInputMode.Takeover);
+                form.ParkToTray();
+                Assert(form.InputMode == ViewerInputMode.ViewOnly && !viewer.Enabled, "ParkToTray left Takeover armed");
+                form.Close();
+            }
+        });
+        check("Fullscreen toggle preserves Form and viewer HWNDs without RecreateHandle or stage shift", delegate {
+            using (var form = new LauncherWindow(false))
+            using (var viewer = new Panel()) {
+                form.ShowInTaskbar = false;
+                form.StartPosition = FormStartPosition.Manual;
+                var initial = new System.Drawing.Rectangle(140, 160, 960, 540);
+                form.Bounds = initial;
+                form.AttachViewer(viewer);
+                form.RevealViewer();
+                form.Show();
+                Application.DoEvents();
+                IntPtr formHwnd = form.Handle;
+                IntPtr viewerHwnd = viewer.Handle;
+                form.ToggleFullscreen();
+                Assert(form.IsFullscreen && form.Handle == formHwnd && viewer.Handle == viewerHwnd, "entering fullscreen recreated HWND");
+                Assert(viewer.ClientSize == form.ClientSize, "viewer did not fill fullscreen stage");
+                form.ToggleFullscreen();
+                Assert(!form.IsFullscreen && form.Handle == formHwnd && viewer.Handle == viewerHwnd, "exiting fullscreen recreated HWND");
+                Assert(form.Bounds == initial, "exiting fullscreen did not restore PiP bounds");
+                form.Close();
+            }
+        });
+        check("none host mode hides streaming clutter while keeping local desktop and app launcher active", delegate {
+            using (var form = new LauncherWindow(false)) {
+                form.SetSession("Connected", "", true, true);
+                string apolloId = new string('a', 64);
+                form.SetDiscovery(new AgentReply {
+                    SelectionId = HostSelection.NoneId,
+                    Hosts = new[] { new AgentHost { Id = apolloId, Name = "Apollo", Path = @"C:\Program Files\Apollo\sunshine.exe", Version = "0.4" } },
+                    Status = LauncherPolicy.LocalOnlySnapshot()
+                });
+                Assert(form.LocalOnlyHost && HasText(form, "Local desktop only"), "none host posture not shown");
+                Assert(!FindButton(form, "Start host").Visible && !FindButton(form, "Copy address").Enabled, "host actions remained active in none mode");
+                Assert(FindButton(form, "Open app").Enabled && FindButton(form, "Takeover").Enabled, "none host disabled local desktop actions");
+            }
+        });
+        check("display resolution preset formatting preserves custom DPI scale", delegate {
+            DisplaySettings scaled = DisplaySettings.Parse("1920x1080x150").WithResolution(1280, 720);
+            Assert(scaled.Format() == "1280x720x150" && Math.Abs(scaled.AspectRatio - (16.0 / 9.0)) < 0.001, "scale or aspect ratio lost");
+            DisplaySettings plain = DisplaySettings.Parse("1920x1080").WithResolution(2560, 1440);
+            Assert(plain.Format() == "2560x1440", "plain resolution format wrong");
         });
     }
     public sealed class InputSettings { public int KeyboardHookMode { get; set; } }
