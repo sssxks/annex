@@ -53,69 +53,6 @@ static class HudPalette
     public static readonly Color CloseHover = Pick(Color.FromArgb(226, 243, 139, 168), SystemColors.Highlight);
 }
 
-// Pixel-unit font cache: uses true Segoe UI Variable Text / Semibold (Regular, never faux-bold)
-// and Cascadia Mono -> Consolas, paired with StringFormat.GenericTypographic so HUD text matches CSS 1:1.
-static class HudFonts
-{
-    static readonly Dictionary<string, Font> cache = new Dictionary<string, Font>();
-    static readonly string uiFamily = "Segoe UI";
-    static readonly string semiboldFamily = PickInstalled("Segoe UI Semibold", "Segoe UI");
-    static readonly string monoFamily = PickInstalled("Cascadia Mono", "Consolas");
-
-    static string PickInstalled(string preferred, string fallback)
-    {
-        try {
-            using (var probe = new FontFamily(preferred)) return probe.Name;
-        } catch { return fallback; }
-    }
-
-    public static Font Ui(float cssPx, float scale = 1f) { return Get(uiFamily, cssPx, FontStyle.Regular, scale); }
-    public static Font Semibold(float cssPx, float scale = 1f)
-    {
-        FontStyle st = semiboldFamily.IndexOf("Semibold", StringComparison.OrdinalIgnoreCase) >= 0 ? FontStyle.Regular : FontStyle.Bold;
-        return Get(semiboldFamily, cssPx, st, scale);
-    }
-    public static Font Mono(float cssPx, float scale = 1f) { return Get(monoFamily, cssPx, FontStyle.Regular, scale); }
-
-    public static Font Get(string family, float cssPx, FontStyle style)
-    {
-        return Get(family, cssPx, style, 1f);
-    }
-
-    public static Font Get(string family, float cssPx, FontStyle style, float scale)
-    {
-        float s = scale > 0.25f ? scale : 1f;
-        float px = Math.Max(6f, (float)Math.Round(cssPx * s * 4f) / 4f);
-        string key = family + "|" + px.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "|" + ((int)style);
-        Font font;
-        if (!cache.TryGetValue(key, out font)) {
-            font = new Font(family, px, style, GraphicsUnit.Pixel);
-            cache[key] = font;
-        }
-        return font;
-    }
-
-    public static StringFormat Typographic(StringAlignment align = StringAlignment.Near, bool ellipsis = false)
-    {
-        var sf = new StringFormat(StringFormat.GenericTypographic) {
-            Alignment = align,
-            LineAlignment = StringAlignment.Center,
-            FormatFlags = StringFormatFlags.NoWrap
-        };
-        if (ellipsis) sf.Trimming = StringTrimming.EllipsisCharacter;
-        return sf;
-    }
-
-    public static SizeF Measure(Graphics g, string text, Font font)
-    {
-        if (string.IsNullOrEmpty(text)) return SizeF.Empty;
-        using (var sf = Typographic()) {
-            SizeF sz = g.MeasureString(text, font, new PointF(0, 0), sf);
-            return new SizeF(sz.Width + 0.8f, sz.Height);
-        }
-    }
-}
-
 // Soft multi-pass feathered ARGB drop shadows painted in 1x logical CSS coordinates.
 static class HudShadow
 {
@@ -348,7 +285,7 @@ static class HudIcons
 }
 
 // Animated dark layered tooltip matching [data-tip] in shared.css.
-sealed class AnimatedDarkTip : Form
+sealed class HudTip : Form
 {
     readonly Timer anim = new Timer { Interval = 16 };
     string tipText = "", shortcutText = "";
@@ -359,7 +296,7 @@ sealed class AnimatedDarkTip : Form
     float progress;
     bool showing;
 
-    public AnimatedDarkTip()
+    public HudTip()
     {
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
@@ -438,7 +375,7 @@ sealed class AnimatedDarkTip : Form
         int bx = cx - (int)Math.Round(spL * scale), by = cy - (int)Math.Round(spT * scale);
 
         var textCalls = new List<HudTextCall>(2);
-        using (var dib = new HudDibSurface(bw, bh)) {
+        using (var dib = new HudCanvas(bw, bh)) {
             using (var g = Graphics.FromImage(dib.Bitmap)) {
                 g.Clear(Color.Transparent);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -483,19 +420,19 @@ sealed class AnimatedDarkTip : Form
 // Base per-pixel alpha layered overlay window: paints in pure 1x CSS pixels via g.ScaleTransform,
 // adds soft feathered ARGB drop-shadow margins automatically, and caches the rendered surface so
 // dragging moves overlays via SetWindowPos with zero GDI+ repaints.
-abstract class LayeredHudForm : Form
+abstract class HudForm : Form
 {
     byte currentAlpha = 255;
     float currentScale = 1f;
     Rectangle contentBounds;
     Rectangle outerBounds;
-    HudDibSurface cachedSurface;
+    HudCanvas cachedSurface;
     Size cachedPixelSize;
     float cachedScale;
     bool surfaceDirty = true;
     readonly List<HudTextCall> pendingText = new List<HudTextCall>();
 
-    protected LayeredHudForm()
+    protected HudForm()
     {
         AutoScaleMode = AutoScaleMode.None;
         FormBorderStyle = FormBorderStyle.None;
@@ -604,6 +541,32 @@ abstract class LayeredHudForm : Form
     protected void InvalidateSurface() { surfaceDirty = true; }
     protected virtual void OnOverlayHidden() { }
 
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        base.OnMouseCaptureChanged(e);
+        if (!Capture) {
+            OnOverlayHidden();
+            if (surfaceDirty) RepaintLayered();
+        }
+    }
+
+    protected static void DrawCard(Graphics g, SizeF size, float radius = 12f, float shadowY = 11f, float shadowBlur = 20f, int shadowAlpha = 155)
+    {
+        var card = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
+        HudShadow.DrawRounded(g, card, radius, shadowY, shadowBlur, shadowAlpha);
+        using (var path = Theme.Rounded(card, radius)) {
+            using (var fill = new SolidBrush(HudPalette.PopoverGlass)) g.FillPath(fill, path);
+            using (var pen = new Pen(HudPalette.Hairline, 1f)) g.DrawPath(pen, path);
+        }
+    }
+
+    protected static AnnexButton MakeProxy(string name, EventHandler click)
+    {
+        var b = new AnnexButton { Text = name, AccessibleName = name, Size = new Size(1, 1), Location = new Point(-100, -100), TabStop = false };
+        if (click != null) b.Click += click;
+        return b;
+    }
+
     public void HideOverlay()
     {
         bool wasVisible = IsHandleCreated && Visible;
@@ -630,7 +593,7 @@ abstract class LayeredHudForm : Form
         });
     }
 
-    void RenderIntoSurface(HudDibSurface dib, float logicalW, float logicalH, float s, Padding pad)
+    void RenderIntoSurface(HudCanvas dib, float logicalW, float logicalH, float s, Padding pad)
     {
         pendingText.Clear();
         using (var g = Graphics.FromImage(dib.Bitmap)) {
@@ -650,11 +613,11 @@ abstract class LayeredHudForm : Form
         Padding pad = ShadowPad;
         float logicalW = contentBounds.Width > 0 ? contentBounds.Width / s : Math.Max(1f, outer.Width / s - pad.Horizontal);
         float logicalH = contentBounds.Height > 0 ? contentBounds.Height / s : Math.Max(1f, outer.Height / s - pad.Vertical);
-        HudDibSurface dib = cachedSurface;
+        HudCanvas dib = cachedSurface;
         bool created = false;
         if (dib == null || dib.Width != outer.Width || dib.Height != outer.Height) {
             if (cachedSurface != null) { cachedSurface.Dispose(); cachedSurface = null; }
-            dib = new HudDibSurface(outer.Width, outer.Height);
+            dib = new HudCanvas(outer.Width, outer.Height);
             created = true;
         }
         try {
@@ -677,7 +640,7 @@ abstract class LayeredHudForm : Form
         Padding pad = ShadowPad;
         int padL = (int)Math.Round(pad.Left * s), padT = (int)Math.Round(pad.Top * s);
         int padR = (int)Math.Round(pad.Right * s), padB = (int)Math.Round(pad.Bottom * s);
-        using (var dib = new HudDibSurface(contentSizePx.Width + padL + padR, contentSizePx.Height + padT + padB)) {
+        using (var dib = new HudCanvas(contentSizePx.Width + padL + padR, contentSizePx.Height + padT + padB)) {
             RenderIntoSurface(dib, contentSizePx.Width / s, contentSizePx.Height / s, s, pad);
             target.DrawImageUnscaled(dib.Bitmap, contentOriginPx.X - padL, contentOriginPx.Y - padT);
         }
@@ -694,7 +657,7 @@ abstract class LayeredHudForm : Form
 
 // Soft feathered #89b4fa outward glow radiating strictly outside the window's 8px Win11 rounded corners,
 // paired with DWM's native 1px accent border so zero pixels overlap the child desktop.
-sealed class TakeoverFrameForm : LayeredHudForm
+sealed class TakeoverFrameForm : HudForm
 {
     public bool RoundedCorners = true;
     protected override bool ClickThrough { get { return true; } }
@@ -727,9 +690,9 @@ sealed class TakeoverFrameForm : LayeredHudForm
 
 // Top-right 28x28 circular controls: [ Pin ] [ Minus (Hide to tray) ] when connected/booting,
 // plus [ Close ] only when disconnected (0 ms exit with no active child session).
-sealed class CornerHudForm : LayeredHudForm
+sealed class CornerHudForm : HudForm
 {
-    readonly AnimatedDarkTip tip;
+    readonly HudTip tip;
     readonly AnnexButton pinProxy, trayProxy, closeProxy;
     readonly RectangleF[] circles = new RectangleF[3];
     int hoverIndex = -1, downIndex = -1;
@@ -737,20 +700,13 @@ sealed class CornerHudForm : LayeredHudForm
 
     protected override Padding ShadowPad { get { return new Padding(8, 5, 8, 12); } }
 
-    public CornerHudForm(AnimatedDarkTip sharedTip, Control proxyParent, EventHandler onPin, EventHandler onTray, EventHandler onClose)
+    public CornerHudForm(HudTip sharedTip, Control proxyParent, EventHandler onPin, EventHandler onTray, EventHandler onClose)
     {
         tip = sharedTip;
         pinProxy = MakeProxy("Pin on top", onPin);
         trayProxy = MakeProxy("Minimize to tray", onTray);
         closeProxy = MakeProxy("Close", onClose);
         (proxyParent ?? this).Controls.AddRange(new Control[] { pinProxy, trayProxy, closeProxy });
-    }
-
-    static AnnexButton MakeProxy(string name, EventHandler click)
-    {
-        var b = new AnnexButton { Text = name, AccessibleName = name, Size = new Size(1, 1), Location = new Point(-100, -100), TabStop = false };
-        if (click != null) b.Click += click;
-        return b;
     }
 
     public bool Pinned
@@ -873,7 +829,7 @@ sealed class CornerHudForm : LayeredHudForm
 // - Connected:    [ Takeover / Release ] [ App+ ] [ Cast (+dot) ] [ Ellipsis ] [ Fullscreen ]
 // - Disconnected: [ Cast (+dot) ] [ Ellipsis ] [ Fullscreen ] (single CTA lives on the Stage)
 // - Booting:      [ Cancel ] [ Setup & repair ]
-sealed class PillDockForm : LayeredHudForm
+sealed class PillDockForm : HudForm
 {
     sealed class Slot
     {
@@ -890,7 +846,7 @@ sealed class PillDockForm : LayeredHudForm
         public RectangleF Bounds;
     }
 
-    readonly AnimatedDarkTip tip;
+    readonly HudTip tip;
     readonly Slot primarySlot, appSlot, hostSlot, sessionSlot, fullscreenSlot;
     readonly Slot[] slots;
     RectangleF bootCancelBounds, bootSetupBounds;
@@ -912,7 +868,7 @@ sealed class PillDockForm : LayeredHudForm
         RepaintLayered();
     }
 
-    public PillDockForm(AnimatedDarkTip sharedTip, Control proxyParent, EventHandler onPrimary, EventHandler onOpenApp,
+    public PillDockForm(HudTip sharedTip, Control proxyParent, EventHandler onPrimary, EventHandler onOpenApp,
         EventHandler onHost, EventHandler onSession, EventHandler onFullscreen)
     {
         tip = sharedTip;
@@ -926,14 +882,7 @@ sealed class PillDockForm : LayeredHudForm
         foreach (Slot s in slots) host.Controls.Add(s.Proxy);
     }
 
-    static AnnexButton MakeProxy(string name, EventHandler click)
-    {
-        var b = new AnnexButton { Text = name, AccessibleName = name, Size = new Size(1, 1), Location = new Point(-100, -100), TabStop = false };
-        if (click != null) b.Click += click;
-        return b;
-    }
-
-    public void ConfigureState(bool connected, bool setupReady, bool booting, bool busy, bool ending, ViewerInputMode inputMode,
+    public void Configure(bool connected, bool setupReady, bool booting, bool busy, bool ending, ViewerInputMode inputMode,
         bool hostRunning, bool appsPopoverOpen, bool hostPopoverOpen, bool sessionPopoverOpen, bool isFullscreen)
     {
         isConnected = connected;
@@ -1029,7 +978,7 @@ sealed class PillDockForm : LayeredHudForm
         return new SizeF(x + 7f, h);
     }
 
-    public Size MeasureDock(float scale)
+    public Size DesiredSize(float scale)
     {
         SizeF logical = LayoutLogical();
         return new Size((int)Math.Ceiling(logical.Width * scale), (int)Math.Round(logical.Height * scale));
@@ -1209,9 +1158,9 @@ sealed class PillDockForm : LayeredHudForm
 }
 
 // Top-center Fullscreen notch: [ Release / Takeover / Attach / Setup ] [ App+ (when connected) ] [ Minimize ]
-sealed class FullscreenNotchForm : LayeredHudForm
+sealed class FullscreenNotchForm : HudForm
 {
-    readonly AnimatedDarkTip tip;
+    readonly HudTip tip;
     RectangleF takeoverBounds, appBounds, exitBounds;
     int hoverIndex = -1, downIndex = -1;
     bool connected, setupReady = true, armed, canOpenApp;
@@ -1221,7 +1170,7 @@ sealed class FullscreenNotchForm : LayeredHudForm
 
     public event EventHandler ToggleTakeoverRequested, OpenAppRequested, ExitFullscreenRequested;
 
-    public FullscreenNotchForm(AnimatedDarkTip sharedTip)
+    public FullscreenNotchForm(HudTip sharedTip)
     {
         tip = sharedTip;
     }
@@ -1280,7 +1229,7 @@ sealed class FullscreenNotchForm : LayeredHudForm
         return new SizeF(x + 7f, h);
     }
 
-    public Size MeasureNotch(float scale)
+    public Size DesiredSize(float scale)
     {
         SizeF logical = LayoutLogical();
         return new Size((int)Math.Ceiling(logical.Width * scale), (int)Math.Round(logical.Height * scale));
@@ -1393,9 +1342,9 @@ sealed class FullscreenNotchForm : LayeredHudForm
 }
 
 // 282px Centered Streaming Host Popover matching p2-host.html 1:1.
-sealed class StreamPopoverForm : LayeredHudForm
+sealed class StreamPopoverForm : HudForm
 {
-    readonly AnimatedDarkTip tip;
+    readonly HudTip tip;
     readonly Timer copyFlashTimer = new Timer { Interval = 1200 };
 
     string stateWord = "Disabled";
@@ -1416,7 +1365,7 @@ sealed class StreamPopoverForm : LayeredHudForm
 
     public event EventHandler SelectorClicked, CopyAddressClicked, PrimaryActionClicked, OpenWebClicked;
 
-    public StreamPopoverForm(AnimatedDarkTip sharedTip)
+    public StreamPopoverForm(HudTip sharedTip)
     {
         tip = sharedTip;
         copyFlashTimer.Tick += delegate { copyFlashed = false; copyFlashTimer.Stop(); RepaintLayered(); };
@@ -1466,12 +1415,7 @@ sealed class StreamPopoverForm : LayeredHudForm
 
     protected override void PaintSurface(Graphics g, SizeF size)
     {
-        var card = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
-        HudShadow.DrawRounded(g, card, 12f, 11f, 20f, 155);
-        using (var path = Theme.Rounded(card, 12f)) {
-            using (var fill = new SolidBrush(HudPalette.PopoverGlass)) g.FillPath(fill, path);
-            using (var pen = new Pen(HudPalette.Hairline, 1f)) g.DrawPath(pen, path);
-        }
+        DrawCard(g, size);
 
         const float pad = 12f;
         float innerW = size.Width - pad * 2f;
@@ -1614,8 +1558,8 @@ sealed class StreamPopoverForm : LayeredHudForm
 }
 
 // 224px Session Menu Popover matching #morePopover in ov-interactive.html 1:1.
-// Guest resolution opens the shared rounded FloatingDropdownForm beside/below Row 0.
-sealed class MorePopoverForm : LayeredHudForm
+// Guest resolution opens the shared rounded DropdownForm beside/below Row 0.
+sealed class MorePopoverForm : HudForm
 {
     string resMeta = "1080p";
     bool resMenuOpen;
@@ -1655,12 +1599,7 @@ sealed class MorePopoverForm : LayeredHudForm
 
     protected override void PaintSurface(Graphics g, SizeF size)
     {
-        var card = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
-        HudShadow.DrawRounded(g, card, 12f, 11f, 20f, 155);
-        using (var path = Theme.Rounded(card, 12f)) {
-            using (var fill = new SolidBrush(HudPalette.PopoverGlass)) g.FillPath(fill, path);
-            using (var pen = new Pen(HudPalette.Hairline, 1f)) g.DrawPath(pen, path);
-        }
+        DrawCard(g, size);
 
         const float pad = 8f, rowH = 32f, gap = 2f;
         float y = pad, w = size.Width - pad * 2f;
@@ -1792,7 +1731,7 @@ sealed class DropdownEntry
 }
 
 // Shared rounded dark-glass floating dropdown used by both Streaming Host selector and Session -> Guest Resolution.
-sealed class FloatingDropdownForm : LayeredHudForm
+sealed class DropdownForm : HudForm
 {
     readonly List<DropdownEntry> entries = new List<DropdownEntry>();
     readonly List<RectangleF> rowRects = new List<RectangleF>();
@@ -1833,13 +1772,6 @@ sealed class FloatingDropdownForm : LayeredHudForm
         Win32.BringToFrontNoActivate(Handle);
     }
 
-    public void CloseDropdown()
-    {
-        hoverIndex = downIndex = -1;
-        InvalidateSurface();
-        HideOverlay();
-    }
-
     void MeasureLogical(float minLogicalWidth)
     {
         const float pad = 6f, rowH = 30f, gap = 2f, sepH = 9f;
@@ -1860,12 +1792,7 @@ sealed class FloatingDropdownForm : LayeredHudForm
 
     protected override void PaintSurface(Graphics g, SizeF size)
     {
-        var card = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
-        HudShadow.DrawRounded(g, card, 10f, 10f, 18f, 150);
-        using (var path = Theme.Rounded(card, 10f)) {
-            using (var fill = new SolidBrush(HudPalette.PopoverGlass)) g.FillPath(fill, path);
-            using (var pen = new Pen(HudPalette.Hairline, 1f)) g.DrawPath(pen, path);
-        }
+        DrawCard(g, size, 10f, 10f, 18f, 150);
 
         rowRects.Clear();
         const float pad = 6f, rowH = 30f, gap = 2f;
@@ -1954,13 +1881,13 @@ sealed class FloatingDropdownForm : LayeredHudForm
         downIndex = -1;
         if (fire < 0) { RepaintLayered(); return; }
         Action callback = entries[fire].OnClick;
-        CloseDropdown();
+        HideOverlay();
         if (callback != null) callback();
     }
 }
 
 // 248px Quick-Launch "Launch in Annex" Popover above the bottom Pill Dock.
-sealed class AppsPopoverForm : LayeredHudForm
+sealed class AppsPopoverForm : HudForm
 {
     readonly List<AgentApp> apps = new List<AgentApp>();
     readonly List<RectangleF> appRects = new List<RectangleF>();
@@ -2006,12 +1933,7 @@ sealed class AppsPopoverForm : LayeredHudForm
 
     protected override void PaintSurface(Graphics g, SizeF size)
     {
-        var card = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
-        HudShadow.DrawRounded(g, card, 12f, 11f, 20f, 155);
-        using (var path = Theme.Rounded(card, 12f)) {
-            using (var fill = new SolidBrush(HudPalette.PopoverGlass)) g.FillPath(fill, path);
-            using (var pen = new Pen(HudPalette.Hairline, 1f)) g.DrawPath(pen, path);
-        }
+        DrawCard(g, size);
 
         const float pad = 8f, rowH = 32f, gap = 2f;
         float w = size.Width - pad * 2f;
@@ -2117,7 +2039,7 @@ sealed class AppsPopoverForm : LayeredHudForm
 }
 
 // Selective click-through notice toast for errors and explicit user actions.
-sealed class NoticeToastForm : LayeredHudForm
+sealed class NoticeToastForm : HudForm
 {
     string message = "";
     bool isError;

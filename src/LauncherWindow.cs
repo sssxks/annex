@@ -32,7 +32,7 @@ sealed class StagePanel : Panel
     public string ActionLabel = "";
     public float SpinnerAngle;
     Bitmap backdropBitmap;
-    HudDibSurface stageSurface;
+    HudCanvas stageSurface;
     RectangleF actionBounds;
     bool hoverAction, downAction;
     public event EventHandler StageActionClicked;
@@ -72,7 +72,7 @@ sealed class StagePanel : Panel
         float s = OverrideScale.HasValue ? OverrideScale.Value : Theme.Scale(owner ?? (Control)this);
         if (stageSurface == null || stageSurface.Width != Width || stageSurface.Height != Height) {
             if (stageSurface != null) stageSurface.Dispose();
-            stageSurface = new HudDibSurface(Width, Height);
+            stageSurface = new HudCanvas(Width, Height);
         }
 
         var textCalls = new List<HudTextCall>(4);
@@ -280,7 +280,7 @@ sealed class LauncherWindow : Form
 
     enum DropdownOwner { None, Host, Resolution }
 
-    readonly AnimatedDarkTip darkTip = new AnimatedDarkTip();
+    readonly HudTip darkTip = new HudTip();
     readonly PillDockForm pillDock;
     readonly CornerHudForm cornerHud;
     readonly TakeoverFrameForm takeoverFrame = new TakeoverFrameForm();
@@ -289,7 +289,7 @@ sealed class LauncherWindow : Form
     readonly AppsPopoverForm appsPopover = new AppsPopoverForm();
     readonly StreamPopoverForm streamPopover;
     readonly MorePopoverForm morePopover = new MorePopoverForm();
-    readonly FloatingDropdownForm floatingDropdown = new FloatingDropdownForm();
+    readonly DropdownForm floatingDropdown = new DropdownForm();
 
     // Accessible backing controls preserved for UI automation, screen readers, and LauncherTests
     readonly StatusLabel sessionTitle, hostTitle;
@@ -565,7 +565,7 @@ sealed class LauncherWindow : Form
         dropdownOwner = DropdownOwner.None;
         streamPopover.DropdownOpen = false;
         morePopover.ResolutionMenuOpen = false;
-        floatingDropdown.CloseDropdown();
+        floatingDropdown.HideOverlay();
     }
 
     public void ClosePopovers()
@@ -968,7 +968,7 @@ sealed class LauncherWindow : Form
         bool isBooting = !connected && connecting;
         if (!connected && appsPopoverOpen) appsPopoverOpen = false;
         cornerHud.ShowClose = !connected && !isBooting;
-        pillDock.ConfigureState(connected, setupReady, isBooting, busy, ending, inputMode,
+        pillDock.Configure(connected, setupReady, isBooting, busy, ending, inputMode,
             hostRunning, appsPopoverOpen, streamPopoverOpen, morePopoverOpen, isFullscreen);
         fsNotch.Configure(connected, setupReady, inputMode == ViewerInputMode.Takeover, connected && !busy && !ending);
         morePopover.Configure(desktopWidth, desktopHeight, connected && !ending, (connected || orphanedSession) && !ending && !Preview);
@@ -1332,7 +1332,7 @@ sealed class LauncherWindow : Form
         appsPopover.HideOverlay();
         streamPopover.HideOverlay();
         morePopover.HideOverlay();
-        floatingDropdown.CloseDropdown();
+        floatingDropdown.HideOverlay();
         darkTip.HideTip();
     }
 
@@ -1369,9 +1369,9 @@ sealed class LauncherWindow : Form
             appsPopover.HideOverlay();
             streamPopover.HideOverlay();
             morePopover.HideOverlay();
-            floatingDropdown.CloseDropdown();
+            floatingDropdown.HideOverlay();
             if (alpha > 0) {
-                Size nsz = fsNotch.MeasureNotch(s);
+                Size nsz = fsNotch.DesiredSize(s);
                 fsNotch.ShowOverlay(new Rectangle(Left + (Width - nsz.Width) / 2, Top + (int)Math.Round(12 * s), nsz.Width, nsz.Height), alpha, s);
             } else {
                 fsNotch.HideOverlay();
@@ -1391,7 +1391,7 @@ sealed class LauncherWindow : Form
 
         // 4. Bottom Pill Dock (pure opacity fade, fixed screen position)
         if (alpha > 0) {
-            Size dsz = pillDock.MeasureDock(s);
+            Size dsz = pillDock.DesiredSize(s);
             int dockLeft = Left + (Width - dsz.Width) / 2;
             int dockTop = Bottom - dsz.Height - (int)Math.Round(16 * s);
             pillDock.ShowOverlay(new Rectangle(dockLeft, dockTop, dsz.Width, dsz.Height), alpha, s);
@@ -1434,7 +1434,7 @@ sealed class LauncherWindow : Form
             appsPopover.HideOverlay();
             streamPopover.HideOverlay();
             morePopover.HideOverlay();
-            floatingDropdown.CloseDropdown();
+            floatingDropdown.HideOverlay();
         }
     }
 
@@ -1459,7 +1459,7 @@ sealed class LauncherWindow : Form
             if (showHud) {
                 Size csz = cornerHud.DesiredSize(s);
                 cornerHud.PaintComposite(g, new Point(ClientSize.Width - csz.Width - (int)Math.Round(10 * s), (int)Math.Round(10 * s)), csz, s);
-                Size dsz = pillDock.MeasureDock(s);
+                Size dsz = pillDock.DesiredSize(s);
                 Point dockOrigin = new Point((ClientSize.Width - dsz.Width) / 2, ClientSize.Height - dsz.Height - (int)Math.Round(16 * s));
                 pillDock.PaintComposite(g, dockOrigin, dsz, s);
                 int popBottom = dockOrigin.Y - (int)Math.Round(8 * s);

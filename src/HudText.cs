@@ -24,9 +24,71 @@ struct HudTextCall
     public PointF RotateCenterLogical;
 }
 
-// Lightweight top-down 32bpp premultiplied DIB section shared by GDI+ vector geometry,
+// Pixel-unit font cache: uses true Segoe UI Semibold (Regular, never faux-bold)
+// and Cascadia Mono -> Consolas, paired with StringFormat.GenericTypographic so HUD text matches CSS 1:1.
+static class HudFonts
+{
+    static readonly Dictionary<string, Font> cache = new Dictionary<string, Font>();
+    static readonly string uiFamily = "Segoe UI";
+    static readonly string semiboldFamily = PickInstalled("Segoe UI Semibold", "Segoe UI");
+    public static readonly string MonoFamily = PickInstalled("Cascadia Mono", "Consolas");
+
+    static string PickInstalled(string preferred, string fallback)
+    {
+        try { using (var probe = new FontFamily(preferred)) return probe.Name; }
+        catch { return fallback; }
+    }
+
+    public static Font Ui(float cssPx, float scale = 1f) { return Get(uiFamily, cssPx, FontStyle.Regular, scale); }
+    public static Font Semibold(float cssPx, float scale = 1f)
+    {
+        FontStyle st = semiboldFamily.IndexOf("Semibold", StringComparison.OrdinalIgnoreCase) >= 0 ? FontStyle.Regular : FontStyle.Bold;
+        return Get(semiboldFamily, cssPx, st, scale);
+    }
+    public static Font Mono(float cssPx, float scale = 1f) { return Get(MonoFamily, cssPx, FontStyle.Regular, scale); }
+
+    public static Font Get(string family, float cssPx, FontStyle style)
+    {
+        return Get(family, cssPx, style, 1f);
+    }
+
+    public static Font Get(string family, float cssPx, FontStyle style, float scale)
+    {
+        float s = scale > 0.25f ? scale : 1f;
+        float px = Math.Max(6f, (float)Math.Round(cssPx * s * 4f) / 4f);
+        string key = family + "|" + px.ToString("0.##", CultureInfo.InvariantCulture) + "|" + ((int)style);
+        Font font;
+        if (!cache.TryGetValue(key, out font)) {
+            font = new Font(family, px, style, GraphicsUnit.Pixel);
+            cache[key] = font;
+        }
+        return font;
+    }
+
+    public static StringFormat Typographic(StringAlignment align = StringAlignment.Near, bool ellipsis = false)
+    {
+        var sf = new StringFormat(StringFormat.GenericTypographic) {
+            Alignment = align,
+            LineAlignment = StringAlignment.Center,
+            FormatFlags = StringFormatFlags.NoWrap
+        };
+        if (ellipsis) sf.Trimming = StringTrimming.EllipsisCharacter;
+        return sf;
+    }
+
+    public static SizeF Measure(Graphics g, string text, Font font)
+    {
+        if (string.IsNullOrEmpty(text)) return SizeF.Empty;
+        using (var sf = Typographic()) {
+            SizeF sz = g.MeasureString(text, font, new PointF(0, 0), sf);
+            return new SizeF(sz.Width + 0.8f, sz.Height);
+        }
+    }
+}
+
+// Lightweight top-down 32bpp premultiplied DIB canvas shared by GDI+ vector geometry,
 // Direct2D/DirectWrite text rendering, and zero-copy UpdateLayeredWindow commits.
-sealed class HudDibSurface : IDisposable
+sealed class HudCanvas : IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]
     struct BITMAPINFOHEADER
@@ -53,7 +115,7 @@ sealed class HudDibSurface : IDisposable
     public IntPtr Hdc { get { return hdc; } }
     public Bitmap Bitmap { get { return bitmap; } }
 
-    public HudDibSurface(int width, int height)
+    public HudCanvas(int width, int height)
     {
         Width = Math.Max(1, width);
         Height = Math.Max(1, height);
@@ -79,7 +141,7 @@ sealed class HudDibSurface : IDisposable
         }
     }
 
-    ~HudDibSurface() { Dispose(false); }
+    ~HudCanvas() { Dispose(false); }
 
     public void Dispose()
     {
@@ -271,13 +333,6 @@ static class HudText
     static ID2D1DCRenderTarget dcTarget;
     static readonly Dictionary<string, IntPtr> formatCache = new Dictionary<string, IntPtr>();
     static readonly Dictionary<int, IntPtr> brushCache = new Dictionary<int, IntPtr>();
-    static readonly string monoFamily = PickInstalled("Cascadia Mono", "Consolas");
-
-    static string PickInstalled(string preferred, string fallback)
-    {
-        try { using (var probe = new FontFamily(preferred)) return probe.Name; }
-        catch { return fallback; }
-    }
 
     static void ReleaseCom<T>(ref T rcw) where T : class
     {
@@ -348,7 +403,7 @@ static class HudText
 
     static string FamilyFor(HudFontStyle style)
     {
-        return style == HudFontStyle.Mono ? monoFamily : "Segoe UI";
+        return style == HudFontStyle.Mono ? HudFonts.MonoFamily : "Segoe UI";
     }
 
     static uint WeightFor(HudFontStyle style)
@@ -473,7 +528,7 @@ static class HudText
 
     // Flushes a batch of logical-coordinate text calls directly onto a premultiplied DIB surface
     // using Direct2D + DirectWrite Grayscale (exact premul alpha, zero color fringing).
-    public static void DrawBatch(HudDibSurface surface, IList<HudTextCall> calls, float scale, float offsetLogicalX, float offsetLogicalY)
+    public static void DrawBatch(HudCanvas surface, IList<HudTextCall> calls, float scale, float offsetLogicalX, float offsetLogicalY)
     {
         if (surface == null || calls == null || calls.Count == 0) return;
         float s = scale > 0.25f ? scale : 1f;
@@ -483,7 +538,7 @@ static class HudText
         DrawFallbackGdiPlus(surface.Bitmap, calls, s, offsetLogicalX, offsetLogicalY);
     }
 
-    static bool TryDrawDirectWrite(HudDibSurface surface, IList<HudTextCall> calls, float s, float ox, float oy)
+    static bool TryDrawDirectWrite(HudCanvas surface, IList<HudTextCall> calls, float s, float ox, float oy)
     {
         try {
             for (int attempt = 0; attempt < 2; attempt++) {

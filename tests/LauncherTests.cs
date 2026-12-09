@@ -453,17 +453,17 @@ static class LauncherTests
                 }, "");
                 Assert(form.QuickAppCount == 2, "quick apps did not populate: " + form.QuickAppCount);
             }
-            using (var dd = new FloatingDropdownForm()) {
+            using (var dd = new DropdownForm()) {
                 dd.Open(new[] {
                     new DropdownEntry { Label = "1280 × 720", Meta = "720p" },
                     new DropdownEntry { Label = "1920 × 1080", Meta = "1080p", Checked = true }
                 }, new System.Drawing.Rectangle(-19000, -19000, 200, 30), false, 200f, 1f);
                 Assert(dd.IsOpen && dd.EntryCount == 2, "floating dropdown did not open");
-                dd.CloseDropdown();
+                dd.HideOverlay();
                 Assert(!dd.IsOpen, "floating dropdown did not close");
             }
         });
-        check("corner HUD hides Close while connected/booting and LayeredHudForm RepaintLayered preserves exact screen position", delegate {
+        check("corner HUD hides Close while connected/booting and HudForm RepaintLayered preserves exact screen position", delegate {
             using (var form = new LauncherWindow(false)) {
                 form.SetSession("Not connected", "", false, true);
                 Assert(form.CornerShowsClose, "disconnected corner HUD hid Close button");
@@ -484,10 +484,10 @@ static class LauncherTests
                 toast.HideOverlay();
             }
         });
-        check("DirectWrite HudText measures and renders valid premultiplied pixels onto HudDibSurface", delegate {
+        check("DirectWrite HudText measures and renders valid premultiplied pixels onto HudCanvas", delegate {
             System.Drawing.SizeF sz = HudText.Measure("Takeover", HudFontStyle.Semibold, 12.5f);
             Assert(sz.Width > 30f && sz.Height > 10f, "HudText.Measure returned invalid size: " + sz);
-            using (var dib = new HudDibSurface(120, 40)) {
+            using (var dib = new HudCanvas(120, 40)) {
                 using (var g = System.Drawing.Graphics.FromImage(dib.Bitmap)) g.Clear(System.Drawing.Color.Transparent);
                 HudText.DrawBatch(dib, new[] {
                     new HudTextCall {
