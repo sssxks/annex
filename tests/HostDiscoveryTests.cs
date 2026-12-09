@@ -99,7 +99,17 @@ static class HostDiscoveryTests
                 string id = HostDiscovery.Find(root, source).Installations[0].Id; HostSelectionStore.Save(record, id);
                 Assert(HostSelectionStore.Load(record) == id && HostInstallation.PathFromId(id).Equals(path, StringComparison.OrdinalIgnoreCase), "portable host cannot be rediscovered");
                 File.WriteAllText(record, "arbitrary command"); Assert(HostSelectionStore.Load(record) == null, "malformed selected host accepted");
+                HostSelectionStore.Save(record, HostSelection.NoneId);
+                Assert(HostSelectionStore.Load(record) == HostSelection.NoneId, "explicit none selection not persisted");
             } finally { Directory.Delete(root, true); }
+        });
+        check("explicit none selection overrides installed and managed hosts without prompting", delegate {
+            var source = new Source();
+            source.Add(root, "a", "Apollo", null, "registry");
+            source.Add(root, "m", "Sunshine", HostKind.Sunshine, "managed");
+            var hosts = HostDiscovery.Find(root, source).Installations;
+            var choice = HostSelection.Choose(hosts, HostSelection.NoneId, hosts[0].Id);
+            Assert(choice.IsNone && choice.Selected == null && !choice.RequiresChoice, "none selection still picked an installed host");
         });
     }
 }

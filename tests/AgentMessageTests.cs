@@ -93,5 +93,20 @@ static class AgentMessageTests
             var service = new AgentService(Path.GetTempPath(), 7, new Source { Fail = true }, path => new HostProcess[0], profile => { throw new Exception("must not launch"); }, () => true);
             var reply = service.Handle(new AgentRequest { Command = "STATUS" }); Assert(reply.Status.State == HostState.Unknown && reply.Diagnostic.Contains("fixture discovery failed"), "failed inspection labeled no host");
         });
+        check("helper persists none host selection and refuses START_HOST for none", delegate {
+            string root = Path.Combine(Path.GetTempPath(), "annex-none-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
+            try {
+                string exe = Path.Combine(root, "sunshine.exe"); File.WriteAllText(exe, "fixture");
+                var source = new Source { Candidate = new HostCandidate(exe, HostKind.Sunshine, "registry") };
+                var service = new AgentService(root, 7, source, path => new HostProcess[0], profile => { throw new Exception("must not launch"); }, () => true);
+                var selected = service.Handle(new AgentRequest { Command = "SELECT_HOST", SelectionId = HostSelection.NoneId });
+                var decoded = AgentCodec.DecodeReply(AgentCodec.Encode(selected));
+                Assert(decoded.SelectionId == HostSelection.NoneId && decoded.Hosts.Length == 1, "none selection did not round-trip");
+                Assert(HostSelectionStore.Load(Path.Combine(root, "host-selection.txt")) == HostSelection.NoneId, "none selection not saved");
+                var status = service.Handle(new AgentRequest { Command = "STATUS" });
+                Assert(status.SelectionId == HostSelection.NoneId && status.Status.BasePort == 0, "status reverted from none to installed host");
+                Assert(Refused(() => AgentCodec.Encode(new AgentRequest { Command = "START_HOST", SelectionId = HostSelection.NoneId })), "START_HOST accepted none");
+            } finally { Directory.Delete(root, true); }
+        });
     }
 }

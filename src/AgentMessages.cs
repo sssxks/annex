@@ -40,11 +40,13 @@ static class AgentCodec
     }
     static int Number(IDictionary<string, object> data, string key) { object value; if (!data.TryGetValue(key, out value) || !(value is int)) throw new InvalidDataException("Invalid helper number: " + key); return (int)value; }
     internal static bool IsId(string id) { return id != null && (id == "" || (id.Length == 64 && id.All(c => (c >= 'a' && c <= 'f') || (c >= '0' && c <= '9')))); }
+    internal static bool IsSelectionId(string id) { return id == HostSelection.NoneId || IsId(id); }
     static void Validate(AgentRequest request) {
         if (request == null || request.Version != 2) throw new InvalidDataException("Helper upgrade/repair required: expected protocol version 2.");
         if (!new[] { "HELLO", "STATUS", "SELECT_HOST", "START_HOST", "LIST_APPS", "REGISTER_APP", "LAUNCH_APP" }.Contains(request.Command)) throw new InvalidDataException("Unknown helper command.");
-        if (!IsId(request.SelectionId) || !IsId(request.AppId) || request.ExecutablePath == null || request.ExecutablePath.Length > 2048 || request.ExecutablePath.IndexOf('\0') >= 0) throw new InvalidDataException("Invalid helper payload.");
-        if ((request.Command == "SELECT_HOST" || request.Command == "START_HOST") && request.SelectionId.Length == 0) throw new InvalidDataException("Host selection is required.");
+        if (!IsSelectionId(request.SelectionId) || !IsId(request.AppId) || request.ExecutablePath == null || request.ExecutablePath.Length > 2048 || request.ExecutablePath.IndexOf('\0') >= 0) throw new InvalidDataException("Invalid helper payload.");
+        if (request.Command == "SELECT_HOST" && request.SelectionId.Length == 0) throw new InvalidDataException("Host selection is required.");
+        if (request.Command == "START_HOST" && (request.SelectionId.Length == 0 || request.SelectionId == HostSelection.NoneId)) throw new InvalidDataException("Host selection is required.");
         if (request.Command != "REGISTER_APP" && request.ExecutablePath.Length != 0) throw new InvalidDataException("Unexpected executable field.");
         if (request.Command != "LAUNCH_APP" && request.AppId.Length != 0) throw new InvalidDataException("Unexpected app identity.");
         if (request.Command == "LAUNCH_APP" && request.AppId.Length == 0) throw new InvalidDataException("App identity is required.");
@@ -57,7 +59,7 @@ static class AgentCodec
         Validate(request); return request;
     }
     public static string Encode(AgentReply reply) {
-        if (reply == null || reply.Version != 2 || !IsId(reply.SelectionId) || reply.Diagnostic == null || reply.Diagnostic.Length > 512 || reply.Hosts == null || reply.Hosts.Length > 16 || reply.Apps == null || reply.Apps.Length > 16) throw new InvalidDataException("Invalid helper reply.");
+        if (reply == null || reply.Version != 2 || !IsSelectionId(reply.SelectionId) || reply.Diagnostic == null || reply.Diagnostic.Length > 512 || reply.Hosts == null || reply.Hosts.Length > 16 || reply.Apps == null || reply.Apps.Length > 16) throw new InvalidDataException("Invalid helper reply.");
         string text = Serialize(new { Version = 2, reply.SelectionId, reply.Diagnostic, State = reply.Status.State.ToString(), Message = reply.Status.Message, Port = reply.Status.BasePort, reply.Hosts, reply.Apps });
         DecodeReply(text); return text;
     }
@@ -68,7 +70,7 @@ static class AgentCodec
         string stateText = String(data, "State", 24); HostState state; int port = Number(data, "Port");
         if (!Enum.TryParse(stateText, out state) || state.ToString() != stateText || !Enum.IsDefined(typeof(HostState), state) || (port != 0 && !HostConfiguration.IsValidPort(port)) || ((state == HostState.Running || state == HostState.Stopped || state == HostState.Starting) && port == 0)) throw new InvalidDataException("Invalid helper host state.");
         var reply = new AgentReply { SelectionId = String(data, "SelectionId", 64), Diagnostic = String(data, "Diagnostic", 512), Status = new HostSnapshot(state, String(data, "Message", 512), port) };
-        if (!IsId(reply.SelectionId)) throw new InvalidDataException("Invalid selected host identity.");
+        if (!IsSelectionId(reply.SelectionId)) throw new InvalidDataException("Invalid selected host identity.");
         reply.Hosts = Array(data, "Hosts").Select(value => { var h = Object(value, "Id", "Name", "Path", "Version"); var host = new AgentHost { Id = String(h, "Id", 64), Name = String(h, "Name", 40), Path = String(h, "Path", 1024), Version = String(h, "Version", 80) }; if (!IsId(host.Id) || host.Id.Length == 0 || !new[] { "Sunshine", "Apollo", "VibePollo" }.Contains(host.Name)) throw new InvalidDataException("Invalid discovered host."); return host; }).ToArray();
         reply.Apps = Array(data, "Apps").Select(value => { var a = Object(value, "Id", "Name", "Path"); var app = new AgentApp { Id = String(a, "Id", 64), Name = String(a, "Name", 80), Path = String(a, "Path", 1024) }; if (!IsId(app.Id) || app.Id.Length == 0) throw new InvalidDataException("Invalid app."); return app; }).ToArray();
         return reply;
@@ -99,10 +101,19 @@ sealed class AgentService
                 Status = new HostSnapshot(HostState.Starting, "Host startup is still pending in the Annex desktop. Check its elevation prompt before changing settings or starting another host.", profile.BasePort), Diagnostic = diagnostic
             });
             if (request.Command == "SELECT_HOST") {
-                HostInstallation target = found.Installations.FirstOrDefault(h => Key(h) == request.SelectionId);
                 if (controller != null && controller.GetStatus().State == HostState.Starting) diagnostic = "Wait for the current host startup to finish before changing hosts.";
-                else if (target == null) diagnostic = "The host selection changed. Refresh and choose it again.";
-                else { choice.Selected = target; choice.RequiresChoice = false; }
+                else if (request.SelectionId == HostSelection.NoneId) {
+                    choice = new HostSelectionChoice { Selected = null, RequiresChoice = false, IsNone = true };
+                    HostSelectionStore.Save(Path.Combine(root, "host-selection.txt"), HostSelection.NoneId);
+                } else {
+                    HostInstallation target = found.Installations.FirstOrDefault(h => Key(h) == request.SelectionId);
+                    if (target == null) diagnostic = "The host selection changed. Refresh and choose it again.";
+                    else { choice.Selected = target; choice.RequiresChoice = false; choice.IsNone = false; }
+                }
+            }
+            if (choice.IsNone) {
+                selected = HostSelection.NoneId; profile = null; controller = null;
+                return Bounded(new AgentReply { SelectionId = HostSelection.NoneId, Status = LauncherPolicy.LocalOnlySnapshot(), Hosts = Describe(found.Installations), Diagnostic = diagnostic });
             }
             HostInstallation current = choice.Selected;
             if (current == null) {

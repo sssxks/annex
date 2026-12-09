@@ -4,8 +4,17 @@ using System.Linq;
 
 static class LauncherPolicy
 {
+    public static HostSnapshot LocalOnlySnapshot()
+    {
+        return new HostSnapshot(HostState.Waiting, "Local desktop only.", 0);
+    }
     public static HostSnapshot ForSession(HostSnapshot previous, uint oldChild, uint newChild)
     {
+        return ForSession(previous, oldChild, newChild, false);
+    }
+    public static HostSnapshot ForSession(HostSnapshot previous, uint oldChild, uint newChild, bool localOnly)
+    {
+        if (localOnly) return LocalOnlySnapshot();
         if (newChild == 0) return oldChild == 0 ? previous : new HostSnapshot(HostState.Waiting, "Attach the Annex desktop to check or start its streaming host.", 0);
         if (oldChild != newChild) return new HostSnapshot(HostState.Checking, "Checking the host in the attached Annex desktop...", 0);
         return previous;
@@ -53,7 +62,7 @@ sealed class HostPromptPolicy
     {
         if (session != child || selected != selection) { child = session; selection = selected; asked = false; }
         if (state == HostState.Running) asked = false;
-        if (!connected || session == 0 || string.IsNullOrEmpty(selected) || state != HostState.Stopped || asked) return false;
+        if (!connected || session == 0 || string.IsNullOrEmpty(selected) || selected == HostSelection.NoneId || state != HostState.Stopped || asked) return false;
         asked = true;
         return true;
     }

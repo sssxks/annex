@@ -116,12 +116,17 @@ sealed class HostSelectionChoice
 {
     public HostInstallation Selected;
     public bool RequiresChoice;
+    public bool IsNone;
 }
 
 static class HostSelection
 {
+    public const string NoneId = "none";
+
     public static HostSelectionChoice Choose(HostInstallation[] candidates, string rememberedId, string runningChildId)
     {
+        if (rememberedId == NoneId)
+            return new HostSelectionChoice { Selected = null, RequiresChoice = false, IsNone = true };
         // VibePollo can't run a second instance inside Annex (it is usually the main host), so it is never chosen.
         candidates = (candidates ?? new HostInstallation[0]).Where(Usable).ToArray();
         HostInstallation selected = candidates.FirstOrDefault(h => h.Id == rememberedId) ?? candidates.FirstOrDefault(h => h.Id == runningChildId) ?? candidates.FirstOrDefault(h => h.IsManaged);
@@ -135,12 +140,18 @@ static class HostSelectionStore
 {
     public static string Load(string path)
     {
-        try { if (!File.Exists(path) || new FileInfo(path).Length > 8192) return null; string id = File.ReadAllText(path, Encoding.UTF8).Trim(); return HostInstallation.PathFromId(id) == null ? null : id; }
+        try {
+            if (!File.Exists(path) || new FileInfo(path).Length > 8192) return null;
+            string id = File.ReadAllText(path, Encoding.UTF8).Trim();
+            if (id == HostSelection.NoneId) return HostSelection.NoneId;
+            return HostInstallation.PathFromId(id) == null ? null : id;
+        }
         catch (Exception) { return null; }
     }
     public static void Save(string path, string installationId)
     {
-        if (HostInstallation.PathFromId(installationId) == null) throw new InvalidDataException("Invalid host selection.");
+        if (installationId != HostSelection.NoneId && HostInstallation.PathFromId(installationId) == null)
+            throw new InvalidDataException("Invalid host selection.");
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
         File.WriteAllText(path, installationId, new UTF8Encoding(false));
     }

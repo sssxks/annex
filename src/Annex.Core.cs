@@ -6,12 +6,26 @@ sealed class DisplaySettings
     public int Width { get; private set; }
     public int Height { get; private set; }
     public int Scale { get; private set; }
+    public double AspectRatio { get { return Height > 0 ? (double)Width / Height : 16.0 / 9.0; } }
 
     DisplaySettings(int width, int height, int scale)
     {
         Width = width;
         Height = height;
         Scale = scale;
+    }
+
+    public DisplaySettings WithResolution(int width, int height)
+    {
+        if (width < 200 || width > 8192 || height < 200 || height > 8192)
+            throw new ArgumentOutOfRangeException("width");
+        return new DisplaySettings(width, height, Scale);
+    }
+
+    public string Format()
+    {
+        string size = Width.ToString(CultureInfo.InvariantCulture) + "x" + Height.ToString(CultureInfo.InvariantCulture);
+        return Scale > 0 ? size + "x" + Scale.ToString(CultureInfo.InvariantCulture) : size;
     }
 
     public static DisplaySettings Parse(string text)
