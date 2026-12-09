@@ -172,6 +172,12 @@ static class HudWin32
     const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010;
     static readonly IntPtr HWND_TOP = IntPtr.Zero;
 
+    public static Point PointFromLParam(IntPtr lParam)
+    {
+        long lp = lParam.ToInt64();
+        return new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF));
+    }
+
     public static void MoveWindowNoRepaint(IntPtr hwnd, int x, int y)
     {
         if (hwnd != IntPtr.Zero) SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);

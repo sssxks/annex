@@ -260,9 +260,7 @@ sealed class StagePanel : Panel
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == 0x0084 && owner != null && !owner.IsFullscreen && !owner.ParkedInTray) {
-            int lp = m.LParam.ToInt32();
-            Point screen = new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF));
-            if (owner.HitResizeGrip(screen) != 0) {
+            if (owner.HitResizeGrip(HudWin32.PointFromLParam(m.LParam)) != 0) {
                 m.Result = new IntPtr(-1);
                 return;
             }
@@ -317,7 +315,7 @@ sealed class LauncherWindow : Form
     double aspectRatio = 16.0 / 9.0;
     int guestWidth = 1280, guestHeight = 720;
     Rectangle parkedBounds, windowedBounds;
-    int savedExStyle;
+    IntPtr savedExStyle;
     string selectedHostId = HostSelection.NoneId;
     string hostName = "host";
     string currentNotice = "";
@@ -1571,7 +1569,7 @@ sealed class LauncherWindow : Form
     {
         if (isFullscreen || parkedInTray || aspectRatio <= 0.1) return;
         RECT rc = (RECT)Marshal.PtrToStructure(m.LParam, typeof(RECT));
-        int edge = m.WParam.ToInt32();
+        int edge = (int)(m.WParam.ToInt64() & 0xFFFF);
         int w = Math.Max(MinimumSize.Width, rc.Right - rc.Left);
         int h = Math.Max(MinimumSize.Height, rc.Bottom - rc.Top);
 
@@ -1628,8 +1626,8 @@ sealed class LauncherWindow : Form
         if (isFullscreen) SetFullscreen(false);
         IntPtr hwnd = Handle;
         parkedBounds = Bounds;
-        savedExStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt32();
-        int toolStyle = (savedExStyle | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW;
+        savedExStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+        long toolStyle = (savedExStyle.ToInt64() | WS_EX_TOOLWINDOW) & ~(long)WS_EX_APPWINDOW;
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(toolStyle));
         SetTaskbarTab(hwnd, false);
         SetWindowPos(hwnd, HWND_BOTTOM, -16000, -16000, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -1642,7 +1640,7 @@ sealed class LauncherWindow : Form
         if (!Visible) Show();
         if (parkedInTray && IsHandleCreated) {
             IntPtr hwnd = Handle;
-            SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(savedExStyle));
+            SetWindowLongPtr(hwnd, GWL_EXSTYLE, savedExStyle);
             SetWindowPos(hwnd, HWND_TOP, parkedBounds.X, parkedBounds.Y, parkedBounds.Width, parkedBounds.Height, SWP_FRAMECHANGED);
             SetTaskbarTab(hwnd, true);
             parkedInTray = false;
@@ -1664,8 +1662,7 @@ sealed class LauncherWindow : Form
             return;
         }
         if (m.Msg == 0x0084 && !isFullscreen && !parkedInTray) {
-            int lp = m.LParam.ToInt32();
-            int hit = HitResizeGrip(new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF)));
+            int hit = HitResizeGrip(HudWin32.PointFromLParam(m.LParam));
             if (hit != 0) {
                 m.Result = new IntPtr(hit);
                 return;
