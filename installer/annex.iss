@@ -95,6 +95,8 @@ Type: files; Name: "{app}\setup-state.json"
 Type: files; Name: "{app}\host-selection.txt"
 Type: files; Name: "{app}\child-apps.txt"
 Type: files; Name: "{app}\display.cfg"
+Type: files; Name: "{app}\stage-backdrop.png"
+Type: files; Name: "{app}\stage-backdrop.png.tmp"
 Type: dirifempty; Name: "{app}"
 
 [Code]
