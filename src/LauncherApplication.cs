@@ -162,6 +162,7 @@ sealed class LauncherApplication : IDisposable
         setupReady = known && enabled;
         var account = SignInAccount.Current(); bool gpu = HardwareGraphics.Enabled();
         Program.Log("start: " + WindowsVersion() + ", child sessions " + (known ? enabled.ToString() : "unknown") + ", hardware graphics policy " + gpu + ", Microsoft account " + account.MicrosoftAccount + ", Hello-only sign-in " + account.PasswordlessOnly + ", helper startup disabled " + HelperStartup.Disabled());
+        if (RdpGraphicsHealth.IsPoolRestricted()) Program.Log(RdpGraphicsHealth.WarningMessage);
         if (setupReady && !gpu) { graphicsNotice = "The Annex desktop may be drawn without your graphics card (slow on Windows 10). Choose Setup / repair to fix it."; window.SetNotice(graphicsNotice); }
         if (setupReady && Program.FindUserChildSessions().Length > 0) {
             window.SetOrphanedSession(true);
