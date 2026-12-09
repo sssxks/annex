@@ -8,7 +8,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-[ComImport, Guid("56FDF344-FD6D-11d0-958A-006097C9A090"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+[ComImport, Guid("56FDF342-FD6D-11d0-958A-006097C9A090"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface ITaskbarList
 {
     void HrInit();
@@ -1490,6 +1490,7 @@ sealed class LauncherWindow : Form
             if (workspace.IsBooting) { Raise(CancelConnectRequested); return true; }
         }
         if (keyData == Keys.F11) {
+            f11Latch = true;
             ToggleFullscreen();
             return true;
         }
@@ -1608,13 +1609,19 @@ sealed class LauncherWindow : Form
 
     static void SetTaskbarTab(IntPtr hwnd, bool visible)
     {
+        object instance = null;
         try {
             Type clsid = Type.GetTypeFromCLSID(new Guid("56FDF344-FD6D-11d0-958A-006097C9A090"));
             if (clsid == null) return;
-            var list = (ITaskbarList)Activator.CreateInstance(clsid);
+            instance = Activator.CreateInstance(clsid);
+            var list = (ITaskbarList)instance;
             list.HrInit();
             if (visible) list.AddTab(hwnd); else list.DeleteTab(hwnd);
-        } catch { }
+        } catch (Exception ex) {
+            Program.Log("taskbar tab update failed: " + ex.Message);
+        } finally {
+            if (instance != null && Marshal.IsComObject(instance)) Marshal.ReleaseComObject(instance);
+        }
     }
 
     public void ParkToTray()
