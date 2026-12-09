@@ -695,6 +695,12 @@ abstract class LayeredHudForm : Form
             m.Result = new IntPtr(HudWin32.MA_NOACTIVATE);
             return;
         }
+        if (m.Msg == 0x0084 && !ClickThrough && !contentBounds.IsEmpty) { // WM_NCHITTEST
+            if (!contentBounds.Contains(HudWin32.PointFromLParam(m.LParam))) {
+                m.Result = new IntPtr(-1); // HTTRANSPARENT: let shadow-margin clicks hit resize grips/underneath
+                return;
+            }
+        }
         base.WndProc(ref m);
     }
 
@@ -744,9 +750,14 @@ abstract class LayeredHudForm : Form
         RebuildAndCommit(outer, s);
     }
 
+    protected void InvalidateSurface() { surfaceDirty = true; }
+    protected virtual void OnOverlayHidden() { }
+
     public void HideOverlay()
     {
-        if (IsHandleCreated && Visible) Hide();
+        bool wasVisible = IsHandleCreated && Visible;
+        OnOverlayHidden();
+        if (wasVisible) Hide();
     }
 
     public void RepaintLayered()
@@ -972,6 +983,16 @@ sealed class CornerHudForm : LayeredHudForm
     {
         base.OnMouseDown(e);
         if (e.Button == MouseButtons.Left) { downIndex = HitIndex(PointToLogical(e.Location)); tip.HideTip(); RepaintLayered(); }
+    }
+
+    protected override void OnOverlayHidden()
+    {
+        if (hoverIndex >= 0 || downIndex >= 0) {
+            hoverIndex = downIndex = -1;
+            Cursor = Cursors.Default;
+            InvalidateSurface();
+        }
+        tip.HideTip();
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -1283,6 +1304,16 @@ sealed class PillDockForm : LayeredHudForm
         tip.HideTip();
     }
 
+    protected override void OnOverlayHidden()
+    {
+        if (hoverIndex >= 0 || downIndex >= 0) {
+            hoverIndex = downIndex = -1;
+            Cursor = Cursors.Default;
+            InvalidateSurface();
+        }
+        tip.HideTip();
+    }
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
@@ -1461,6 +1492,16 @@ sealed class FullscreenNotchForm : LayeredHudForm
             else if (idx == 2) tip.ShowFor(LogicalToScreen(new PointF(exitBounds.X + exitBounds.Width / 2f, exitBounds.Bottom)), "Exit fullscreen", "F11", true, false, OverlayScale);
             else tip.HideTip();
         }
+    }
+
+    protected override void OnOverlayHidden()
+    {
+        if (hoverIndex >= 0 || downIndex >= 0) {
+            hoverIndex = downIndex = -1;
+            Cursor = Cursors.Default;
+            InvalidateSurface();
+        }
+        tip.HideTip();
     }
 
     protected override void OnMouseLeave(EventArgs e)
@@ -1667,6 +1708,16 @@ sealed class StreamPopoverForm : LayeredHudForm
         }
     }
 
+    protected override void OnOverlayHidden()
+    {
+        if (hoverPart >= 0 || downPart >= 0) {
+            hoverPart = downPart = -1;
+            Cursor = Cursors.Default;
+            InvalidateSurface();
+        }
+        tip.HideTip();
+    }
+
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
@@ -1827,6 +1878,15 @@ sealed class MorePopoverForm : LayeredHudForm
         }
     }
 
+    protected override void OnOverlayHidden()
+    {
+        if (hoverRow >= 0 || downRow >= 0) {
+            hoverRow = downRow = -1;
+            Cursor = Cursors.Default;
+            InvalidateSurface();
+        }
+    }
+
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
@@ -1888,6 +1948,7 @@ sealed class FloatingDropdownForm : LayeredHudForm
         entries.Clear();
         if (items != null) entries.AddRange(items);
         hoverIndex = downIndex = -1;
+        InvalidateSurface();
         MeasureLogical(minLogicalWidth);
 
         int pw = (int)Math.Ceiling(logicalWidth * scale);
@@ -1914,6 +1975,7 @@ sealed class FloatingDropdownForm : LayeredHudForm
     public void CloseDropdown()
     {
         hoverIndex = downIndex = -1;
+        InvalidateSurface();
         HideOverlay();
     }
 
@@ -1998,6 +2060,15 @@ sealed class FloatingDropdownForm : LayeredHudForm
             hoverIndex = idx;
             Cursor = idx >= 0 ? Cursors.Hand : Cursors.Default;
             RepaintLayered();
+        }
+    }
+
+    protected override void OnOverlayHidden()
+    {
+        if (hoverIndex != -1 || downIndex != -1) {
+            hoverIndex = downIndex = -1;
+            Cursor = Cursors.Default;
+            InvalidateSurface();
         }
     }
 
@@ -2143,6 +2214,15 @@ sealed class AppsPopoverForm : LayeredHudForm
             hoverIndex = idx;
             Cursor = idx != -1 ? Cursors.Hand : Cursors.Default;
             RepaintLayered();
+        }
+    }
+
+    protected override void OnOverlayHidden()
+    {
+        if (hoverIndex != -1 || downIndex != -1) {
+            hoverIndex = downIndex = -1;
+            Cursor = Cursors.Default;
+            InvalidateSurface();
         }
     }
 
