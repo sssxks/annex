@@ -299,10 +299,10 @@ static class Program
         return null;
     }
 
-    internal static void SavePassword(string pw)
+    internal static bool SavePassword(string pw)
     {
-        try { File.WriteAllBytes(credPath, ProtectedData.Protect(Encoding.UTF8.GetBytes(pw), null, DataProtectionScope.CurrentUser)); }
-        catch (Exception ex) { Log("cred save failed: " + ex.Message); }
+        try { File.WriteAllBytes(credPath, ProtectedData.Protect(Encoding.UTF8.GetBytes(pw), null, DataProtectionScope.CurrentUser)); return true; }
+        catch (Exception ex) { Log("cred save failed: " + ex.Message); return false; }
     }
 
     internal static bool ClearPassword()
@@ -387,10 +387,13 @@ static class Program
         return error == 1326;
     }
 
-    internal static string PromptPassword(string account)
+    internal static string PromptPassword(IWin32Window owner, string account)
     {
         TextBox tb;
-        using (var d = PasswordForm(account, out tb, PasswordRejected, SignInAccount.Current())) return d.ShowDialog() == DialogResult.OK ? tb.Text : null;
+        using (var d = PasswordForm(account, out tb, PasswordRejected, SignInAccount.Current())) {
+            if (owner != null) d.StartPosition = FormStartPosition.CenterParent;
+            return (owner != null ? d.ShowDialog(owner) : d.ShowDialog()) == DialogResult.OK ? tb.Text : null;
+        }
     }
 
     internal static Form PasswordForm(string account, out TextBox tb, Func<string, bool> rejected = null, SignInAccount info = null)

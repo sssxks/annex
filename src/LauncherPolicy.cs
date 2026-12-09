@@ -4,9 +4,10 @@ using System.Linq;
 
 static class LauncherPolicy
 {
+    static readonly HostSnapshot localOnlySnapshot = new HostSnapshot(HostState.Waiting, "Local desktop only.", 0);
     public static HostSnapshot LocalOnlySnapshot()
     {
-        return new HostSnapshot(HostState.Waiting, "Local desktop only.", 0);
+        return localOnlySnapshot;
     }
     public static HostSnapshot ForSession(HostSnapshot previous, uint oldChild, uint newChild)
     {
@@ -111,4 +112,151 @@ sealed class SessionConfirmation
         this.gate = gate; generation = gate.Generation; Child = child;
     }
     public bool CanProceed(uint currentChild) { return currentChild == Child && gate.Accepts(generation, Child); }
+}
+
+enum PhaseKind
+{
+    SetupRequired,
+    Idle,
+    Prompting,
+    Connecting,
+    Connected,
+    Canceling,
+    Reconnecting,
+    SigningOut,
+    Exiting
+}
+
+// Closed sum type for the desktop connection lifecycle. Phase-specific data lives
+// strictly on the variant where it is valid, making illegal flag combinations unrepresentable.
+abstract class SessionPhase
+{
+    public readonly PhaseKind Kind;
+    private SessionPhase(PhaseKind kind) { Kind = kind; }
+
+    public static readonly SessionPhase SetupRequired = new Marker(PhaseKind.SetupRequired);
+    public static readonly SessionPhase Idle = new Marker(PhaseKind.Idle);
+    public static readonly SessionPhase Prompting = new Marker(PhaseKind.Prompting);
+    public static readonly SessionPhase Canceling = new Marker(PhaseKind.Canceling);
+    public static readonly SessionPhase Exiting = new Marker(PhaseKind.Exiting);
+
+    public bool IsEnding { get { return Kind == PhaseKind.SigningOut || Kind == PhaseKind.Exiting; } }
+    public bool CanConnect { get { return Kind == PhaseKind.Idle || Kind == PhaseKind.Reconnecting; } }
+
+    sealed class Marker : SessionPhase
+    {
+        public Marker(PhaseKind kind) : base(kind) { }
+    }
+
+    public sealed class Connecting : SessionPhase
+    {
+        public readonly long StartedAt;
+        public readonly bool PasswordUnverified;
+        public readonly bool ReclaimedOrphan;
+        public bool SawRdpProgress;
+        public Connecting(long startedAt, bool passwordUnverified, bool reclaimedOrphan)
+            : base(PhaseKind.Connecting)
+        {
+            StartedAt = startedAt;
+            PasswordUnverified = passwordUnverified;
+            ReclaimedOrphan = reclaimedOrphan;
+        }
+    }
+
+    public sealed class Connected : SessionPhase
+    {
+        public uint Child;
+        public long ChildSince;
+        public long LastBackdropAt;
+        public uint SyncedNoneChild;
+        public bool ViewerShown;
+        public Connected(long connectedAt) : base(PhaseKind.Connected) { ChildSince = connectedAt; }
+    }
+
+    public sealed class Reconnecting : SessionPhase
+    {
+        public readonly bool UserInitiated;
+        public readonly long ReadyAt;
+        public readonly bool ReclaimedOrphan;
+        public Reconnecting(bool userInitiated, long readyAt, bool reclaimedOrphan)
+            : base(PhaseKind.Reconnecting)
+        {
+            UserInitiated = userInitiated;
+            ReadyAt = readyAt;
+            ReclaimedOrphan = reclaimedOrphan;
+        }
+    }
+
+    public sealed class SigningOut : SessionPhase
+    {
+        public readonly long StartedAt;
+        public SigningOut(long startedAt) : base(PhaseKind.SigningOut) { StartedAt = startedAt; }
+    }
+}
+
+enum AgentOpKind { Host, QuickAppsRefresh, QuickAppLaunch, AppPicker }
+
+sealed class AgentOperation
+{
+    public readonly AgentOpKind Kind;
+    public readonly AgentRequest Request;
+    public readonly bool Quiet;
+
+    private AgentOperation(AgentOpKind kind, AgentRequest request, bool quiet)
+    {
+        Kind = kind;
+        Request = request;
+        Quiet = quiet;
+    }
+
+    public static AgentOperation Host(AgentRequest request, bool quiet)
+    { return new AgentOperation(AgentOpKind.Host, request, quiet); }
+
+    public static AgentOperation QuickAppsRefresh()
+    { return new AgentOperation(AgentOpKind.QuickAppsRefresh, new AgentRequest { Command = "LIST_APPS" }, true); }
+
+    public static AgentOperation QuickAppLaunch(string appId)
+    { return new AgentOperation(AgentOpKind.QuickAppLaunch, new AgentRequest { Command = "LAUNCH_APP", AppId = appId }, false); }
+
+    public static AgentOperation AppPicker(AgentRequest request)
+    { return new AgentOperation(AgentOpKind.AppPicker, request, false); }
+}
+
+// Serializes agent pipe requests while preserving each caller's operation kind so
+// queued Quick App launches/refreshes are never misrouted into host discovery handling.
+sealed class AgentRpcQueue
+{
+    AgentOperation active;
+    AgentOperation queued;
+    bool pendingConfirm;
+
+    public bool IsBusy { get { return active != null; } }
+    public bool PendingConfirm { get { return pendingConfirm; } }
+
+    public bool TryBegin(AgentOperation op)
+    {
+        if (op == null) throw new ArgumentNullException("op");
+        if (active == null) { active = op; return true; }
+        // Never overwrite an already-queued explicit user action with a quiet poll/refresh.
+        if (!op.Quiet || (queued == null && op.Kind == AgentOpKind.QuickAppsRefresh))
+            queued = op;
+        return false;
+    }
+
+    public void DeferConfirm() { pendingConfirm = true; }
+    public bool TakeConfirm() { bool v = pendingConfirm; pendingConfirm = false; return v; }
+
+    public AgentOperation Finish()
+    {
+        active = null;
+        AgentOperation next = queued;
+        queued = null;
+        return next;
+    }
+
+    public void ClearPending()
+    {
+        queued = null;
+        pendingConfirm = false;
+    }
 }

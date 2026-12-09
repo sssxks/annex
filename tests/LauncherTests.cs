@@ -511,6 +511,25 @@ static class LauncherTests
             System.Drawing.Point pt = HudWin32.PointFromLParam(new IntPtr(raw));
             Assert(pt.X == -200 && pt.Y == -10, "expected (-200, -10), got " + pt);
         });
+        check("AgentRpcQueue preserves operation kind across queued QuickApp launch and refresh", delegate {
+            var queue = new AgentRpcQueue();
+            Assert(queue.TryBegin(AgentOperation.Host(new AgentRequest { Command = "STATUS" }, true)), "initial STATUS should begin");
+            Assert(!queue.TryBegin(AgentOperation.QuickAppsRefresh()), "refresh during STATUS should queue");
+            Assert(!queue.TryBegin(AgentOperation.QuickAppLaunch("app-1")), "launch should supersede queued quiet refresh");
+            Assert(!queue.TryBegin(AgentOperation.QuickAppsRefresh()), "quiet refresh must not overwrite queued user launch");
+            Assert(!queue.TryBegin(AgentOperation.Host(new AgentRequest { Command = "STATUS" }, true)), "quiet STATUS must not overwrite queued user launch");
+            AgentOperation next = queue.Finish();
+            Assert(next != null && next.Kind == AgentOpKind.QuickAppLaunch && next.Request.AppId == "app-1", "queued launch was lost or misrouted");
+            Assert(!queue.IsBusy, "queue should be idle after Finish");
+            Assert(queue.TryBegin(AgentOperation.Host(new AgentRequest { Command = "STATUS" }, true)), "second STATUS should begin");
+            Assert(!queue.TryBegin(AgentOperation.QuickAppsRefresh()), "refresh should queue when slot is empty");
+            AgentOperation refresh = queue.Finish();
+            Assert(refresh != null && refresh.Kind == AgentOpKind.QuickAppsRefresh, "queued QuickAppsRefresh was dropped");
+            queue.DeferConfirm();
+            queue.ClearPending();
+            Assert(!queue.TakeConfirm(), "ClearPending must drop deferred confirmation");
+            Assert(object.ReferenceEquals(LauncherPolicy.LocalOnlySnapshot(), LauncherPolicy.LocalOnlySnapshot()), "LocalOnlySnapshot should reuse a cached instance");
+        });
     }
     public sealed class InputSettings { public int KeyboardHookMode { get; set; } }
     public sealed class InputClient {
