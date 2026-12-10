@@ -482,6 +482,29 @@ static class LauncherTests
                 Assert(!dd.IsOpen, "floating dropdown did not close");
             }
         });
+        check("corner HUD hides during Takeover and reappears when released", delegate {
+            using (var form = new LauncherWindow(false)) {
+                form.SetSession("Connected", "", true, true);
+                form.ShowInTaskbar = false;
+                form.StartPosition = FormStartPosition.Manual;
+                form.Location = new System.Drawing.Point(80, 80);
+                form.Show();
+                FindButton(form, "Session").PerformClick();
+                Application.DoEvents();
+                Assert(form.CornerHudVisible && form.PillDockVisible, "corner HUD should be visible in windowed View-Only mode");
+
+                form.SetInputMode(ViewerInputMode.Takeover);
+                FindButton(form, "Session").PerformClick();
+                Application.DoEvents();
+                Assert(!form.CornerHudVisible && form.PillDockVisible, "corner HUD remained visible during Takeover");
+
+                form.SetInputMode(ViewerInputMode.ViewOnly);
+                FindButton(form, "Session").PerformClick();
+                Application.DoEvents();
+                Assert(form.CornerHudVisible, "corner HUD did not reappear after releasing Takeover");
+                form.Close();
+            }
+        });
         check("corner HUD hides Close while connected/booting and HudForm RepaintLayered preserves exact screen position", delegate {
             using (var form = new LauncherWindow(false)) {
                 form.SetSession("Not connected", "", false, true);

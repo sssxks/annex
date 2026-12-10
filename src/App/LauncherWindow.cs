@@ -92,6 +92,7 @@ namespace Annex.App
         internal bool DockShowsPrimary { get { return pillDock.HasVisiblePrimary; } }
         internal bool DockInBootMode { get { return pillDock.InBootMode; } }
         internal bool CornerShowsClose { get { return cornerHud.ShowClose; } }
+        internal bool CornerHudVisible { get { return cornerHud.Visible; } }
         internal bool PillDockVisible { get { return pillDock.Visible; } }
         internal Rectangle PillDockBounds { get { return pillDock.ContentBounds; } }
         internal bool MorePopoverVisible { get { return morePopover.Visible; } }
@@ -1115,8 +1116,8 @@ namespace Annex.App
             float eased = (appsPopoverOpen || streamPopoverOpen || morePopoverOpen || floatingDropdown.IsOpen) ? 1f : (1f - (1f - hudProgress) * (1f - hudProgress) * (1f - hudProgress));
             byte alpha = (byte)Math.Round(eased * 255f);
 
-            // 3. Corner Controls (windowed only, pure opacity fade, fixed screen position)
-            bool showCorner = !isFullscreen;
+            // 3. Corner Controls (windowed View-Only only; hidden during Takeover so top-right guest controls are unobstructed)
+            bool showCorner = !isFullscreen && inputMode != ViewerInputMode.Takeover;
             Size csz = showCorner ? cornerHud.DesiredSize(s) : Size.Empty;
             int cornerLeft = Right - csz.Width - (int)Math.Round(10 * s);
             if (showCorner && alpha > 0) {
@@ -1200,7 +1201,7 @@ namespace Annex.App
                         g.DrawRectangle(pen, 0.5f, 0.5f, ClientSize.Width - 1f, ClientSize.Height - 1f);
                 }
                 if (showHud) {
-                    bool showCorner = !isFullscreen;
+                    bool showCorner = !isFullscreen && !showTakeover && inputMode != ViewerInputMode.Takeover;
                     Size csz = showCorner ? cornerHud.DesiredSize(s) : Size.Empty;
                     int cornerLeft = ClientSize.Width - csz.Width - (int)Math.Round(10 * s);
                     if (showCorner) {
