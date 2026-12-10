@@ -93,8 +93,9 @@ namespace Annex.Hud
             int cx = alignRight ? anchorScreen.X - cw : anchorScreen.X - cw / 2;
             int cy = placeBelow ? anchorScreen.Y + (int)Math.Round(8 * scale) : anchorScreen.Y - ch - (int)Math.Round(9 * scale);
             Screen scr = Screen.FromPoint(anchorScreen);
-            if (cx < scr.WorkingArea.Left + 4) cx = scr.WorkingArea.Left + 4;
-            if (cx + cw > scr.WorkingArea.Right - 4) cx = scr.WorkingArea.Right - cw - 4;
+            Rectangle area = scr.WorkingArea.Contains(anchorScreen) ? scr.WorkingArea : scr.Bounds;
+            if (cx < area.Left + 4) cx = area.Left + 4;
+            if (cx + cw > area.Right - 4) cx = area.Right - cw - 4;
             int bx = cx - (int)Math.Round(spL * scale), by = cy - (int)Math.Round(spT * scale);
 
             var textCalls = new List<HudTextCall>(2);

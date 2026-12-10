@@ -419,7 +419,8 @@ namespace Annex.Hud
 
             int pw = (int)Math.Ceiling(logicalWidth * scale);
             int ph = (int)Math.Ceiling(logicalHeight * scale);
-            Rectangle work = Screen.FromPoint(anchorScreen.Location).WorkingArea;
+            Screen scr = Screen.FromPoint(anchorScreen.Location);
+            Rectangle work = scr.WorkingArea.Contains(anchorScreen.Location) ? scr.WorkingArea : scr.Bounds;
             int x, y;
             if (preferSide) {
                 x = anchorScreen.Right + (int)Math.Round(6 * scale);
@@ -558,7 +559,7 @@ namespace Annex.Hud
         public string Name = "";
     }
 
-    // 248px Quick-Launch "Launch in Annex" Popover above the bottom Pill Dock.
+    // 248px Quick-Launch "Launch in Annex" Popover below the top Pill Dock.
     sealed class AppsPopoverForm : HudForm
     {
         readonly List<QuickAppEntry> apps = new List<QuickAppEntry>();

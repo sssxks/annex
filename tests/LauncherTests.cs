@@ -430,22 +430,37 @@ static class LauncherTests
             DisplaySettings plain = DisplaySettings.Parse("1920x1080").WithResolution(2560, 1440);
             Assert(plain.Format() == "2560x1440", "plain resolution format wrong");
         });
-        check("disconnected dock omits duplicate CTA and fullscreen notch shows Attach or Setup instead of Takeover", delegate {
+        check("unified top pill dock handles setup, disconnected, booting, connected, and fullscreen popovers", delegate {
             using (var form = new LauncherWindow(false)) {
                 form.SetSession("Setup required", "", false, false);
                 Assert(!form.DockShowsPrimary && !form.DockInBootMode, "setup stage showed duplicate dock primary");
-                Assert(form.FullscreenNotchLabel == "Setup" && !form.FullscreenNotchShowsApp, "setup fullscreen notch wrong: " + form.FullscreenNotchLabel);
 
                 form.SetSession("Not connected", "", false, true);
                 Assert(!form.DockShowsPrimary && !form.DockInBootMode, "disconnected stage showed duplicate dock primary");
-                Assert(form.FullscreenNotchLabel == "Attach" && !form.FullscreenNotchShowsApp, "disconnected fullscreen notch showed: " + form.FullscreenNotchLabel);
 
                 form.SetSession("Connecting...", "", false, true);
                 Assert(form.DockInBootMode && !form.DockShowsPrimary, "booting stage did not switch dock to boot cancel mode");
 
                 form.SetSession("Connected", "", true, true);
                 Assert(form.DockShowsPrimary && !form.DockInBootMode, "connected dock hid primary Takeover button");
-                Assert(form.FullscreenNotchLabel == "Takeover" && form.FullscreenNotchShowsApp, "connected fullscreen notch wrong: " + form.FullscreenNotchLabel);
+
+                // Verify top pill dock and downward session popover work identically in fullscreen.
+                form.ShowInTaskbar = false;
+                form.StartPosition = FormStartPosition.Manual;
+                form.Location = new System.Drawing.Point(80, 80);
+                form.Show();
+                Application.DoEvents();
+                form.SetFullscreen(true);
+                FindButton(form, "Session").PerformClick();
+                Application.DoEvents();
+                Assert(form.IsFullscreen && form.PillDockVisible && form.MorePopoverVisible,
+                    "fullscreen did not show unified top pill dock and session popover");
+                Assert(form.PillDockBounds.Top < form.Top + form.Height / 4,
+                    "pill dock is not positioned at top: " + form.PillDockBounds);
+                Assert(form.MorePopoverBounds.Top >= form.PillDockBounds.Bottom,
+                    "session popover did not open below top pill dock: dock=" + form.PillDockBounds + " pop=" + form.MorePopoverBounds);
+                form.SetFullscreen(false);
+                form.Close();
             }
         });
         check("quick apps popover and shared floating dropdown configure and open cleanly", delegate {

@@ -176,7 +176,7 @@ namespace Annex.Hud
         }
     }
 
-    // Compact Floating Bottom Pill Dock supporting 3 modes:
+    // Compact Floating Top Pill Dock shared by windowed and fullscreen modes, supporting 3 modes:
     // - Connected:    [ Takeover / Release ] [ App+ ] [ Cast (+dot) ] [ Ellipsis ] [ Fullscreen ]
     // - Disconnected: [ Cast (+dot) ] [ Ellipsis ] [ Fullscreen ] (single CTA lives on the Stage)
     // - Booting:      [ Cancel ] [ Setup & repair ]
@@ -442,8 +442,8 @@ namespace Annex.Hud
                     bool active = idx == 0 || (idx == 1 && canBootSetup);
                     Cursor = active ? Cursors.Hand : Cursors.Default;
                     RepaintLayered();
-                    if (idx == 0) tip.ShowFor(LogicalToScreen(new PointF(bootCancelBounds.X + bootCancelBounds.Width / 2f, 0f)), "Cancel attach", "Esc", false, false, OverlayScale);
-                    else if (idx == 1 && canBootSetup) tip.ShowFor(LogicalToScreen(new PointF(bootSetupBounds.X + bootSetupBounds.Width / 2f, 0f)), "Setup and repair", null, false, false, OverlayScale);
+                    if (idx == 0) tip.ShowFor(LogicalToScreen(new PointF(bootCancelBounds.X + bootCancelBounds.Width / 2f, 44f)), "Cancel attach", "Esc", true, false, OverlayScale);
+                    else if (idx == 1 && canBootSetup) tip.ShowFor(LogicalToScreen(new PointF(bootSetupBounds.X + bootSetupBounds.Width / 2f, 44f)), "Setup and repair", null, true, false, OverlayScale);
                     else tip.HideTip();
                     return;
                 }
@@ -452,8 +452,8 @@ namespace Annex.Hud
                 if (idx < 0 || !slots[idx].Proxy.Enabled || string.IsNullOrEmpty(slots[idx].Tip)) tip.HideTip();
                 else {
                     RectangleF r = slots[idx].Bounds;
-                    Point anchor = LogicalToScreen(new PointF(r.X + r.Width / 2f, 0f));
-                    tip.ShowFor(anchor, slots[idx].Tip, slots[idx].Shortcut, false, false, OverlayScale);
+                    Point anchor = LogicalToScreen(new PointF(r.X + r.Width / 2f, 44f));
+                    tip.ShowFor(anchor, slots[idx].Tip, slots[idx].Shortcut, true, false, OverlayScale);
                 }
             }
         }
@@ -505,190 +505,6 @@ namespace Annex.Hud
             } else {
                 slots[fire].Proxy.PerformClick();
             }
-        }
-    }
-
-    // Top-center Fullscreen notch: [ Release / Takeover / Attach / Setup ] [ App+ (when connected) ] [ Minimize ]
-    sealed class FullscreenNotchForm : HudForm
-    {
-        readonly HudTip tip;
-        RectangleF takeoverBounds, appBounds, exitBounds;
-        int hoverIndex = -1, downIndex = -1;
-        bool connected, setupReady = true, armed, canOpenApp;
-        float nudgeAngleDeg, nudgeGlow;
-
-        protected override Padding ShadowPad { get { return new Padding(18, 8, 18, 20); } }
-
-        public event EventHandler ToggleTakeoverRequested, OpenAppRequested, ExitFullscreenRequested;
-
-        public FullscreenNotchForm(HudTip sharedTip)
-        {
-            tip = sharedTip;
-        }
-
-        public void SetTakeoverNudge(float angleDeg, float glow)
-        {
-            if (Math.Abs(nudgeAngleDeg - angleDeg) < 0.01f && Math.Abs(nudgeGlow - glow) < 0.01f) return;
-            nudgeAngleDeg = angleDeg;
-            nudgeGlow = glow;
-            RepaintLayered();
-        }
-
-        public void Configure(bool isConnected, bool isSetupReady, bool isArmed, bool appEnabled)
-        {
-            connected = isConnected;
-            setupReady = isSetupReady;
-            armed = isConnected && isArmed;
-            canOpenApp = isConnected && appEnabled;
-            RepaintLayered();
-        }
-
-        string PrimaryLabel()
-        {
-            if (!setupReady) return "Setup";
-            if (!connected) return "Attach";
-            return armed ? "Release" : "Takeover";
-        }
-
-        public string CurrentPrimaryLabel { get { return PrimaryLabel(); } }
-        public bool ShowsAppButton { get { return connected; } }
-
-        HudGlyph PrimaryGlyph()
-        {
-            if (!setupReady) return HudGlyph.ShieldCheck;
-            if (!connected) return HudGlyph.Play;
-            return armed ? HudGlyph.LockOpen : HudGlyph.Pointer;
-        }
-
-        SizeF LayoutLogical()
-        {
-            const float h = 40f, btnH = 28f, top = (h - btnH) / 2f, gap = 5f;
-            float x = 7f;
-            string label = PrimaryLabel();
-            float tw = HudText.Measure(label, HudFontStyle.Semibold, 12.5f).Width;
-            float pw = 12f + 14f + 6f + tw + 12f;
-            takeoverBounds = new RectangleF(x, top, pw, btnH);
-            x += pw + gap;
-            if (connected) {
-                appBounds = new RectangleF(x, top, btnH, btnH);
-                x += btnH + gap;
-            } else {
-                appBounds = RectangleF.Empty;
-            }
-            exitBounds = new RectangleF(x, top, btnH, btnH);
-            x += btnH;
-            return new SizeF(x + 7f, h);
-        }
-
-        public Size DesiredSize(float scale)
-        {
-            SizeF logical = LayoutLogical();
-            return new Size((int)Math.Ceiling(logical.Width * scale), (int)Math.Round(logical.Height * scale));
-        }
-
-        protected override void PaintSurface(Graphics g, SizeF size)
-        {
-            LayoutLogical();
-            var outer = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
-            HudShadow.DrawRounded(g, outer, outer.Height / 2f, 8f, 15f, 135);
-            using (var path = Theme.Rounded(outer, outer.Height / 2f)) {
-                using (var fill = new SolidBrush(HudPalette.HudGlass)) g.FillPath(fill, path);
-                using (var pen = new Pen(HudPalette.Hairline, 1f)) g.DrawPath(pen, path);
-            }
-
-            bool nudging = connected && !armed && (Math.Abs(nudgeAngleDeg) > 0.01f || nudgeGlow > 0.01f);
-            PointF pivot = new PointF(takeoverBounds.X + takeoverBounds.Width / 2f, takeoverBounds.Y + takeoverBounds.Height / 2f);
-            GraphicsState saved = null;
-            if (nudging) {
-                saved = g.Save();
-                g.TranslateTransform(pivot.X, pivot.Y);
-                g.RotateTransform(nudgeAngleDeg);
-                g.TranslateTransform(-pivot.X, -pivot.Y);
-            }
-            using (var ppath = Theme.Rounded(takeoverBounds, takeoverBounds.Height / 2f)) {
-                Color bg = armed
-                    ? (downIndex == 0 ? Theme.Accent2 : hoverIndex == 0 ? Color.FromArgb(158, 196, 255) : Theme.Accent)
-                    : (downIndex == 0 ? Color.FromArgb(215, 224, 245) : hoverIndex == 0 ? HudPalette.PureWhite : HudPalette.OffWhite);
-                if (nudging && nudgeGlow > 0.01f) {
-                    using (var glowPen = new Pen(Color.FromArgb((int)Math.Round(nudgeGlow * 185f), Theme.Accent), 2.5f))
-                        g.DrawPath(glowPen, ppath);
-                }
-                using (var fill = new SolidBrush(bg)) g.FillPath(fill, ppath);
-            }
-            var ib = new RectangleF(takeoverBounds.X + 11f, takeoverBounds.Y + (takeoverBounds.Height - 14f) / 2f, 14f, 14f);
-            HudIcons.Draw(g, PrimaryGlyph(), ib, HudPalette.AppBg, false);
-            if (saved != null) g.Restore(saved);
-            DrawText(PrimaryLabel(), HudFontStyle.Semibold, 12.5f, HudPalette.AppBg,
-                new RectangleF(ib.Right + 6f, takeoverBounds.Y, takeoverBounds.Right - ib.Right - 8f, takeoverBounds.Height),
-                StringAlignment.Near, false, StringAlignment.Center, false, nudging ? nudgeAngleDeg : 0f, pivot);
-
-            if (connected) {
-                if (downIndex == 1 && canOpenApp) using (var fill = new SolidBrush(HudPalette.IconActive)) g.FillEllipse(fill, appBounds);
-                else if (hoverIndex == 1 && canOpenApp) using (var fill = new SolidBrush(HudPalette.IconHover)) g.FillEllipse(fill, appBounds);
-                HudIcons.Draw(g, HudGlyph.AppWindowPlus, RectangleF.Inflate(appBounds, -6.5f, -6.5f), canOpenApp ? Theme.Text : Theme.Faint, false);
-            }
-
-            if (downIndex == 2) using (var fill = new SolidBrush(HudPalette.IconActive)) g.FillEllipse(fill, exitBounds);
-            else if (hoverIndex == 2) using (var fill = new SolidBrush(HudPalette.IconHover)) g.FillEllipse(fill, exitBounds);
-            HudIcons.Draw(g, HudGlyph.Minimize, RectangleF.Inflate(exitBounds, -6.5f, -6.5f), Theme.Text, false);
-        }
-
-        int Hit(PointF pt)
-        {
-            if (takeoverBounds.Contains(pt)) return 0;
-            if (appBounds.Contains(pt)) return 1;
-            if (exitBounds.Contains(pt)) return 2;
-            return -1;
-        }
-
-        protected override void OnMouseMove(MouseEventArgs e)
-        {
-            base.OnMouseMove(e);
-            int idx = Hit(PointToLogical(e.Location));
-            if (idx != hoverIndex) {
-                hoverIndex = idx;
-                Cursor = (idx == 0 || idx == 2 || (idx == 1 && canOpenApp)) ? Cursors.Hand : Cursors.Default;
-                RepaintLayered();
-                if (idx == 1 && canOpenApp) tip.ShowFor(LogicalToScreen(new PointF(appBounds.X + appBounds.Width / 2f, appBounds.Bottom)), "Open app in Annex", null, true, false, OverlayScale);
-                else if (idx == 2) tip.ShowFor(LogicalToScreen(new PointF(exitBounds.X + exitBounds.Width / 2f, exitBounds.Bottom)), "Exit fullscreen", "F11", true, false, OverlayScale);
-                else tip.HideTip();
-            }
-        }
-
-        protected override void OnOverlayHidden()
-        {
-            if (hoverIndex >= 0 || downIndex >= 0) {
-                hoverIndex = downIndex = -1;
-                Cursor = Cursors.Default;
-                InvalidateSurface();
-            }
-            tip.HideTip();
-        }
-
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            base.OnMouseLeave(e);
-            hoverIndex = downIndex = -1;
-            tip.HideTip();
-            RepaintLayered();
-        }
-
-        protected override void OnMouseDown(MouseEventArgs e)
-        {
-            base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Left) { downIndex = Hit(PointToLogical(e.Location)); tip.HideTip(); RepaintLayered(); }
-        }
-
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
-            base.OnMouseUp(e);
-            int hit = Hit(PointToLogical(e.Location));
-            int fire = (e.Button == MouseButtons.Left && downIndex >= 0 && hit == downIndex) ? hit : -1;
-            downIndex = -1;
-            RepaintLayered();
-            if (fire == 0 && ToggleTakeoverRequested != null) ToggleTakeoverRequested(this, EventArgs.Empty);
-            else if (fire == 1 && canOpenApp && OpenAppRequested != null) OpenAppRequested(this, EventArgs.Empty);
-            else if (fire == 2 && ExitFullscreenRequested != null) ExitFullscreenRequested(this, EventArgs.Empty);
         }
     }
 

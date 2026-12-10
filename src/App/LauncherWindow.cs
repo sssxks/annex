@@ -39,7 +39,6 @@ namespace Annex.App
         readonly CornerHudForm cornerHud;
         readonly TakeoverFrameForm takeoverFrame = new TakeoverFrameForm();
         readonly NoticeToastForm noticeToast = new NoticeToastForm();
-        readonly FullscreenNotchForm fsNotch;
         readonly AppsPopoverForm appsPopover = new AppsPopoverForm();
         readonly StreamPopoverForm streamPopover;
         readonly MorePopoverForm morePopover = new MorePopoverForm();
@@ -93,8 +92,10 @@ namespace Annex.App
         internal bool DockShowsPrimary { get { return pillDock.HasVisiblePrimary; } }
         internal bool DockInBootMode { get { return pillDock.InBootMode; } }
         internal bool CornerShowsClose { get { return cornerHud.ShowClose; } }
-        internal string FullscreenNotchLabel { get { return fsNotch.CurrentPrimaryLabel; } }
-        internal bool FullscreenNotchShowsApp { get { return fsNotch.ShowsAppButton; } }
+        internal bool PillDockVisible { get { return pillDock.Visible; } }
+        internal Rectangle PillDockBounds { get { return pillDock.ContentBounds; } }
+        internal bool MorePopoverVisible { get { return morePopover.Visible; } }
+        internal Rectangle MorePopoverBounds { get { return morePopover.ContentBounds; } }
         internal int QuickAppCount { get { return appsPopover.DisplayedCount; } }
 
         public LauncherWindow(bool preview)
@@ -160,11 +161,6 @@ namespace Annex.App
                 (s, e) => { ClosePopovers(); Raise(MinimizeRequested); },
                 (s, e) => { ClosePopovers(); Close(); });
 
-            fsNotch = new FullscreenNotchForm(darkTip);
-            fsNotch.ToggleTakeoverRequested += OnPrimaryHudClick;
-            fsNotch.OpenAppRequested += delegate { Raise(OpenAppRequested); };
-            fsNotch.ExitFullscreenRequested += delegate { SetFullscreen(false); };
-
             appsPopover.AppLaunched += id => { ClosePopovers(); if (QuickAppLaunchRequested != null) QuickAppLaunchRequested(id); };
             appsPopover.BrowseAllClicked += delegate { ClosePopovers(); Raise(OpenAppRequested); };
 
@@ -220,7 +216,6 @@ namespace Annex.App
             AddOwnedForm(noticeToast);
             AddOwnedForm(pillDock);
             AddOwnedForm(cornerHud);
-            AddOwnedForm(fsNotch);
             AddOwnedForm(appsPopover);
             AddOwnedForm(streamPopover);
             AddOwnedForm(morePopover);
@@ -724,7 +719,6 @@ namespace Annex.App
             cornerHud.ShowClose = !connected && !isBooting;
             pillDock.Configure(connected, setupReady, isBooting, busy, ending, inputMode,
                 hostRunning, appsPopoverOpen, streamPopoverOpen, morePopoverOpen, isFullscreen);
-            fsNotch.Configure(connected, setupReady, inputMode == ViewerInputMode.Takeover, connected && !busy && !ending);
             morePopover.Configure(desktopWidth, desktopHeight, connected && !ending, (connected || orphanedSession) && !ending && !Preview);
             SyncStreamPopoverState();
 
@@ -958,7 +952,6 @@ namespace Annex.App
             if (nudgeStartTick == 0) return;
             nudgeStartTick = 0;
             pillDock.SetTakeoverNudge(0f, 0f);
-            fsNotch.SetTakeoverNudge(0f, 0f);
         }
 
         bool ShouldShowHud()
@@ -978,7 +971,7 @@ namespace Annex.App
                 return unchecked((uint)Environment.TickCount) < revealUntilTick && IsProcessForeground();
             }
             if (inputMode != ViewerInputMode.Takeover) return true;
-            if (cursor.Y <= Top + (int)(56 * s) || cursor.Y >= Bottom - (int)(78 * s)) return true;
+            if (cursor.Y <= Top + (int)(72 * s)) return true;
             return unchecked((uint)Environment.TickCount) < revealUntilTick;
         }
 
@@ -999,8 +992,7 @@ namespace Annex.App
                     float t = elapsed / 360f;
                     float decay = (1f - t) * (1f - t);
                     float angle = (float)Math.Sin(t * Math.PI * 5.0) * 6.0f * decay;
-                    if (isFullscreen) fsNotch.SetTakeoverNudge(angle, decay);
-                    else pillDock.SetTakeoverNudge(angle, decay);
+                    pillDock.SetTakeoverNudge(angle, decay);
                 }
             }
             bool noticeActive = noticeUntilTick != 0 && unchecked((uint)Environment.TickCount) < noticeUntilTick;
@@ -1086,7 +1078,6 @@ namespace Annex.App
         {
             pillDock.HideOverlay();
             cornerHud.HideOverlay();
-            fsNotch.HideOverlay();
             takeoverFrame.HideOverlay();
             noticeToast.HideOverlay();
             appsPopover.HideOverlay();
@@ -1112,10 +1103,10 @@ namespace Annex.App
                 takeoverFrame.HideOverlay();
             }
 
-            // 2. Selective action/error notice toast (top-center, below fullscreen notch if present)
+            // 2. Selective action/error notice toast (bottom-center, clear of top dock and downward popovers)
             if (noticeUntilTick != 0 && unchecked((uint)Environment.TickCount) < noticeUntilTick) {
                 Size nsz = noticeToast.DesiredSize(s);
-                int ny = Top + (int)Math.Round((isFullscreen ? 58 : 12) * s);
+                int ny = Bottom - nsz.Height - (int)Math.Round(16 * s);
                 noticeToast.ShowOverlay(new Rectangle(Left + (Width - nsz.Width) / 2, ny, nsz.Width, nsz.Height), 245, s);
             } else {
                 noticeToast.HideOverlay();
@@ -1123,46 +1114,38 @@ namespace Annex.App
 
             float eased = (appsPopoverOpen || streamPopoverOpen || morePopoverOpen || floatingDropdown.IsOpen) ? 1f : (1f - (1f - hudProgress) * (1f - hudProgress) * (1f - hudProgress));
             byte alpha = (byte)Math.Round(eased * 255f);
-            if (isFullscreen) {
-                pillDock.HideOverlay();
-                cornerHud.HideOverlay();
-                appsPopover.HideOverlay();
-                streamPopover.HideOverlay();
-                morePopover.HideOverlay();
-                floatingDropdown.HideOverlay();
-                if (alpha > 0) {
-                    Size nsz = fsNotch.DesiredSize(s);
-                    fsNotch.ShowOverlay(new Rectangle(Left + (Width - nsz.Width) / 2, Top + (int)Math.Round(12 * s), nsz.Width, nsz.Height), alpha, s);
-                } else {
-                    fsNotch.HideOverlay();
-                }
-                return;
-            }
 
-            fsNotch.HideOverlay();
-
-            // 3. Corner Controls (pure opacity fade, fixed screen position)
-            if (alpha > 0) {
-                Size csz = cornerHud.DesiredSize(s);
-                cornerHud.ShowOverlay(new Rectangle(Right - csz.Width - (int)Math.Round(10 * s), Top + (int)Math.Round(10 * s), csz.Width, csz.Height), alpha, s);
+            // 3. Corner Controls (windowed only, pure opacity fade, fixed screen position)
+            bool showCorner = !isFullscreen;
+            Size csz = showCorner ? cornerHud.DesiredSize(s) : Size.Empty;
+            int cornerLeft = Right - csz.Width - (int)Math.Round(10 * s);
+            if (showCorner && alpha > 0) {
+                cornerHud.ShowOverlay(new Rectangle(cornerLeft, Top + (int)Math.Round(10 * s), csz.Width, csz.Height), alpha, s);
             } else {
                 cornerHud.HideOverlay();
             }
 
-            // 4. Bottom Pill Dock (pure opacity fade, fixed screen position)
+            // 4. Unified Top Pill Dock (shared by windowed and fullscreen modes)
             if (alpha > 0) {
                 Size dsz = pillDock.DesiredSize(s);
                 int dockLeft = Left + (Width - dsz.Width) / 2;
-                int dockTop = Bottom - dsz.Height - (int)Math.Round(16 * s);
+                if (showCorner) {
+                    int maxDockRight = cornerLeft - (int)Math.Round(6 * s);
+                    if (dockLeft + dsz.Width > maxDockRight)
+                        dockLeft = Math.Max(Left + (int)Math.Round(8 * s), maxDockRight - dsz.Width);
+                }
+                int dockTop = Top + (int)Math.Round(12 * s);
                 pillDock.ShowOverlay(new Rectangle(dockLeft, dockTop, dsz.Width, dsz.Height), alpha, s);
 
-                // 5. Centered Popovers above Pill Dock (clamped to monitor WorkingArea)
-                int popBottom = dockTop - (int)Math.Round(8 * s);
-                Rectangle work = Screen.FromHandle(Handle).WorkingArea;
+                // 5. Centered Popovers below Top Pill Dock (clamped to monitor bounds / WorkingArea)
+                int dockCenterX = dockLeft + dsz.Width / 2;
+                int popTop = dockTop + dsz.Height + (int)Math.Round(8 * s);
+                Screen scr = Screen.FromHandle(Handle);
+                Rectangle area = isFullscreen ? scr.Bounds : scr.WorkingArea;
                 if (appsPopoverOpen && !stage.IsBooting) {
                     Size asz = appsPopover.DesiredSize(s);
-                    int ax = Math.Max(work.Left + 6, Math.Min(work.Right - asz.Width - 6, Left + (Width - asz.Width) / 2));
-                    int ay = Math.Max(work.Top + 6, popBottom - asz.Height);
+                    int ax = Math.Max(area.Left + 6, Math.Min(area.Right - asz.Width - 6, dockCenterX - asz.Width / 2));
+                    int ay = Math.Max(area.Top + 6, Math.Min(area.Bottom - asz.Height - 6, popTop));
                     appsPopover.ShowOverlay(new Rectangle(ax, ay, asz.Width, asz.Height), 255, s);
                 } else {
                     appsPopover.HideOverlay();
@@ -1170,8 +1153,8 @@ namespace Annex.App
 
                 if (streamPopoverOpen && !stage.IsBooting) {
                     Size psz = streamPopover.DesiredSize(s);
-                    int px = Math.Max(work.Left + 6, Math.Min(work.Right - psz.Width - 6, Left + (Width - psz.Width) / 2));
-                    int py = Math.Max(work.Top + 6, popBottom - psz.Height);
+                    int px = Math.Max(area.Left + 6, Math.Min(area.Right - psz.Width - 6, dockCenterX - psz.Width / 2));
+                    int py = Math.Max(area.Top + 6, Math.Min(area.Bottom - psz.Height - 6, popTop));
                     streamPopover.ShowOverlay(new Rectangle(px, py, psz.Width, psz.Height), 255, s);
                 } else {
                     streamPopover.HideOverlay();
@@ -1179,8 +1162,8 @@ namespace Annex.App
 
                 if (morePopoverOpen && !stage.IsBooting) {
                     Size msz = morePopover.DesiredSize(s);
-                    int mx = Math.Max(work.Left + 6, Math.Min(work.Right - msz.Width - 6, Left + (Width - msz.Width) / 2));
-                    int my = Math.Max(work.Top + 6, popBottom - msz.Height);
+                    int mx = Math.Max(area.Left + 6, Math.Min(area.Right - msz.Width - 6, dockCenterX - msz.Width / 2));
+                    int my = Math.Max(area.Top + 6, Math.Min(area.Bottom - msz.Height - 6, popTop));
                     morePopover.ShowOverlay(new Rectangle(mx, my, msz.Width, msz.Height), 255, s);
                 } else {
                     morePopover.HideOverlay();
@@ -1217,24 +1200,35 @@ namespace Annex.App
                         g.DrawRectangle(pen, 0.5f, 0.5f, ClientSize.Width - 1f, ClientSize.Height - 1f);
                 }
                 if (showHud) {
-                    Size csz = cornerHud.DesiredSize(s);
-                    cornerHud.PaintComposite(g, new Point(ClientSize.Width - csz.Width - (int)Math.Round(10 * s), (int)Math.Round(10 * s)), csz, s);
+                    bool showCorner = !isFullscreen;
+                    Size csz = showCorner ? cornerHud.DesiredSize(s) : Size.Empty;
+                    int cornerLeft = ClientSize.Width - csz.Width - (int)Math.Round(10 * s);
+                    if (showCorner) {
+                        cornerHud.PaintComposite(g, new Point(cornerLeft, (int)Math.Round(10 * s)), csz, s);
+                    }
                     Size dsz = pillDock.DesiredSize(s);
-                    Point dockOrigin = new Point((ClientSize.Width - dsz.Width) / 2, ClientSize.Height - dsz.Height - (int)Math.Round(16 * s));
+                    int dockLeft = (ClientSize.Width - dsz.Width) / 2;
+                    if (showCorner) {
+                        int maxDockRight = cornerLeft - (int)Math.Round(6 * s);
+                        if (dockLeft + dsz.Width > maxDockRight)
+                            dockLeft = Math.Max((int)Math.Round(8 * s), maxDockRight - dsz.Width);
+                    }
+                    Point dockOrigin = new Point(dockLeft, (int)Math.Round(12 * s));
                     pillDock.PaintComposite(g, dockOrigin, dsz, s);
-                    int popBottom = dockOrigin.Y - (int)Math.Round(8 * s);
+                    int dockCenterX = dockOrigin.X + dsz.Width / 2;
+                    int popTop = dockOrigin.Y + dsz.Height + (int)Math.Round(8 * s);
                     if (!stage.IsBooting) {
                         if (appsPopoverOpen) {
                             Size asz = appsPopover.DesiredSize(s);
-                            appsPopover.PaintComposite(g, new Point((ClientSize.Width - asz.Width) / 2, popBottom - asz.Height), asz, s);
+                            appsPopover.PaintComposite(g, new Point(dockCenterX - asz.Width / 2, popTop), asz, s);
                         }
                         if (streamPopoverOpen) {
                             Size psz = streamPopover.DesiredSize(s);
-                            streamPopover.PaintComposite(g, new Point((ClientSize.Width - psz.Width) / 2, popBottom - psz.Height), psz, s);
+                            streamPopover.PaintComposite(g, new Point(dockCenterX - psz.Width / 2, popTop), psz, s);
                         }
                         if (morePopoverOpen) {
                             Size msz = morePopover.DesiredSize(s);
-                            morePopover.PaintComposite(g, new Point((ClientSize.Width - msz.Width) / 2, popBottom - msz.Height), msz, s);
+                            morePopover.PaintComposite(g, new Point(dockCenterX - msz.Width / 2, popTop), msz, s);
                         }
                     }
                 }
@@ -1452,7 +1446,6 @@ namespace Annex.App
                 noticeToast.Dispose();
                 pillDock.Dispose();
                 cornerHud.Dispose();
-                fsNotch.Dispose();
                 appsPopover.Dispose();
                 streamPopover.Dispose();
                 morePopover.Dispose();
