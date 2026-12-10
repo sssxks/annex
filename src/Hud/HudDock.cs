@@ -176,6 +176,115 @@ namespace Annex.Hud
         }
     }
 
+    struct TakeoverNudge
+    {
+        public static readonly TakeoverNudge None = new TakeoverNudge { Scale = 1f };
+
+        public float AngleDeg;
+        public float OffsetY;
+        public float Scale;
+        public float Glow;
+
+        public bool IsActive
+        {
+            get {
+                return Math.Abs(AngleDeg) > 0.01f
+                    || Math.Abs(OffsetY) > 0.01f
+                    || Math.Abs(Scale - 1f) > 0.001f
+                    || Glow > 0.01f;
+            }
+        }
+
+        public bool NearlyEquals(TakeoverNudge other)
+        {
+            return Math.Abs(AngleDeg - other.AngleDeg) < 0.01f
+                && Math.Abs(OffsetY - other.OffsetY) < 0.01f
+                && Math.Abs(Scale - other.Scale) < 0.001f
+                && Math.Abs(Glow - other.Glow) < 0.01f;
+        }
+    }
+
+    // Wiggle kinematics (50% 85% pivot, damped rotation + initial upward hop & scale pop,
+    // cubic-bezier(0.36, 0.07, 0.19, 0.97) easing) with playfully escalating amplitude on consecutive hits.
+    static class WiggleKinematics
+    {
+        public const int DurationMs = 560;
+        public const int ComboWindowMs = 1800;
+        const float BaseAmplitudeDeg = 9f;
+        const float StepAmplitudeDeg = 3.5f;
+        const float MaxAmplitudeDeg = 26f;
+        const float BaseLiftY = -1.5f;
+        const float BaseScaleBoost = 0.03f;
+        const float Damping = 0.55f;
+        const int HalfSteps = 6; // 3 full cycles
+
+        public static float AmplitudeForHit(int hitCount)
+        {
+            int streak = Math.Max(1, hitCount);
+            return Math.Min(MaxAmplitudeDeg, BaseAmplitudeDeg + (streak - 1) * StepAmplitudeDeg);
+        }
+
+        public static TakeoverNudge Evaluate(float elapsedMs, int hitCount)
+        {
+            if (elapsedMs <= 0f || elapsedMs >= DurationMs) return TakeoverNudge.None;
+
+            float t = elapsedMs / DurationMs;
+            float p = CubicBezier(t, 0.36f, 0.07f, 0.19f, 0.97f);
+            int streak = Math.Max(1, hitCount);
+            float amplitude = AmplitudeForHit(streak);
+            float ratio = amplitude / BaseAmplitudeDeg;
+            float liftY = BaseLiftY * (1f + (ratio - 1f) * 0.65f);
+            float popScale = 1f + BaseScaleBoost * (1f + (ratio - 1f) * 0.75f);
+            float startDir = (streak % 2 == 1) ? -1f : 1f;
+
+            float scaled = p * HalfSteps;
+            int idx = Math.Min(HalfSteps - 1, Math.Max(0, (int)Math.Floor(scaled)));
+            float local = scaled - idx;
+
+            float rotA, yA, sA, rotB, yB, sB;
+            Keyframe(idx, amplitude, liftY, popScale, startDir, out rotA, out yA, out sA);
+            Keyframe(idx + 1, amplitude, liftY, popScale, startDir, out rotB, out yB, out sB);
+
+            return new TakeoverNudge {
+                AngleDeg = rotA + (rotB - rotA) * local,
+                OffsetY = yA + (yB - yA) * local,
+                Scale = sA + (sB - sA) * local,
+                Glow = (1f - t) * (1f - t)
+            };
+        }
+
+        static void Keyframe(int i, float amplitude, float liftY, float popScale, float startDir,
+            out float rot, out float y, out float scale)
+        {
+            if (i <= 0 || i >= HalfSteps) {
+                rot = 0f; y = 0f; scale = 1f;
+                return;
+            }
+            float tDecay = (i - 1) / (float)(HalfSteps - 1);
+            float decay = (float)(Math.Exp(-Damping * 2.8 * tDecay) * (1.0 - 0.14 * tDecay));
+            float dir = (i % 2 == 1) ? startDir : -startDir;
+            rot = dir * amplitude * decay;
+            y = i <= 2 ? liftY : 0f;
+            scale = i <= 2 ? popScale : 1f;
+        }
+
+        static float CubicBezier(float t, float x1, float y1, float x2, float y2)
+        {
+            if (t <= 0f) return 0f;
+            if (t >= 1f) return 1f;
+            float u = t;
+            for (int iter = 0; iter < 8; iter++) {
+                float inv = 1f - u;
+                float x = 3f * inv * inv * u * x1 + 3f * inv * u * u * x2 + u * u * u;
+                float dx = 3f * inv * inv * x1 + 6f * inv * u * (x2 - x1) + 3f * u * u * (1f - x2);
+                if (Math.Abs(dx) < 1e-6f) break;
+                u = Math.Max(0f, Math.Min(1f, u - (x - t) / dx));
+            }
+            float invU = 1f - u;
+            return 3f * invU * invU * u * y1 + 3f * invU * u * u * y2 + u * u * u;
+        }
+    }
+
     // Compact Floating Top Pill Dock shared by windowed and fullscreen modes, supporting 3 modes:
     // - Connected:    [ Takeover / Release ] [ App+ ] [ Cast (+dot) ] [ Ellipsis ] [ Fullscreen ]
     // - Disconnected: [ Cast (+dot) ] [ Ellipsis ] [ Fullscreen ] (single CTA lives on the Stage)
@@ -203,19 +312,18 @@ namespace Annex.Hud
         RectangleF bootCancelBounds, bootSetupBounds;
         bool isConnected, isBooting, canBootSetup = true;
         int hoverIndex = -1, downIndex = -1; // normal mode: slot index 0..4; boot mode: 0=Cancel, 1=Setup
-        float nudgeAngleDeg, nudgeGlow;
+        TakeoverNudge nudge = TakeoverNudge.None;
 
-        protected override Padding ShadowPad { get { return new Padding(20, 10, 20, 24); } }
+        protected override Padding ShadowPad { get { return new Padding(24, 24, 24, 26); } }
 
         public event EventHandler CancelClicked, SetupClicked;
         public bool HasVisiblePrimary { get { return isConnected && !isBooting; } }
         public bool InBootMode { get { return isBooting; } }
 
-        public void SetTakeoverNudge(float angleDeg, float glow)
+        public void SetTakeoverNudge(TakeoverNudge value)
         {
-            if (Math.Abs(nudgeAngleDeg - angleDeg) < 0.01f && Math.Abs(nudgeGlow - glow) < 0.01f) return;
-            nudgeAngleDeg = angleDeg;
-            nudgeGlow = glow;
+            if (nudge.NearlyEquals(value)) return;
+            nudge = value;
             RepaintLayered();
         }
 
@@ -372,13 +480,15 @@ namespace Annex.Hud
                 bool dn = enabled && downIndex == i;
 
                 if (s.IsPrimary) {
-                    bool nudging = !s.IsArmed && (Math.Abs(nudgeAngleDeg) > 0.01f || nudgeGlow > 0.01f);
-                    PointF pivot = new PointF(r.X + r.Width / 2f, r.Y + r.Height / 2f);
+                    bool nudging = !s.IsArmed && nudge.IsActive;
+                    // Wiggle transform-origin: 50% 85% (rocks from its lower base while hopping & scaling).
+                    PointF pivot = new PointF(r.X + r.Width * 0.5f, r.Y + r.Height * 0.85f);
                     GraphicsState saved = null;
                     if (nudging) {
                         saved = g.Save();
-                        g.TranslateTransform(pivot.X, pivot.Y);
-                        g.RotateTransform(nudgeAngleDeg);
+                        g.TranslateTransform(pivot.X, pivot.Y + nudge.OffsetY);
+                        g.RotateTransform(nudge.AngleDeg);
+                        g.ScaleTransform(nudge.Scale, nudge.Scale);
                         g.TranslateTransform(-pivot.X, -pivot.Y);
                     }
                     using (var ppath = Theme.Rounded(r, r.Height / 2f)) {
@@ -386,8 +496,8 @@ namespace Annex.Hud
                             : s.IsArmed ? (hov ? Color.FromArgb(158, 196, 255) : Theme.Accent)
                             : (hov ? HudPalette.PureWhite : HudPalette.OffWhite);
                         if (dn && enabled) bg = s.IsArmed ? Theme.Accent2 : Color.FromArgb(215, 224, 245);
-                        if (nudging && nudgeGlow > 0.01f) {
-                            using (var glowPen = new Pen(Color.FromArgb((int)Math.Round(nudgeGlow * 185f), Theme.Accent), 2.5f))
+                        if (nudging && nudge.Glow > 0.01f) {
+                            using (var glowPen = new Pen(Color.FromArgb((int)Math.Round(nudge.Glow * 185f), Theme.Accent), 2.5f))
                                 g.DrawPath(glowPen, ppath);
                         }
                         using (var fill = new SolidBrush(bg)) g.FillPath(fill, ppath);
@@ -398,7 +508,7 @@ namespace Annex.Hud
                     if (saved != null) g.Restore(saved);
                     var tb = new RectangleF(ib.Right + 7f, r.Y, r.Right - ib.Right - 10f, r.Height);
                     DrawText(s.Label, HudFontStyle.Semibold, 12.5f, ink, tb, StringAlignment.Near, false, StringAlignment.Center,
-                        false, nudging ? nudgeAngleDeg : 0f, pivot);
+                        false, nudging ? nudge.AngleDeg : 0f, pivot, nudging ? nudge.OffsetY : 0f, nudging ? nudge.Scale : 1f);
                 } else {
                     if (s.IsActive || hov || dn) {
                         using (var fill = new SolidBrush(dn || s.IsActive ? HudPalette.IconActive : HudPalette.IconHover))

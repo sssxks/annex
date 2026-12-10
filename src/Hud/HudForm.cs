@@ -307,13 +307,14 @@ namespace Annex.Hud
 
         protected void DrawText(string text, HudFontStyle style, float cssPx, Color color, RectangleF rect,
             StringAlignment align = StringAlignment.Near, bool ellipsis = false, StringAlignment vAlign = StringAlignment.Center,
-            bool wrap = false, float rotateDeg = 0f, PointF rotateCenter = default(PointF))
+            bool wrap = false, float rotateDeg = 0f, PointF rotateCenter = default(PointF), float offsetY = 0f, float scale = 1f)
         {
             if (string.IsNullOrEmpty(text)) return;
             pendingText.Add(new HudTextCall {
                 Text = text, Style = style, CssPx = cssPx, Color = color,
                 LogicalRect = rect, HAlign = align, VAlign = vAlign, Ellipsis = ellipsis,
-                Wrap = wrap, RotateDeg = rotateDeg, RotateCenterLogical = rotateCenter
+                Wrap = wrap, RotateDeg = rotateDeg, RotateCenterLogical = rotateCenter,
+                OffsetYLogical = offsetY, Scale = scale
             });
         }
 

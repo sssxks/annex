@@ -24,6 +24,8 @@ namespace Annex.Hud
         public bool Wrap;
         public float RotateDeg;
         public PointF RotateCenterLogical;
+        public float OffsetYLogical;
+        public float Scale;
     }
 
     // Pixel-unit font cache: uses true Segoe UI Semibold (Regular, never faux-bold)
@@ -560,18 +562,23 @@ namespace Annex.Hud
                         IntPtr pFmt = GetFormat(call.Style, call.CssPx * s, call.HAlign, call.VAlign, call.Ellipsis, call.Wrap);
                         IntPtr pBrush = GetBrush(call.Color);
                         if (pFmt == IntPtr.Zero || pBrush == IntPtr.Zero) continue;
-                        bool rotated = Math.Abs(call.RotateDeg) > 0.01f;
-                        if (rotated) {
+                        float textScale = call.Scale > 0.01f ? call.Scale : 1f;
+                        bool transformed = Math.Abs(call.RotateDeg) > 0.01f
+                            || Math.Abs(call.OffsetYLogical) > 0.01f
+                            || Math.Abs(textScale - 1f) > 0.001f;
+                        if (transformed) {
                             float rad = call.RotateDeg * (float)(Math.PI / 180.0);
-                            float cos = (float)Math.Cos(rad), sin = (float)Math.Sin(rad);
+                            float cos = (float)Math.Cos(rad) * textScale;
+                            float sin = (float)Math.Sin(rad) * textScale;
                             float cx = (call.RotateCenterLogical.X + ox) * s;
                             float cy = (call.RotateCenterLogical.Y + oy) * s;
-                            var rot = new D2D1_MATRIX_3X2_F {
+                            float ty = call.OffsetYLogical * s;
+                            var xform = new D2D1_MATRIX_3X2_F {
                                 m11 = cos, m12 = sin, m21 = -sin, m22 = cos,
                                 m31 = cx - cx * cos + cy * sin,
-                                m32 = cy - cx * sin - cy * cos
+                                m32 = cy + ty - cx * sin - cy * cos
                             };
-                            dcTarget.SetTransform(ref rot);
+                            dcTarget.SetTransform(ref xform);
                         }
                         var r = new D2D1_RECT_F {
                             left = (call.LogicalRect.Left + ox) * s,
@@ -581,7 +588,7 @@ namespace Annex.Hud
                         };
                         // options = 1 (D2D1_DRAW_TEXT_OPTIONS_CLIP) prevents ellipsis text bleeding outside box
                         dcTarget.DrawText(call.Text, (uint)call.Text.Length, pFmt, ref r, pBrush, 1u, 0u);
-                        if (rotated) dcTarget.SetTransform(ref identity);
+                        if (transformed) dcTarget.SetTransform(ref identity);
                     }
 
                     ulong t1, t2;
@@ -610,13 +617,18 @@ namespace Annex.Hud
                         : HudFonts.Ui(call.CssPx, s);
                     var r = new RectangleF((call.LogicalRect.X + ox) * s, (call.LogicalRect.Y + oy) * s,
                         call.LogicalRect.Width * s, call.LogicalRect.Height * s);
+                    float textScale = call.Scale > 0.01f ? call.Scale : 1f;
+                    bool transformed = Math.Abs(call.RotateDeg) > 0.01f
+                        || Math.Abs(call.OffsetYLogical) > 0.01f
+                        || Math.Abs(textScale - 1f) > 0.001f;
                     GraphicsState saved = null;
-                    if (Math.Abs(call.RotateDeg) > 0.01f) {
+                    if (transformed) {
                         saved = g.Save();
                         float cx = (call.RotateCenterLogical.X + ox) * s;
                         float cy = (call.RotateCenterLogical.Y + oy) * s;
-                        g.TranslateTransform(cx, cy);
+                        g.TranslateTransform(cx, cy + call.OffsetYLogical * s);
                         g.RotateTransform(call.RotateDeg);
+                        g.ScaleTransform(textScale, textScale);
                         g.TranslateTransform(-cx, -cy);
                     }
                     using (var sf = HudFonts.Typographic(call.HAlign, call.Ellipsis && !call.Wrap))

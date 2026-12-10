@@ -526,6 +526,30 @@ static class LauncherTests
                 toast.HideOverlay();
             }
         });
+        check("Wiggle kinematics lifts, scales, oscillates with damping, and escalates amplitude per hit", delegate {
+            TakeoverNudge start = WiggleKinematics.Evaluate(0f, 1);
+            TakeoverNudge end = WiggleKinematics.Evaluate(WiggleKinematics.DurationMs, 1);
+            Assert(!start.IsActive && !end.IsActive, "wiggle should rest at endpoints");
+
+            float peak1 = 0f, minY1 = 0f, maxScale1 = 1f;
+            float peak3 = 0f, minY3 = 0f, maxScale3 = 1f;
+            for (int ms = 4; ms < WiggleKinematics.DurationMs; ms += 4) {
+                TakeoverNudge n1 = WiggleKinematics.Evaluate(ms, 1);
+                if (Math.Abs(n1.AngleDeg) > peak1) peak1 = Math.Abs(n1.AngleDeg);
+                if (n1.OffsetY < minY1) minY1 = n1.OffsetY;
+                if (n1.Scale > maxScale1) maxScale1 = n1.Scale;
+
+                TakeoverNudge n3 = WiggleKinematics.Evaluate(ms, 3);
+                if (Math.Abs(n3.AngleDeg) > peak3) peak3 = Math.Abs(n3.AngleDeg);
+                if (n3.OffsetY < minY3) minY3 = n3.OffsetY;
+                if (n3.Scale > maxScale3) maxScale3 = n3.Scale;
+            }
+            Assert(peak1 > 8.2f && peak1 <= 9.05f, "hit 1 wiggle peak out of range: " + peak1);
+            Assert(minY1 <= -1.4f && maxScale1 >= 1.028f, "hit 1 wiggle missing upward lift/scale pop");
+            Assert(peak3 > peak1 + 5f && minY3 < minY1 && maxScale3 > maxScale1,
+                "consecutive hits did not escalate wiggle amplitude/lift/scale");
+            Assert(WiggleKinematics.AmplitudeForHit(100) <= 26.01f, "escalating wiggle amplitude was not capped");
+        });
         check("DirectWrite HudText measures and renders valid premultiplied pixels onto HudCanvas", delegate {
             System.Drawing.SizeF sz = HudText.Measure("Takeover", HudFontStyle.Semibold, 12.5f);
             Assert(sz.Width > 30f && sz.Height > 10f, "HudText.Measure returned invalid size: " + sz);

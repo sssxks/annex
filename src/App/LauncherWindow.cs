@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -52,6 +53,7 @@ namespace Annex.App
 
         readonly StagePanel stage;
         readonly Timer hudTimer = new Timer { Interval = 16 };
+        readonly Stopwatch nudgeClock = Stopwatch.StartNew();
         readonly List<HostEntry> hostEntries = new List<HostEntry>();
 
         HostSnapshot host = new HostSnapshot(HostState.Waiting, "Attach the Annex desktop to check its streaming host.", 0);
@@ -64,7 +66,10 @@ namespace Annex.App
         bool stageDragging, stageMoved;
         Point dragCursorOrigin, dragFormOrigin;
         float hudProgress;
-        long revealUntilTick, nudgeStartTick, noticeUntilTick;
+        long revealUntilTick, noticeUntilTick;
+        bool nudgeActive;
+        long nudgeStartMs, lastNudgeHitMs;
+        int nudgeHitCount;
         double aspectRatio = 16.0 / 9.0;
         int desktopWidth = 1280, desktopHeight = 720;
         Rectangle parkedBounds, windowedBounds;
@@ -518,7 +523,7 @@ namespace Annex.App
             ApplyViewerInputState();
             if (inputMode == ViewerInputMode.Takeover) {
                 ClosePopovers();
-                ClearTakeoverNudge();
+                ClearTakeoverNudge(true);
                 Activate();
                 if (viewer != null && viewer.Visible) {
                     var rdpBox = viewer as RdpBox;
@@ -942,17 +947,24 @@ namespace Annex.App
 
         void TriggerTakeoverNudge()
         {
-            nudgeStartTick = unchecked((uint)Environment.TickCount);
-            if (nudgeStartTick == 0) nudgeStartTick = 1;
+            long now = nudgeClock.ElapsedMilliseconds;
+            if (nudgeHitCount > 0 && now - lastNudgeHitMs <= WiggleKinematics.ComboWindowMs)
+                nudgeHitCount++;
+            else
+                nudgeHitCount = 1;
+            lastNudgeHitMs = now;
+            nudgeStartMs = now;
+            nudgeActive = true;
             PulseHud(1800);
             SyncHud();
         }
 
-        void ClearTakeoverNudge()
+        void ClearTakeoverNudge(bool resetStreak)
         {
-            if (nudgeStartTick == 0) return;
-            nudgeStartTick = 0;
-            pillDock.SetTakeoverNudge(0f, 0f);
+            if (resetStreak) nudgeHitCount = 0;
+            if (!nudgeActive) return;
+            nudgeActive = false;
+            pillDock.SetTakeoverNudge(TakeoverNudge.None);
         }
 
         bool ShouldShowHud()
@@ -985,15 +997,16 @@ namespace Annex.App
             }
             PollGlobalInput();
             float target = ShouldShowHud() ? 1f : 0f;
-            if (nudgeStartTick != 0) {
-                long elapsed = unchecked((uint)Environment.TickCount) - nudgeStartTick;
-                if (elapsed < 0 || elapsed >= 360 || !connected || inputMode != ViewerInputMode.ViewOnly) {
-                    ClearTakeoverNudge();
+            if (nudgeActive) {
+                if (!connected || inputMode != ViewerInputMode.ViewOnly) {
+                    ClearTakeoverNudge(true);
                 } else {
-                    float t = elapsed / 360f;
-                    float decay = (1f - t) * (1f - t);
-                    float angle = (float)Math.Sin(t * Math.PI * 5.0) * 6.0f * decay;
-                    pillDock.SetTakeoverNudge(angle, decay);
+                    float elapsed = (float)(nudgeClock.ElapsedMilliseconds - nudgeStartMs);
+                    if (elapsed < 0f || elapsed >= WiggleKinematics.DurationMs) {
+                        ClearTakeoverNudge(false);
+                    } else {
+                        pillDock.SetTakeoverNudge(WiggleKinematics.Evaluate(elapsed, nudgeHitCount));
+                    }
                 }
             }
             bool noticeActive = noticeUntilTick != 0 && unchecked((uint)Environment.TickCount) < noticeUntilTick;
