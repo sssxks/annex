@@ -18,6 +18,7 @@ namespace Annex.App
         readonly SessionRequestGate requests = new SessionRequestGate();
         readonly HostAutoStartPolicy autoStart = new HostAutoStartPolicy();
         readonly AgentRpcQueue rpc = new AgentRpcQueue();
+        readonly System.Collections.Generic.Dictionary<string, string> preconnectHostIds = new System.Collections.Generic.Dictionary<string, string>();
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly Timer timer = new Timer { Interval = 2000 };
         // Cheap 250 ms check of the viewer state only, so a dropped desktop is covered before the RDP control paints white.
@@ -131,6 +132,14 @@ namespace Annex.App
                     catch (Exception ex) { AppLog.Write("save none selection: " + ex.Message); }
                     host = LauncherPolicy.LocalOnlySnapshot();
                     window.SetDiscovery(new AgentReply { SelectionId = HostSelection.NoneId, Status = host, Hosts = knownHosts });
+                } else if (!StillConnected(ActiveChild)) {
+                    string installId;
+                    if (preconnectHostIds.TryGetValue(id, out installId)) {
+                        try { HostSelectionStore.Save(Path.Combine(root, "host-selection.txt"), installId); }
+                        catch (Exception ex) { AppLog.Write("save host selection: " + ex.Message); }
+                    }
+                    host = new HostSnapshot(HostState.Waiting, "Start the Annex desktop to run this streaming host.", 0);
+                    window.SetDiscovery(new AgentReply { SelectionId = id, Status = host, Hosts = knownHosts });
                 }
                 if (StillConnected(ActiveChild))
                     DispatchAgent(AgentOperation.Host(new AgentRequest { Command = "SELECT_HOST", SelectionId = id }, false));
@@ -730,10 +739,13 @@ namespace Annex.App
                 var found = await Task.Run(() => HostDiscovery.Find(root, new NativeHostDiscovery()));
                 if (window.IsDisposed || (phase.Kind != PhaseKind.Idle && phase.Kind != PhaseKind.SetupRequired) || State() != 0) return;
                 var localHosts = new System.Collections.Generic.List<AgentHost>();
+                preconnectHostIds.Clear();
                 foreach (HostInstallation inst in found.Installations) {
                     if (!HostSelection.Usable(inst)) continue;
+                    string preId = HostProfiles.Digest("preconnect|" + inst.Id);
+                    preconnectHostIds[preId] = inst.Id;
                     localHosts.Add(new AgentHost {
-                        Id = HostProfiles.Digest("preconnect|" + inst.Id),
+                        Id = preId,
                         Name = inst.DisplayName,
                         Path = HostInstallation.Limit(inst.ExecutablePath, 1024),
                         Version = inst.Version
