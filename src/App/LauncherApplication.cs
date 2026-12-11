@@ -24,6 +24,7 @@ namespace Annex.App
         readonly Timer watch = new Timer { Interval = 250 };
         readonly NotifyIcon tray;
         readonly ContextMenuStrip menu = new ContextMenuStrip();
+        readonly ToolStripMenuItem showItem, minimizeItem, reconnectItem, forgetPasswordItem, endSessionItem, exitItem;
         readonly Icon ownedIcon, ownedTrayIcon;
         RdpBox rdp;
         dynamic ocx;
@@ -38,7 +39,7 @@ namespace Annex.App
         AgentHost[] knownHosts = new AgentHost[0];
         AgentApp[] knownApps = new AgentApp[0];
         AppWindow appWindow;
-        bool explicitExit, settingUp, installing, loginComplete;
+        bool explicitExit, settingUp, installing, loginComplete, trayBalloonShown;
         HostSnapshot host = new HostSnapshot(HostState.Waiting, "Start the Annex desktop to check its Sunshine instance.", 0);
 
         uint ActiveChild { get { var live = phase as SessionPhase.Connected; return live != null ? live.Child : 0; } }
@@ -62,24 +63,42 @@ namespace Annex.App
             window.Icon = icon; Theme.AppIcon = icon;
             tray = new NotifyIcon { Icon = ownedTrayIcon ?? icon, Visible = true, Text = "Annex" };
             menu.Renderer = Theme.MenuRenderer();
-            menu.Items.Add("Show Annex", null, delegate { Show(); });
-            menu.Items.Add("Minimize to tray", null, delegate { MinimizeToTray(); });
-            menu.Items.Add("Reconnect", null, delegate { Reconnect(); });
-            menu.Items.Add("Forget saved password", null, delegate {
+            showItem = new ToolStripMenuItem("Show Annex", null, delegate { Show(); });
+            minimizeItem = new ToolStripMenuItem("Minimize to tray", null, delegate { MinimizeToTray(); });
+            reconnectItem = new ToolStripMenuItem("Reconnect", null, delegate { Reconnect(); });
+            forgetPasswordItem = new ToolStripMenuItem("Forget saved password", null, delegate {
                 bool cleared = Program.ClearPassword();
                 password = null;
                 try { if (ocx != null) ocx.AdvancedSettings2.ClearTextPassword = ""; } catch { }
                 tray.ShowBalloonTip(2000, "Annex", cleared ? "Saved password removed. It will be requested next time you launch." : "Could not remove cred.bin. Check its file permissions and launcher.log.", cleared ? ToolTipIcon.Info : ToolTipIcon.Error);
             });
-            menu.Items.Add("End session (closes games)", null, delegate { EndSession(); });
+            endSessionItem = new ToolStripMenuItem("End session (closes games)", null, delegate { EndSession(); });
             // Close after the tray menu has finished closing, not from inside its click.
-            menu.Items.Add("Exit Annex (ends session)", null, delegate {
+            exitItem = new ToolStripMenuItem("Exit Annex (ends session)", null, delegate {
                 explicitExit = true;
                 if (!window.IsDisposed) {
                     if (window.IsHandleCreated) window.BeginInvoke(new Action(window.Close));
                     else window.Close();
                 }
             });
+            menu.Items.AddRange(new ToolStripItem[] {
+                showItem,
+                minimizeItem,
+                reconnectItem,
+                new ToolStripSeparator(),
+                forgetPasswordItem,
+                endSessionItem,
+                exitItem
+            });
+            menu.Opening += (s, e) => {
+                if (window.IsDisposed || phase == null) { e.Cancel = true; return; }
+                bool hidden = window.ParkedInTray || !window.Visible || window.WindowState == FormWindowState.Minimized;
+                showItem.Visible = hidden;
+                minimizeItem.Visible = !hidden;
+                reconnectItem.Enabled = phase.Kind != PhaseKind.SetupRequired && phase.Kind != PhaseKind.Prompting && !phase.IsEnding && (State() != 0 || phase.Kind == PhaseKind.Reconnecting);
+                endSessionItem.Enabled = !phase.IsEnding && (StillConnected(ActiveChild) || Program.FindUserChildSessions().Length > 0);
+                forgetPasswordItem.Enabled = File.Exists(Path.Combine(root, "cred.bin")) || password != null;
+            };
             tray.ContextMenuStrip = menu; tray.DoubleClick += delegate { Show(); };
             window.ConnectRequested += delegate { Connect(); };
             window.CancelConnectRequested += delegate { CancelConnect(); };
@@ -233,7 +252,10 @@ namespace Annex.App
         {
             if (window.ParkedInTray) return;
             window.ParkToTray();
-            tray.ShowBalloonTip(1500, "Annex", "Still attached in the background. Double-click the tray icon to restore the viewer.", ToolTipIcon.Info);
+            if (!trayBalloonShown) {
+                trayBalloonShown = true;
+                tray.ShowBalloonTip(1500, "Annex", "Still attached in the background. Double-click the tray icon to restore the viewer.", ToolTipIcon.Info);
+            }
         }
         bool TryOpen(string target)
         {
@@ -751,17 +773,59 @@ namespace Annex.App
                     UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = root
                 };
                 using (var process = new Process { StartInfo = start, EnableRaisingEvents = true }) {
-                    process.OutputDataReceived += (s, e) => { if (e.Data != null && !progress.IsDisposed) progress.BeginInvoke(new Action(() => progress.Report(e.Data))); };
+                    bool canceled = false;
+                    bool started = false;
+                    progress.CancelRequested += delegate {
+                        canceled = true;
+                        if (!started) return;
+                        try { if (!process.HasExited) process.Kill(); } catch { }
+                    };
+                    process.OutputDataReceived += (s, e) => {
+                        string line = e.Data;
+                        if (line == null) return;
+                        try {
+                            if (!progress.IsDisposed && progress.IsHandleCreated)
+                                progress.BeginInvoke(new Action(() => {
+                                    if (!progress.IsDisposed) progress.Report(line);
+                                }));
+                        }
+                        catch (ObjectDisposedException) { }
+                        catch (InvalidOperationException) { }
+                    };
                     process.ErrorDataReceived += (s, e) => { if (!string.IsNullOrEmpty(e.Data)) AppLog.Write("install-sunshine: " + e.Data); };
                     Task<int> finished = null;
                     progress.Shown += delegate {
-                        try { process.Start(); process.BeginOutputReadLine(); process.BeginErrorReadLine(); }
+                        if (canceled) { progress.Finish(false, "Installation canceled."); return; }
+                        try { process.Start(); started = true; process.BeginOutputReadLine(); process.BeginErrorReadLine(); }
                         catch (Exception ex) { progress.Finish(false, "Could not start PowerShell: " + ex.Message); return; }
                         finished = Task.Run(() => { process.WaitForExit(); return process.ExitCode; });
-                        finished.ContinueWith(t => { if (!progress.IsDisposed) progress.BeginInvoke(new Action(() => { if (!progress.Finished) progress.Finish(t.Result == 0, t.Result == 0 ? "Sunshine is ready." : "The installer stopped unexpectedly; see launcher.log."); })); });
+                        finished.ContinueWith(t => {
+                            bool faulted = t.IsFaulted;
+                            bool taskCanceled = t.IsCanceled;
+                            int exitCode = (!faulted && !taskCanceled) ? t.Result : -1;
+                            if (faulted && t.Exception != null)
+                                AppLog.Write("install-sunshine wait failed: " + t.Exception.GetBaseException().Message);
+                            try {
+                                if (!progress.IsDisposed && progress.IsHandleCreated)
+                                    progress.BeginInvoke(new Action(() => {
+                                        if (progress.IsDisposed || progress.Finished) return;
+                                        if (canceled || taskCanceled)
+                                            progress.Finish(false, "Installation canceled.");
+                                        else if (faulted)
+                                            progress.Finish(false, "The installer stopped unexpectedly; see launcher.log.");
+                                        else
+                                            progress.Finish(exitCode == 0, exitCode == 0 ? "Sunshine is ready." : "The installer stopped unexpectedly; see launcher.log.");
+                                    }));
+                            }
+                            catch (ObjectDisposedException) { }
+                            catch (InvalidOperationException) { }
+                        });
                     };
                     using (EnterModal()) progress.ShowDialog(window);
-                    if (finished != null) await finished;
+                    if (finished != null) {
+                        try { await finished; }
+                        catch (Exception ex) { AppLog.Write("install-sunshine exit wait: " + ex.Message); }
+                    }
                 }
                 if (window.IsDisposed || phase.IsEnding) return;
                 window.SetNotice("Checking the host...");
