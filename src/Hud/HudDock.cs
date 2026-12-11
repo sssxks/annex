@@ -218,15 +218,13 @@ namespace Annex.Hud
         public float AngleDeg;
         public float OffsetY;
         public float Scale;
-        public float Glow;
 
         public bool IsActive
         {
             get {
                 return Math.Abs(AngleDeg) > 0.01f
                     || Math.Abs(OffsetY) > 0.01f
-                    || Math.Abs(Scale - 1f) > 0.001f
-                    || Glow > 0.01f;
+                    || Math.Abs(Scale - 1f) > 0.001f;
             }
         }
 
@@ -234,8 +232,7 @@ namespace Annex.Hud
         {
             return Math.Abs(AngleDeg - other.AngleDeg) < 0.01f
                 && Math.Abs(OffsetY - other.OffsetY) < 0.01f
-                && Math.Abs(Scale - other.Scale) < 0.001f
-                && Math.Abs(Glow - other.Glow) < 0.01f;
+                && Math.Abs(Scale - other.Scale) < 0.001f;
         }
     }
 
@@ -283,8 +280,7 @@ namespace Annex.Hud
             return new TakeoverNudge {
                 AngleDeg = rotA + (rotB - rotA) * local,
                 OffsetY = yA + (yB - yA) * local,
-                Scale = sA + (sB - sA) * local,
-                Glow = (1f - t) * (1f - t)
+                Scale = sA + (sB - sA) * local
             };
         }
 
@@ -547,10 +543,6 @@ namespace Annex.Hud
                             : s.IsArmed ? (hov ? Color.FromArgb(158, 196, 255) : Theme.Accent)
                             : (hov ? HudPalette.PureWhite : HudPalette.OffWhite);
                         if (dn && enabled) bg = s.IsArmed ? Theme.Accent2 : Color.FromArgb(215, 224, 245);
-                        if (nudging && nudge.Glow > 0.01f) {
-                            using (var glowPen = new Pen(Color.FromArgb((int)Math.Round(nudge.Glow * 185f), Theme.Accent), 2.5f))
-                                g.DrawPath(glowPen, ppath);
-                        }
                         using (var fill = new SolidBrush(bg)) g.FillPath(fill, ppath);
                     }
                     Color ink = enabled ? HudPalette.AppBg : Theme.Faint;
