@@ -625,6 +625,92 @@ static class LauncherTests
             Assert(!queue.TakeConfirm(), "ClearPending must drop deferred confirmation");
             Assert(object.ReferenceEquals(LauncherPolicy.LocalOnlySnapshot(), LauncherPolicy.LocalOnlySnapshot()), "LocalOnlySnapshot should reuse a cached instance");
         });
+        check("MorePopoverForm formats ultrawide resolution accurately and DropdownForm HandleKey navigates and closes", delegate {
+            var resField = typeof(MorePopoverForm).GetField("resMeta", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Assert(resField != null, "MorePopoverForm.resMeta field missing");
+            using (var pop = new MorePopoverForm()) {
+                pop.Configure(2560, 1080, true, true);
+                string ultra = (string)resField.GetValue(pop);
+                Assert(ultra == "2560\u00D71080" && ultra != "1080p", "ultrawide resolution mislabeled: " + ultra);
+                pop.Configure(1920, 1080, true, true);
+                Assert((string)resField.GetValue(pop) == "1080p", "1920x1080 should label as 1080p");
+                pop.Configure(3840, 2160, true, true);
+                Assert((string)resField.GetValue(pop) == "4K", "3840x2160 should label as 4K");
+            }
+            using (var dd = new DropdownForm()) {
+                int picked = 0;
+                dd.Open(new[] {
+                    new DropdownEntry { Label = "Disabled row", Enabled = false, OnClick = delegate { picked = 99; } },
+                    new DropdownEntry { Label = "1280 \u00D7 720", Meta = "720p", OnClick = delegate { picked = 1; } },
+                    new DropdownEntry { Label = "1920 \u00D7 1080", Meta = "1080p", OnClick = delegate { picked = 2; } }
+                }, new System.Drawing.Rectangle(-19000, -19000, 200, 30), false, 200f, 1f);
+                Assert(dd.IsOpen, "floating dropdown did not open for keyboard test");
+                Assert(dd.HandleKey(Keys.Down), "Down key did not highlight first enabled entry");
+                Assert(dd.HandleKey(Keys.Enter), "Enter key did not activate highlighted entry");
+                Assert(picked == 1 && !dd.IsOpen, "Down + Enter did not fire callback and close: picked=" + picked);
+
+                dd.Open(new[] {
+                    new DropdownEntry { Label = "1280 \u00D7 720", Meta = "720p" }
+                }, new System.Drawing.Rectangle(-19000, -19000, 200, 30), false, 200f, 1f);
+                Assert(dd.IsOpen && dd.HandleKey(Keys.Left) && !dd.IsOpen, "Left key did not close floating dropdown");
+            }
+        });
+        check("ShowGuidance preserves Signing out booting state across SetEnding and UpdateActions without 73-char truncation", delegate {
+            using (var form = new LauncherWindow(false)) {
+                form.SetSession("Connected", "", true, true);
+                form.ShowGuidance("Signing out...", "Closing the Annex desktop and the apps running in it.");
+                Assert(form.StageIsBooting && form.StageTitleText == "Signing out Annex desktop",
+                    "ShowGuidance Signing out did not preserve booting title: booting=" + form.StageIsBooting + " title=" + form.StageTitleText);
+                form.SetEnding(true);
+                Assert(form.StageIsBooting && form.StageTitleText == "Signing out Annex desktop",
+                    "SetEnding(true) clobbered Signing out booting state: booting=" + form.StageIsBooting + " title=" + form.StageTitleText);
+                form.SetDisplayResolution(1920, 1080);
+                Assert(form.StageIsBooting && form.StageTitleText == "Signing out Annex desktop",
+                    "UpdateActions during SetEnding clobbered Signing out state: booting=" + form.StageIsBooting + " title=" + form.StageTitleText);
+
+                form.SetEnding(false);
+                form.SetSession("Sign-in failed", "", false, true);
+                string longGuidance = "  Windows rejected this password for the child desktop. Check your local Windows password or switch away from Hello-only sign-in before retrying.  ";
+                form.ShowGuidance("That password didn't work", longGuidance);
+                Assert(!form.StageIsBooting, "guidance error unexpectedly left stage booting");
+                Assert(form.StageTitleText == "That password didn't work", "custom guidance title overwritten: " + form.StageTitleText);
+                Assert(form.StageSubtitleText == longGuidance.Trim() && form.StageSubtitleText.Length > 100,
+                    "long guidance text was truncated: len=" + form.StageSubtitleText.Length + " text=" + form.StageSubtitleText);
+                form.SetBusy(false);
+                Assert(form.StageTitleText == "That password didn't work" && form.StageSubtitleText == longGuidance.Trim(),
+                    "subsequent UpdateActions overwrote custom guidance title or subtitle");
+
+                form.ShowGuidance("Account locked for now", new string('x', 350));
+                Assert(form.StageTitleText == "Account locked for now" && form.StageSubtitleText.Length <= 280 && form.StageSubtitleText.EndsWith("..."),
+                    "oversized guidance text was not capped cleanly: len=" + form.StageSubtitleText.Length);
+            }
+        });
+        check("ParkToTray stops hudTimer and RestoreFromTray resumes it", delegate {
+            using (var form = new LauncherWindow(false)) {
+                form.ShowInTaskbar = false;
+                form.StartPosition = FormStartPosition.Manual;
+                form.Bounds = new System.Drawing.Rectangle(120, 140, 832, 468);
+                form.Show();
+                Application.DoEvents();
+                Assert(form.HudTimerRunning, "hudTimer was not running after Show");
+                form.ParkToTray();
+                Assert(form.ParkedInTray && !form.HudTimerRunning, "ParkToTray did not stop hudTimer");
+                form.RestoreFromTray();
+                Assert(!form.ParkedInTray && form.HudTimerRunning, "RestoreFromTray did not resume hudTimer");
+                form.Close();
+            }
+        });
+        check("AnnexDialog.BuildPairing hosts a 4-step PairingSteps control cleanly", delegate {
+            string guide = LauncherPolicy.PairingInstructions("gaming-pc", new HostSnapshot(HostState.Running, "running", 48989));
+            using (Form dialog = AnnexDialog.BuildPairing("Moonlight Pairing Steps", guide)) {
+                PairingSteps steps = FindSteps(dialog);
+                Assert(steps != null, "BuildPairing did not host a PairingSteps control");
+                Assert(steps.Steps.Length == 4, "expected 4 pairing steps, got " + steps.Steps.Length);
+                Assert(steps.Height >= 100 && steps.Bottom < dialog.ClientSize.Height,
+                    "PairingSteps layout collapsed or clipped: steps=" + steps.Bounds + " client=" + dialog.ClientSize);
+                Assert(dialog.AcceptButton != null && dialog.CancelButton != null, "BuildPairing missing accept/cancel Close button");
+            }
+        });
     }
     public sealed class InputSettings { public int KeyboardHookMode { get; set; } }
     public sealed class InputClient {
