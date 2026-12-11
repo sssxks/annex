@@ -433,6 +433,8 @@ namespace Annex.App
                 try { ocx.AdvancedSettings9.RedirectSmartCards = false; } catch { }
                 try { ocx.AdvancedSettings9.RedirectPOSDevices = false; } catch { }
                 object valueChild = true; ((IMsRdpExtendedSettings)ocx).put_Property("ConnectToChildSession", ref valueChild);
+                // Share the uncompressed framebuffer across the local child session instead of H.264 encode/decode.
+                try { object valueFbr = true; ((IMsRdpExtendedSettings)ocx).put_Property("EnableFrameBufferRedirection", ref valueFbr); } catch { }
                 try { object valueHw = true; ((IMsRdpExtendedSettings)ocx).put_Property("EnableHardwareMode", ref valueHw); } catch { }
                 // EnableZoom allows SmartSizing to scale UP beyond DesktopWidth x DesktopHeight (e.g. 1080p guest on 4K fullscreen)
                 // instead of capping at 1:1 with a grey border.
