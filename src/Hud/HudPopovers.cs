@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
 using System.Windows.Forms;
 using Annex.Platform;
 
@@ -24,7 +25,7 @@ namespace Annex.Hud
         int webPort;
         bool copyFlashed;
 
-        RectangleF selectRect, copyRect, actionRect, webRect;
+        RectangleF selectRect, kvRect, copyRect, actionRect, webRect;
         int hoverPart = -1, downPart = -1; // 0=select, 1=copy, 2=action, 3=web
 
         protected override Padding ShadowPad { get { return new Padding(32, 22, 32, 42); } }
@@ -98,7 +99,8 @@ namespace Annex.Hud
                 using (var dot = new SolidBrush(Theme.Good))
                     g.FillEllipse(dot, dotX, dotY, 6f, 6f);
             }
-            DrawText(stateWord, HudFontStyle.Semibold, 11.5f, stateColor, headRight, StringAlignment.Far);
+            Color statusInk = (!Theme.HighContrast && stateColor.ToArgb() == Theme.Faint.ToArgb()) ? Theme.Muted : stateColor;
+            DrawText(stateWord, HudFontStyle.Semibold, 11.5f, statusInk, headRight, StringAlignment.Far);
 
             // Row 2: Custom Styled Profile Selector
             selectRect = new RectangleF(pad, 36f, innerW, 30f);
@@ -112,25 +114,32 @@ namespace Annex.Hud
             HudIcons.Draw(g, HudGlyph.ChevronDown, chev, Theme.Muted, false);
 
             if (localOnly) {
-                copyRect = actionRect = webRect = RectangleF.Empty;
+                kvRect = copyRect = actionRect = webRect = RectangleF.Empty;
                 return;
             }
 
             // Row 3: Monospace Address Box + Copy Icon
-            var kvRect = new RectangleF(pad, 74f, innerW, 28f);
-            using (var kpath = Theme.Rounded(kvRect, 6f))
-            using (var kfill = new SolidBrush(HudPalette.AppBg))
-                g.FillPath(kfill, kpath);
+            kvRect = new RectangleF(pad, 74f, innerW, 28f);
+            bool copyHot = canCopyAddress && (hoverPart == 1 || downPart == 1);
+            using (var kpath = Theme.Rounded(kvRect, 6f)) {
+                Color kbg = copyHot && !Theme.HighContrast ? Color.FromArgb(22, 26, 36) : HudPalette.AppBg;
+                using (var kfill = new SolidBrush(kbg))
+                    g.FillPath(kfill, kpath);
+                if (copyHot) {
+                    using (var kpen = new Pen(HudPalette.Hairline, 1f))
+                        g.DrawPath(kpen, kpath);
+                }
+            }
 
             DrawText(addressValue, HudFontStyle.Mono, 11.5f, canCopyAddress ? Theme.Text : Theme.Faint, new RectangleF(kvRect.X + 9f, kvRect.Y, kvRect.Width - 36f, kvRect.Height), StringAlignment.Near, true);
 
             copyRect = new RectangleF(kvRect.Right - 26f, kvRect.Y + 2f, 24f, 24f);
-            if (hoverPart == 1 && canCopyAddress) {
+            if (copyHot) {
                 using (var cpath = Theme.Rounded(copyRect, 5f))
-                using (var cfill = new SolidBrush(HudPalette.IconHover))
+                using (var cfill = new SolidBrush(downPart == 1 ? HudPalette.IconActive : HudPalette.IconHover))
                     g.FillPath(cfill, cpath);
             }
-            Color copyInk = copyFlashed ? Theme.Good : canCopyAddress ? (hoverPart == 1 ? Theme.Text : Theme.Muted) : Theme.Faint;
+            Color copyInk = copyFlashed ? Theme.Good : canCopyAddress ? (copyHot ? Theme.Text : Theme.Muted) : Theme.Faint;
             HudIcons.Draw(g, copyFlashed ? HudGlyph.Check : HudGlyph.Copy, RectangleF.Inflate(copyRect, -5.5f, -5.5f), copyInk, false);
 
             // Row 4: Full-pill Start/Stop Host + 30x30 Circular Open Web UI button
@@ -138,15 +147,32 @@ namespace Annex.Hud
             actionRect = new RectangleF(pad, 110f, innerW - btnH - gap, btnH);
             webRect = new RectangleF(actionRect.Right + gap, 110f, btnH, btnH);
 
+            Color actionInk;
             using (var apath = Theme.Rounded(actionRect, btnH / 2f)) {
-                Color abg = !actionEnabled ? HudPalette.Elevated
-                    : downPart == 2 ? Theme.Accent2
-                    : hoverPart == 2 ? Color.FromArgb(158, 196, 255)
-                    : Theme.Accent;
+                Color abg;
+                Color aborder = Color.Transparent;
+                if (!actionEnabled) {
+                    abg = HudPalette.Elevated;
+                    aborder = HudPalette.StrongBorder;
+                    actionInk = Theme.Faint;
+                } else if (actionRunning) {
+                    bool stopHot = hoverPart == 2 || downPart == 2;
+                    abg = downPart == 2 ? (Theme.HighContrast ? SystemColors.Highlight : Color.FromArgb(74, 243, 139, 168))
+                        : hoverPart == 2 ? (Theme.HighContrast ? SystemColors.Highlight : Color.FromArgb(50, 243, 139, 168))
+                        : HudPalette.Elevated;
+                    aborder = stopHot ? (Theme.HighContrast ? SystemColors.WindowText : Color.FromArgb(115, 243, 139, 168)) : HudPalette.Hairline;
+                    actionInk = stopHot ? (Theme.HighContrast ? SystemColors.HighlightText : Theme.Bad) : Theme.Text;
+                } else {
+                    abg = downPart == 2 ? Theme.Accent2
+                        : hoverPart == 2 ? Color.FromArgb(158, 196, 255)
+                        : Theme.Accent;
+                    actionInk = HudPalette.AppBg;
+                }
                 using (var afill = new SolidBrush(abg)) g.FillPath(afill, apath);
-                if (!actionEnabled) using (var apen = new Pen(HudPalette.StrongBorder, 1f)) g.DrawPath(apen, apath);
+                if (aborder != Color.Transparent)
+                    using (var apen = new Pen(aborder, 1f)) g.DrawPath(apen, apath);
             }
-            DrawText(actionText, HudFontStyle.Semibold, 12.5f, actionEnabled ? HudPalette.AppBg : Theme.Faint, actionRect, StringAlignment.Center);
+            DrawText(actionText, HudFontStyle.Semibold, 12.5f, actionInk, actionRect, StringAlignment.Center);
 
             Color wbg = downPart == 3 && canOpenWeb ? HudPalette.IconActive : hoverPart == 3 && canOpenWeb ? HudPalette.IconHover : Color.Transparent;
             if (wbg != Color.Transparent) using (var wfill = new SolidBrush(wbg)) g.FillEllipse(wfill, webRect);
@@ -158,7 +184,7 @@ namespace Annex.Hud
         {
             if (selectRect.Contains(pt)) return 0;
             if (!localOnly) {
-                if (copyRect.Contains(pt) && canCopyAddress) return 1;
+                if (kvRect.Contains(pt) && canCopyAddress) return 1;
                 if (actionRect.Contains(pt) && actionEnabled) return 2;
                 if (webRect.Contains(pt) && canOpenWeb) return 3;
             }
@@ -173,7 +199,7 @@ namespace Annex.Hud
                 hoverPart = p;
                 Cursor = p >= 0 ? Cursors.Hand : Cursors.Default;
                 RepaintLayered();
-                if (p == 1) tip.ShowFor(LogicalToScreen(new PointF(copyRect.X + copyRect.Width / 2f, copyRect.Y)), copyFlashed ? "Copied" : "Copy client address", null, false, false, OverlayScale);
+                if (p == 1) tip.ShowFor(LogicalToScreen(new PointF(kvRect.X + kvRect.Width / 2f, kvRect.Y)), copyFlashed ? "Copied" : "Copy client address", null, false, false, OverlayScale);
                 else if (p == 3) tip.ShowFor(LogicalToScreen(new PointF(webRect.Right, webRect.Y)), webPort > 0 ? ("Open Web UI (" + webPort + ")") : "Open Web UI", null, false, true, OverlayScale);
                 else tip.HideTip();
             }
@@ -227,6 +253,7 @@ namespace Annex.Hud
     // Guest resolution opens the shared rounded DropdownForm beside/below Row 0.
     sealed class MorePopoverForm : HudForm
     {
+        readonly Timer resHoverTimer = new Timer { Interval = 150 };
         string resMeta = "1080p";
         bool resMenuOpen;
         bool canReconnect, canEndSession;
@@ -235,19 +262,39 @@ namespace Annex.Hud
 
         protected override Padding ShadowPad { get { return new Padding(32, 22, 32, 42); } }
 
-        public event EventHandler ResolutionMenuRequested, ReconnectClicked, SetupClicked, EndSessionClicked;
+        public event EventHandler ResolutionMenuRequested, ResolutionHoverOpened, ReconnectClicked, SetupClicked, EndSessionClicked;
+
+        public MorePopoverForm()
+        {
+            resHoverTimer.Tick += delegate {
+                resHoverTimer.Stop();
+                if (Visible && hoverRow == 0 && !resMenuOpen && ResolutionHoverOpened != null)
+                    ResolutionHoverOpened(this, EventArgs.Empty);
+            };
+        }
 
         public bool ResolutionMenuOpen
         {
             get { return resMenuOpen; }
-            set { if (resMenuOpen == value) return; resMenuOpen = value; RepaintLayered(); }
+            set {
+                if (resMenuOpen == value) return;
+                resMenuOpen = value;
+                if (resMenuOpen) resHoverTimer.Stop();
+                RepaintLayered();
+            }
         }
 
         public void Configure(int desktopW, int desktopH, bool reconnectEnabled, bool endEnabled)
         {
-            resMeta = desktopH == 720 ? "720p" : desktopH == 1080 ? "1080p" : desktopH == 1440 ? "1440p" : (desktopW + "x" + desktopH);
+            if (desktopW == 1280 && desktopH == 720) resMeta = "720p";
+            else if (desktopW == 1920 && desktopH == 1080) resMeta = "1080p";
+            else if (desktopW == 2560 && desktopH == 1440) resMeta = "1440p";
+            else if (desktopW == 3840 && desktopH == 2160) resMeta = "4K";
+            else resMeta = desktopW + "\u00D7" + desktopH;
             canReconnect = reconnectEnabled;
             canEndSession = endEnabled;
+            if (hoverRow >= 0 && !IsRowEnabled(hoverRow)) hoverRow = -1;
+            if (downRow >= 0 && !IsRowEnabled(downRow)) downRow = -1;
             RepaintLayered();
         }
 
@@ -284,7 +331,7 @@ namespace Annex.Hud
                 g.DrawLine(pen, pad + 6f, y, size.Width - pad - 6f, y);
             y += 5f;
 
-            DrawMenuRow(g, 3, new RectangleF(pad, y, w, rowH), HudGlyph.None, "End session", null, canEndSession, true, false, false);
+            DrawMenuRow(g, 3, new RectangleF(pad, y, w, rowH), HudGlyph.Power, "End session", null, canEndSession, true, false, false);
         }
 
         void DrawMenuRow(Graphics g, int index, RectangleF r, HudGlyph glyph, string text, string meta, bool enabled, bool danger, bool showChevron, bool active)
@@ -298,23 +345,25 @@ namespace Annex.Hud
             }
             Color ink = !enabled ? Theme.Faint : danger ? Theme.Bad : Theme.Text;
             float left = r.X + 10f;
-            if (!danger) {
-                var ib = new RectangleF(left, r.Y + (r.Height - 14f) / 2f, 14f, 14f);
-                if (glyph != HudGlyph.None)
-                    HudIcons.Draw(g, glyph, ib, enabled ? Theme.Muted : Theme.Faint, false);
-                left += 22f;
+            var ib = new RectangleF(left, r.Y + (r.Height - 14f) / 2f, 14f, 14f);
+            if (glyph != HudGlyph.None) {
+                Color iconColor = !enabled ? Theme.Faint : danger ? Theme.Bad : Theme.Muted;
+                HudIcons.Draw(g, glyph, ib, iconColor, false);
             }
-            float rightReserve = showChevron ? 64f : (meta != null ? 54f : 8f);
+            left += 22f;
+
+            float metaW = !string.IsNullOrEmpty(meta) ? HudText.Measure(meta, HudFontStyle.Mono, 11f).Width : 0f;
+            float metaRight = showChevron ? 22f : 10f;
+            float rightReserve = metaW > 0f ? (metaRight + metaW + 8f) : (showChevron ? 24f : 8f);
             DrawText(text, danger ? HudFontStyle.Semibold : HudFontStyle.Ui, danger ? 12f : 12.5f, ink,
-                new RectangleF(left, r.Y, r.Right - left - rightReserve, r.Height), StringAlignment.Near, true);
+                new RectangleF(left, r.Y, Math.Max(0f, r.Right - left - rightReserve), r.Height), StringAlignment.Near, true);
 
             if (!string.IsNullOrEmpty(meta)) {
-                float metaRight = showChevron ? 22f : 10f;
-                DrawText(meta, HudFontStyle.Mono, 11f, Theme.Faint, new RectangleF(r.X, r.Y, r.Width - metaRight, r.Height), StringAlignment.Far);
+                DrawText(meta, HudFontStyle.Mono, 11f, enabled ? Theme.Muted : Theme.Faint, new RectangleF(r.X, r.Y, r.Width - metaRight, r.Height), StringAlignment.Far);
             }
             if (showChevron) {
                 var cb = new RectangleF(r.Right - 18f, r.Y + (r.Height - 11f) / 2f, 11f, 11f);
-                HudIcons.Draw(g, HudGlyph.ChevronRight, cb, Theme.Faint, false);
+                HudIcons.Draw(g, HudGlyph.ChevronRight, cb, hov ? Theme.Muted : Theme.Faint, false);
             }
         }
 
@@ -333,6 +382,60 @@ namespace Annex.Hud
             return -1;
         }
 
+        void ActivateRow(int fire)
+        {
+            resHoverTimer.Stop();
+            if (fire == 0) {
+                RepaintLayered();
+                if (ResolutionMenuRequested != null) ResolutionMenuRequested(this, EventArgs.Empty);
+                return;
+            }
+            HideOverlay();
+            if (fire == 1 && ReconnectClicked != null) ReconnectClicked(this, EventArgs.Empty);
+            else if (fire == 2 && SetupClicked != null) SetupClicked(this, EventArgs.Empty);
+            else if (fire == 3 && EndSessionClicked != null) EndSessionClicked(this, EventArgs.Empty);
+        }
+
+        public bool HandleKey(Keys key)
+        {
+            if (key == Keys.Down || key == Keys.Up) {
+                resHoverTimer.Stop();
+                int count = rowRects.Length;
+                int step = key == Keys.Down ? 1 : -1;
+                int start = hoverRow >= 0 && hoverRow < count
+                    ? (hoverRow + step + count) % count
+                    : (key == Keys.Down ? 0 : count - 1);
+                for (int k = 0; k < count; k++) {
+                    int cand = (start + k * step + count) % count;
+                    if (IsRowEnabled(cand)) {
+                        hoverRow = cand;
+                        downRow = -1;
+                        RepaintLayered();
+                        return true;
+                    }
+                }
+                return false;
+            }
+            if (key == Keys.Right) {
+                if (hoverRow == 0 && IsRowEnabled(0)) {
+                    resHoverTimer.Stop();
+                    if (ResolutionMenuRequested != null) ResolutionMenuRequested(this, EventArgs.Empty);
+                    return true;
+                }
+                return false;
+            }
+            if (key == Keys.Enter || key == Keys.Space) {
+                if (hoverRow >= 0 && IsRowEnabled(hoverRow)) {
+                    int fire = hoverRow;
+                    downRow = -1;
+                    ActivateRow(fire);
+                    return true;
+                }
+                return false;
+            }
+            return false;
+        }
+
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
@@ -340,12 +443,19 @@ namespace Annex.Hud
             if (idx != hoverRow) {
                 hoverRow = idx;
                 Cursor = idx >= 0 ? Cursors.Hand : Cursors.Default;
+                if (idx == 0 && !resMenuOpen) {
+                    resHoverTimer.Stop();
+                    resHoverTimer.Start();
+                } else {
+                    resHoverTimer.Stop();
+                }
                 RepaintLayered();
             }
         }
 
         protected override void OnOverlayHidden()
         {
+            resHoverTimer.Stop();
             if (hoverRow >= 0 || downRow >= 0) {
                 hoverRow = downRow = -1;
                 Cursor = Cursors.Default;
@@ -356,6 +466,7 @@ namespace Annex.Hud
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
+            resHoverTimer.Stop();
             hoverRow = downRow = -1;
             RepaintLayered();
         }
@@ -363,26 +474,28 @@ namespace Annex.Hud
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Left) { downRow = HitRow(PointToLogical(e.Location)); RepaintLayered(); }
+            if (e.Button == MouseButtons.Left) {
+                resHoverTimer.Stop();
+                downRow = HitRow(PointToLogical(e.Location));
+                RepaintLayered();
+            }
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            resHoverTimer.Stop();
             int hit = HitRow(PointToLogical(e.Location));
             int fire = (e.Button == MouseButtons.Left && downRow >= 0 && hit == downRow) ? hit : -1;
             downRow = -1;
             if (fire < 0) { RepaintLayered(); return; }
+            ActivateRow(fire);
+        }
 
-            if (fire == 0) {
-                RepaintLayered();
-                if (ResolutionMenuRequested != null) ResolutionMenuRequested(this, EventArgs.Empty);
-                return;
-            }
-            HideOverlay();
-            if (fire == 1 && ReconnectClicked != null) ReconnectClicked(this, EventArgs.Empty);
-            else if (fire == 2 && SetupClicked != null) SetupClicked(this, EventArgs.Empty);
-            else if (fire == 3 && EndSessionClicked != null) EndSessionClicked(this, EventArgs.Empty);
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) resHoverTimer.Dispose();
+            base.Dispose(disposing);
         }
     }
 
@@ -489,15 +602,52 @@ namespace Annex.Hud
                     HudIcons.Draw(g, HudGlyph.Check, cb, Theme.Accent, false);
                 }
                 float textLeft = r.X + 28f;
-                float rightReserve = !string.IsNullOrEmpty(item.Meta) ? 54f : 10f;
+                float metaW = !string.IsNullOrEmpty(item.Meta) ? HudText.Measure(item.Meta, HudFontStyle.Mono, 11f).Width : 0f;
+                float rightReserve = metaW > 0f ? (metaW + 20f) : 10f;
                 Color ink = !item.Enabled ? Theme.Faint : item.Checked ? HudPalette.PureWhite : Theme.Text;
-                DrawText(item.Label, HudFontStyle.Ui, 12f, ink, new RectangleF(textLeft, r.Y, r.Right - textLeft - rightReserve, r.Height), StringAlignment.Near, true);
+                DrawText(item.Label, HudFontStyle.Ui, 12f, ink, new RectangleF(textLeft, r.Y, Math.Max(0f, r.Right - textLeft - rightReserve), r.Height), StringAlignment.Near, true);
 
                 if (!string.IsNullOrEmpty(item.Meta)) {
-                    DrawText(item.Meta, HudFontStyle.Mono, 11f, item.Checked ? Theme.Accent : Theme.Faint, new RectangleF(r.X, r.Y, r.Width - 10f, r.Height), StringAlignment.Far);
+                    DrawText(item.Meta, HudFontStyle.Mono, 11f, !item.Enabled ? Theme.Faint : item.Checked ? Theme.Accent : Theme.Muted, new RectangleF(r.X, r.Y, r.Width - 10f, r.Height), StringAlignment.Far);
                 }
                 y += rowH;
             }
+        }
+
+        public bool HandleKey(Keys key)
+        {
+            if (key == Keys.Left) {
+                HideOverlay();
+                return true;
+            }
+            if (entries.Count == 0) return false;
+            if (key == Keys.Down || key == Keys.Up) {
+                int step = key == Keys.Down ? 1 : -1;
+                int start = hoverIndex >= 0 && hoverIndex < entries.Count
+                    ? (hoverIndex + step + entries.Count) % entries.Count
+                    : (key == Keys.Down ? 0 : entries.Count - 1);
+                for (int k = 0; k < entries.Count; k++) {
+                    int cand = (start + k * step + entries.Count) % entries.Count;
+                    if (entries[cand].Enabled) {
+                        hoverIndex = cand;
+                        downIndex = -1;
+                        RepaintLayered();
+                        return true;
+                    }
+                }
+                return false;
+            }
+            if (key == Keys.Enter || key == Keys.Space) {
+                if (hoverIndex >= 0 && hoverIndex < entries.Count && entries[hoverIndex].Enabled) {
+                    Action callback = entries[hoverIndex].OnClick;
+                    downIndex = -1;
+                    HideOverlay();
+                    if (callback != null) callback();
+                    return true;
+                }
+                return false;
+            }
+            return false;
         }
 
         int HitRow(PointF pt)
@@ -557,6 +707,7 @@ namespace Annex.Hud
     {
         public string Id = "";
         public string Name = "";
+        public string Path = "";
     }
 
     // 248px Quick-Launch "Launch in Annex" Popover below the top Pill Dock.
@@ -564,8 +715,10 @@ namespace Annex.Hud
     {
         readonly List<QuickAppEntry> apps = new List<QuickAppEntry>();
         readonly List<RectangleF> appRects = new List<RectangleF>();
+        readonly Dictionary<string, Bitmap> iconCache = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
         RectangleF browseRect;
         string emptyMessage = "Loading apps...";
+        int totalAppCount;
         int hoverIndex = -1, downIndex = -1; // 0..apps.Count-1 = quick app, -2 = Browse footer
 
         protected override Padding ShadowPad { get { return new Padding(32, 22, 32, 42); } }
@@ -578,13 +731,36 @@ namespace Annex.Hud
         public void Configure(QuickAppEntry[] list, string statusMessage)
         {
             apps.Clear();
+            totalAppCount = 0;
             if (list != null) {
-                for (int i = 0; i < list.Length && apps.Count < 6; i++)
-                    if (list[i] != null && !string.IsNullOrEmpty(list[i].Name)) apps.Add(list[i]);
+                for (int i = 0; i < list.Length; i++) {
+                    if (list[i] != null && !string.IsNullOrEmpty(list[i].Name)) {
+                        totalAppCount++;
+                        if (apps.Count < 6) apps.Add(list[i]);
+                    }
+                }
             }
             emptyMessage = string.IsNullOrEmpty(statusMessage) ? "No apps discovered yet" : statusMessage;
             hoverIndex = downIndex = -1;
             RepaintLayered();
+        }
+
+        Bitmap GetAppIcon(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return null;
+            Bitmap cached;
+            if (iconCache.TryGetValue(path, out cached)) return cached;
+            if (!File.Exists(path)) return null;
+            Bitmap bmp = null;
+            try {
+                using (Icon icon = Icon.ExtractAssociatedIcon(path)) {
+                    if (icon != null) bmp = icon.ToBitmap();
+                }
+            } catch {
+                bmp = null;
+            }
+            iconCache[path] = bmp;
+            return bmp;
         }
 
         float EmptyBlockHeight()
@@ -631,9 +807,22 @@ namespace Annex.Hud
                         using (var rfill = new SolidBrush(downIndex == i ? HudPalette.IconActive : HudPalette.Hover))
                             g.FillPath(rfill, rpath);
                     }
-                    var ib = new RectangleF(r.X + 10f, r.Y + (r.Height - 14f) / 2f, 14f, 14f);
-                    HudIcons.Draw(g, HudGlyph.AppWindow, ib, hoverIndex == i ? Theme.Accent : Theme.Muted, false);
-                    DrawText(apps[i].Name, HudFontStyle.Ui, 12.5f, Theme.Text, new RectangleF(ib.Right + 8f, r.Y, r.Right - ib.Right - 14f, r.Height), StringAlignment.Near, true);
+                    Bitmap appIcon = GetAppIcon(apps[i].Path);
+                    if (appIcon != null) {
+                        var ib = new RectangleF(r.X + 9f, r.Y + (r.Height - 16f) / 2f, 16f, 16f);
+                        InterpolationMode prevInterp = g.InterpolationMode;
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        try {
+                            g.DrawImage(appIcon, ib);
+                        } finally {
+                            g.InterpolationMode = prevInterp;
+                        }
+                    } else {
+                        var ib = new RectangleF(r.X + 10f, r.Y + (r.Height - 14f) / 2f, 14f, 14f);
+                        HudIcons.Draw(g, HudGlyph.AppWindow, ib, hoverIndex == i ? Theme.Accent : Theme.Muted, false);
+                    }
+                    float textLeft = r.X + 33f;
+                    DrawText(apps[i].Name, HudFontStyle.Ui, 12.5f, Theme.Text, new RectangleF(textLeft, r.Y, r.Right - textLeft - 10f, r.Height), StringAlignment.Near, true);
                     y += rowH;
                 }
             }
@@ -649,9 +838,44 @@ namespace Annex.Hud
                 using (var rfill = new SolidBrush(downIndex == -2 ? HudPalette.IconActive : HudPalette.Hover))
                     g.FillPath(rfill, rpath);
             }
-            DrawText("All apps / Browse...", HudFontStyle.Semibold, 12f, Theme.Accent, new RectangleF(browseRect.X + 10f, browseRect.Y, browseRect.Width - 28f, browseRect.Height));
+            string footerText = totalAppCount > apps.Count ? ("All apps (" + totalAppCount + ")...") : "All apps / Browse...";
+            DrawText(footerText, HudFontStyle.Semibold, 12f, Theme.Accent, new RectangleF(browseRect.X + 10f, browseRect.Y, browseRect.Width - 28f, browseRect.Height));
             var chev = new RectangleF(browseRect.Right - 18f, browseRect.Y + (browseRect.Height - 11f) / 2f, 11f, 11f);
             HudIcons.Draw(g, HudGlyph.ChevronRight, chev, Theme.Accent, false);
+        }
+
+        public bool HandleKey(Keys key)
+        {
+            if (key == Keys.Down || key == Keys.Up) {
+                int totalSlots = apps.Count + 1;
+                int pos = (hoverIndex >= 0 && hoverIndex < apps.Count) ? hoverIndex : (hoverIndex == -2 ? apps.Count : -1);
+                int nextPos;
+                if (key == Keys.Down)
+                    nextPos = pos < 0 ? 0 : (pos + 1) % totalSlots;
+                else
+                    nextPos = pos < 0 ? (totalSlots - 1) : (pos + totalSlots - 1) % totalSlots;
+                hoverIndex = nextPos == apps.Count ? -2 : nextPos;
+                downIndex = -1;
+                RepaintLayered();
+                return true;
+            }
+            if (key == Keys.Enter || key == Keys.Space) {
+                if (hoverIndex == -2) {
+                    downIndex = -1;
+                    HideOverlay();
+                    if (BrowseAllClicked != null) BrowseAllClicked(this, EventArgs.Empty);
+                    return true;
+                }
+                if (hoverIndex >= 0 && hoverIndex < apps.Count) {
+                    string appId = apps[hoverIndex].Id;
+                    downIndex = -1;
+                    HideOverlay();
+                    if (AppLaunched != null) AppLaunched(appId);
+                    return true;
+                }
+                return false;
+            }
+            return false;
         }
 
         int Hit(PointF pt)
@@ -708,6 +932,17 @@ namespace Annex.Hud
             } else if (fire >= 0 && fire < apps.Count) {
                 if (AppLaunched != null) AppLaunched(apps[fire].Id);
             }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) {
+                foreach (Bitmap bmp in iconCache.Values) {
+                    if (bmp != null) bmp.Dispose();
+                }
+                iconCache.Clear();
+            }
+            base.Dispose(disposing);
         }
     }
 }
