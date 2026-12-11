@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 
 namespace Annex.Hud
 {
-    enum HudFontStyle { Ui, Semibold, Mono }
+    enum HudFontStyle { Ui, Semibold, Mono, Display }
 
     struct HudTextCall
     {
@@ -28,28 +28,50 @@ namespace Annex.Hud
         public float Scale;
     }
 
-    // Pixel-unit font cache: uses true Segoe UI Semibold (Regular, never faux-bold)
-    // and Cascadia Mono -> Consolas, paired with StringFormat.GenericTypographic so HUD text matches CSS 1:1.
+    // Pixel-unit font cache: prefers Windows 11 Segoe UI Variable Text/Display with clean
+    // Segoe UI Semibold/Regular fallbacks and Cascadia Mono -> Consolas, paired with
+    // StringFormat.GenericTypographic so HUD text matches CSS 1:1.
     static class HudFonts
     {
         static readonly Dictionary<string, Font> cache = new Dictionary<string, Font>();
-        static readonly string uiFamily = "Segoe UI";
-        static readonly string semiboldFamily = PickInstalled("Segoe UI Semibold", "Segoe UI");
+        public static readonly string UiFamily = PickInstalled("Segoe UI Variable Text", "Segoe UI");
+        public static readonly string DisplayFamily = PickInstalled("Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI");
+        static readonly string semiboldFamily = PickInstalled("Segoe UI Variable Text Semibold", "Segoe UI Semibold", "Segoe UI");
+        static readonly string displayGdiFamily = PickInstalled("Segoe UI Variable Display Semib", "Segoe UI Variable Display", "Segoe UI Variable Text Semibold", "Segoe UI Semibold", "Segoe UI");
         public static readonly string MonoFamily = PickInstalled("Cascadia Mono", "Consolas");
 
-        static string PickInstalled(string preferred, string fallback)
+        static string PickInstalled(params string[] candidates)
         {
-            try { using (var probe = new FontFamily(preferred)) return probe.Name; }
-            catch { return fallback; }
+            if (candidates != null) {
+                for (int i = 0; i < candidates.Length; i++) {
+                    string name = candidates[i];
+                    if (string.IsNullOrEmpty(name)) continue;
+                    try { using (var probe = new FontFamily(name)) return probe.Name; }
+                    catch { }
+                }
+            }
+            return "Segoe UI";
         }
 
-        public static Font Ui(float cssPx, float scale = 1f) { return Get(uiFamily, cssPx, FontStyle.Regular, scale); }
+        public static Font Ui(float cssPx, float scale = 1f) { return Get(UiFamily, cssPx, FontStyle.Regular, scale); }
         public static Font Semibold(float cssPx, float scale = 1f)
         {
-            FontStyle st = semiboldFamily.IndexOf("Semibold", StringComparison.OrdinalIgnoreCase) >= 0 ? FontStyle.Regular : FontStyle.Bold;
+            FontStyle st = semiboldFamily.IndexOf("Semib", StringComparison.OrdinalIgnoreCase) >= 0 ? FontStyle.Regular : FontStyle.Bold;
             return Get(semiboldFamily, cssPx, st, scale);
         }
+        public static Font Display(float cssPx, float scale = 1f)
+        {
+            FontStyle st = displayGdiFamily.IndexOf("Semib", StringComparison.OrdinalIgnoreCase) >= 0 ? FontStyle.Regular : FontStyle.Bold;
+            return Get(displayGdiFamily, cssPx, st, scale);
+        }
         public static Font Mono(float cssPx, float scale = 1f) { return Get(MonoFamily, cssPx, FontStyle.Regular, scale); }
+        public static Font ForStyle(HudFontStyle style, float cssPx, float scale = 1f)
+        {
+            if (style == HudFontStyle.Display) return Display(cssPx, scale);
+            if (style == HudFontStyle.Semibold) return Semibold(cssPx, scale);
+            if (style == HudFontStyle.Mono) return Mono(cssPx, scale);
+            return Ui(cssPx, scale);
+        }
 
         public static Font Get(string family, float cssPx, FontStyle style)
         {
@@ -407,12 +429,14 @@ namespace Annex.Hud
 
         static string FamilyFor(HudFontStyle style)
         {
-            return style == HudFontStyle.Mono ? HudFonts.MonoFamily : "Segoe UI";
+            if (style == HudFontStyle.Mono) return HudFonts.MonoFamily;
+            if (style == HudFontStyle.Display) return HudFonts.DisplayFamily;
+            return HudFonts.UiFamily;
         }
 
         static uint WeightFor(HudFontStyle style)
         {
-            return style == HudFontStyle.Semibold ? 600u : 400u;
+            return (style == HudFontStyle.Semibold || style == HudFontStyle.Display) ? 600u : 400u;
         }
 
         static IntPtr GetFormat(HudFontStyle style, float pxSize, StringAlignment hAlign, StringAlignment vAlign, bool ellipsis, bool wrap = false)
@@ -424,8 +448,19 @@ namespace Annex.Hud
             IntPtr cached;
             if (formatCache.TryGetValue(key, out cached)) return cached;
 
+            string family = FamilyFor(style);
+            uint weight = WeightFor(style);
             IntPtr pFmt = IntPtr.Zero;
-            int hr = dwFactory.CreateTextFormat(FamilyFor(style), IntPtr.Zero, WeightFor(style), 0, 5, rounded, "en-us", out pFmt);
+            int hr = dwFactory.CreateTextFormat(family, IntPtr.Zero, weight, 0, 5, rounded, "en-us", out pFmt);
+            if ((hr != 0 || pFmt == IntPtr.Zero) && style == HudFontStyle.Display
+                && !string.Equals(family, HudFonts.UiFamily, StringComparison.OrdinalIgnoreCase)) {
+                pFmt = IntPtr.Zero;
+                hr = dwFactory.CreateTextFormat(HudFonts.UiFamily, IntPtr.Zero, weight, 0, 5, rounded, "en-us", out pFmt);
+            }
+            if ((hr != 0 || pFmt == IntPtr.Zero) && !string.Equals(family, "Segoe UI", StringComparison.OrdinalIgnoreCase)) {
+                pFmt = IntPtr.Zero;
+                hr = dwFactory.CreateTextFormat("Segoe UI", IntPtr.Zero, weight, 0, 5, rounded, "en-us", out pFmt);
+            }
             if (hr != 0 || pFmt == IntPtr.Zero) return IntPtr.Zero;
             IDWriteTextFormat fmt = null;
             try {
@@ -492,7 +527,7 @@ namespace Annex.Hud
                     }
                 }
             }
-            Font fallback = style == HudFontStyle.Semibold ? HudFonts.Semibold(cssPx) : style == HudFontStyle.Mono ? HudFonts.Mono(cssPx) : HudFonts.Ui(cssPx);
+            Font fallback = HudFonts.ForStyle(style, cssPx);
             using (var probe = new Bitmap(1, 1, PixelFormat.Format32bppPArgb))
             using (var g = Graphics.FromImage(probe)) {
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
@@ -523,7 +558,7 @@ namespace Annex.Hud
                     }
                 }
             }
-            Font fallback = style == HudFontStyle.Semibold ? HudFonts.Semibold(cssPx) : style == HudFontStyle.Mono ? HudFonts.Mono(cssPx) : HudFonts.Ui(cssPx);
+            Font fallback = HudFonts.ForStyle(style, cssPx);
             using (var probe = new Bitmap(1, 1, PixelFormat.Format32bppPArgb))
             using (var g = Graphics.FromImage(probe)) {
                 return g.MeasureString(text, fallback, (int)Math.Ceiling(maxLogicalWidth)).Height + 2f;
@@ -612,9 +647,7 @@ namespace Annex.Hud
                 for (int i = 0; i < calls.Count; i++) {
                     HudTextCall call = calls[i];
                     if (string.IsNullOrEmpty(call.Text)) continue;
-                    Font f = call.Style == HudFontStyle.Semibold ? HudFonts.Semibold(call.CssPx, s)
-                        : call.Style == HudFontStyle.Mono ? HudFonts.Mono(call.CssPx, s)
-                        : HudFonts.Ui(call.CssPx, s);
+                    Font f = HudFonts.ForStyle(call.Style, call.CssPx, s);
                     var r = new RectangleF((call.LogicalRect.X + ox) * s, (call.LogicalRect.Y + oy) * s,
                         call.LogicalRect.Width * s, call.LogicalRect.Height * s);
                     float textScale = call.Scale > 0.01f ? call.Scale : 1f;
