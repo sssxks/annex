@@ -54,20 +54,30 @@ namespace Annex.Core
         }
     }
 
-    sealed class HostPromptPolicy
+    sealed class HostAutoStartPolicy
     {
         uint child;
-        bool asked;
+        bool handled;
         string selection;
-        public bool ShouldAsk(uint session, HostState state, bool connected)
-        { return ShouldAsk(session, "legacy", state, connected); }
-        public bool ShouldAsk(uint session, string selected, HostState state, bool connected)
+
+        public bool ShouldStart(uint session, HostState state, bool connected)
+        { return ShouldStart(session, "legacy", state, connected); }
+
+        public bool ShouldStart(uint session, string selected, HostState state, bool connected)
         {
-            if (session != child || selected != selection) { child = session; selection = selected; asked = false; }
-            if (state == HostState.Running) asked = false;
-            if (!connected || session == 0 || string.IsNullOrEmpty(selected) || selected == HostSelection.NoneId || state != HostState.Stopped || asked) return false;
-            asked = true;
+            if (session != child || selected != selection) { child = session; selection = selected; handled = false; }
+            if (state == HostState.Running) { handled = true; return false; }
+            if (!connected || session == 0 || string.IsNullOrEmpty(selected) || selected == HostSelection.NoneId || state != HostState.Stopped || handled) return false;
+            handled = true;
             return true;
+        }
+
+        public void Suppress(uint session, string selected)
+        {
+            if (session == 0 || string.IsNullOrEmpty(selected)) return;
+            child = session;
+            selection = selected;
+            handled = true;
         }
     }
 
@@ -231,10 +241,10 @@ namespace Annex.Core
     {
         AgentOperation active;
         AgentOperation queued;
-        bool pendingConfirm;
+        bool pendingAutoStart;
 
         public bool IsBusy { get { return active != null; } }
-        public bool PendingConfirm { get { return pendingConfirm; } }
+        public bool PendingAutoStart { get { return pendingAutoStart; } }
 
         public bool TryBegin(AgentOperation op)
         {
@@ -246,8 +256,8 @@ namespace Annex.Core
             return false;
         }
 
-        public void DeferConfirm() { pendingConfirm = true; }
-        public bool TakeConfirm() { bool v = pendingConfirm; pendingConfirm = false; return v; }
+        public void DeferAutoStart() { pendingAutoStart = true; }
+        public bool TakeAutoStart() { bool v = pendingAutoStart; pendingAutoStart = false; return v; }
 
         public AgentOperation Finish()
         {
@@ -260,7 +270,7 @@ namespace Annex.Core
         public void ClearPending()
         {
             queued = null;
-            pendingConfirm = false;
+            pendingAutoStart = false;
         }
     }
 }

@@ -16,7 +16,7 @@ namespace Annex.App
         readonly LauncherWindow window;
         readonly AgentClient client;
         readonly SessionRequestGate requests = new SessionRequestGate();
-        readonly HostPromptPolicy prompts = new HostPromptPolicy();
+        readonly HostAutoStartPolicy autoStart = new HostAutoStartPolicy();
         readonly AgentRpcQueue rpc = new AgentRpcQueue();
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly Timer timer = new Timer { Interval = 2000 };
@@ -35,7 +35,7 @@ namespace Annex.App
         int modalDepth;
         string password;
         string graphicsNotice;
-        string selection = "", selectedName = "host";
+        string selection = "";
         AgentHost[] knownHosts = new AgentHost[0];
         AgentApp[] knownApps = new AgentApp[0];
         AppWindow appWindow;
@@ -104,10 +104,13 @@ namespace Annex.App
             window.CancelConnectRequested += delegate { CancelConnect(); };
             window.ReconnectRequested += delegate { Reconnect(); };
             window.InputModeChanged += allow => { if (ocx != null && State() == 1) RdpInputSettings.Apply(ocx, allow); };
-            window.StartHostRequested += delegate { ConfirmStart(); };
+            window.StartHostRequested += delegate { StartHost(); };
             window.StopHostRequested += delegate {
-                if (!string.IsNullOrEmpty(selection) && selection != HostSelection.NoneId && StillConnected(ActiveChild))
+                uint target = ActiveChild;
+                if (!string.IsNullOrEmpty(selection) && selection != HostSelection.NoneId && StillConnected(target)) {
+                    autoStart.Suppress(target, selection);
                     DispatchAgent(AgentOperation.Host(new AgentRequest { Command = "STOP_HOST", SelectionId = selection }, false));
+                }
             };
             window.SettingsRequested += delegate {
                 string url = LauncherPolicy.SettingsUrl(host);
@@ -687,7 +690,7 @@ namespace Annex.App
             }
             if (phase.IsEnding || window.IsDisposed) return;
             if (next != null) { DispatchAgent(next); return; }
-            if (rpc.TakeConfirm()) ConfirmStart();
+            if (rpc.TakeAutoStart()) StartHost();
         }
 
         void ApplyHostReply(AgentRequest request, AgentReply result, uint requestedChild)
@@ -697,9 +700,8 @@ namespace Annex.App
                 result.Hosts = knownHosts;
             if (agentDown && string.IsNullOrEmpty(result.SelectionId) && !string.IsNullOrEmpty(selection))
                 result.SelectionId = selection;
-            selection = result.SelectionId; requests.Select(selection); selectedName = "host";
+            selection = result.SelectionId; requests.Select(selection);
             knownHosts = result.Hosts ?? new AgentHost[0];
-            foreach (AgentHost item in knownHosts) if (item.Id == selection) selectedName = item.Name;
             var live = phase as SessionPhase.Connected;
             if (live != null && selection == HostSelection.NoneId && result.Status.State != HostState.Unavailable)
                 live.SyncedNoneChild = requestedChild;
@@ -709,25 +711,19 @@ namespace Annex.App
                 result.Diagnostic = "";
             }
             host = result.Status; window.SetDiscovery(result);
-            bool ask = (request.Command == "STATUS" || request.Command == "SELECT_HOST") && (appWindow == null || appWindow.IsDisposed) && prompts.ShouldAsk(requestedChild, selection, host.State, true);
-            if (ask) rpc.DeferConfirm();
+            if (request.Command == "STATUS" || request.Command == "SELECT_HOST") {
+                if (autoStart.ShouldStart(requestedChild, selection, host.State, true) && LauncherPolicy.CanStartHost(host, true))
+                    rpc.DeferAutoStart();
+            }
         }
 
-        void ConfirmStart()
+        void StartHost()
         {
             uint target = ActiveChild;
-            var approval = new SessionConfirmation(requests, target);
-            string approvedSelection = selection;
-            if (rpc.IsBusy && modalDepth == 0) { rpc.DeferConfirm(); return; }
-            if (string.IsNullOrEmpty(approvedSelection) || approvedSelection == HostSelection.NoneId || modalDepth > 0 || rpc.IsBusy || !approval.CanProceed(target) || !StillConnected(approval.Child) || !LauncherPolicy.CanStartHost(host, true)) return;
-            bool answer;
-            using (EnterModal())
-                answer = AnnexDialog.Ask(window, "Start " + selectedName + "?", "It runs inside the Annex desktop with its own settings and ports. Windows may ask you to approve it inside that desktop.", "Start " + selectedName, "Not now", false);
-            if (answer) {
-                if (approvedSelection == selection && approval.CanProceed(ActiveChild) && StillConnected(approval.Child))
-                    DispatchAgent(AgentOperation.Host(new AgentRequest { Command = "START_HOST", SelectionId = approvedSelection }, false));
-                else window.SetNotice("The desktop or host selection changed. Review its status and confirm startup again.");
-            }
+            string targetSelection = selection;
+            if (string.IsNullOrEmpty(targetSelection) || targetSelection == HostSelection.NoneId || !StillConnected(target) || !LauncherPolicy.CanStartHost(host, true)) return;
+            autoStart.Suppress(target, targetSelection);
+            DispatchAgent(AgentOperation.Host(new AgentRequest { Command = "START_HOST", SelectionId = targetSelection }, false));
         }
         async void DiscoverBeforeConnect() {
             try {

@@ -101,10 +101,10 @@ static class LauncherTests
                 form.SetSession("Disconnected", "", false, true); Assert(!FindButton(form, "Start Apollo").Enabled && !FindButton(form, "Open app").Enabled, "stale child actions enabled");
             }
         });
-        check("new host selection prompts once while a repeated status does not", delegate {
-            var policy = new HostPromptPolicy(); Assert(policy.ShouldAsk(7, "first", HostState.Stopped, true), "first host not prompted");
-            Assert(!policy.ShouldAsk(7, "first", HostState.Stopped, true), "decline repeated"); Assert(policy.ShouldAsk(7, "second", HostState.Stopped, true), "new host inherited decline");
-            Assert(!policy.ShouldAsk(7, HostSelection.NoneId, HostState.Stopped, true), "none selection still prompted");
+        check("new host selection auto-starts once while a repeated status does not", delegate {
+            var policy = new HostAutoStartPolicy(); Assert(policy.ShouldStart(7, "first", HostState.Stopped, true), "first host did not auto-start");
+            Assert(!policy.ShouldStart(7, "first", HostState.Stopped, true), "auto-start repeated"); Assert(policy.ShouldStart(7, "second", HostState.Stopped, true), "new host did not auto-start");
+            Assert(!policy.ShouldStart(7, HostSelection.NoneId, HostState.Stopped, true), "none selection auto-started");
         });
         check("selected host primary action stays visible at the minimum window size", delegate {
             using (var form = new LauncherWindow(false)) {
@@ -123,30 +123,36 @@ static class LauncherTests
             Assert(fake.Connections == 2 && fake.SecuredSettings2.KeyboardHookMode == 0 && diagnostic == null, "remote routing not applied before reconnect: " + diagnostic);
             RdpInputSettings.Connect(new UnsupportedInputClient(), text => diagnostic = text); Assert(diagnostic != null && diagnostic.Length <= 512, "unsupported input property hidden");
         });
-        check("stopped host asks once and decline does not repeat", delegate {
-            var prompt = new HostPromptPolicy();
-            Assert(prompt.ShouldAsk(7, HostState.Stopped, true), "initial stopped prompt missing");
-            for (int i = 0; i < 10; i++) Assert(!prompt.ShouldAsk(7, HostState.Stopped, true), "timer repeated prompt");
+        check("stopped host auto-starts once and does not loop on repeated polls", delegate {
+            var policy = new HostAutoStartPolicy();
+            Assert(policy.ShouldStart(7, HostState.Stopped, true), "initial stopped auto-start missing");
+            for (int i = 0; i < 10; i++) Assert(!policy.ShouldStart(7, HostState.Stopped, true), "timer repeated auto-start");
         });
-        check("prompt waits for a connected viewer", delegate {
-            var prompt = new HostPromptPolicy();
-            Assert(!prompt.ShouldAsk(7, HostState.Stopped, false), "prompt before viewer attached");
-            Assert(prompt.ShouldAsk(7, HostState.Stopped, true), "connection did not permit prompt");
+        check("auto-start waits for a connected viewer", delegate {
+            var policy = new HostAutoStartPolicy();
+            Assert(!policy.ShouldStart(7, HostState.Stopped, false), "auto-start before viewer attached");
+            Assert(policy.ShouldStart(7, HostState.Stopped, true), "connection did not permit auto-start");
         });
-        check("new stop after running permits a new prompt", delegate {
-            var prompt = new HostPromptPolicy();
-            prompt.ShouldAsk(7, HostState.Stopped, true);
-            Assert(!prompt.ShouldAsk(7, HostState.Running, true), "running host prompted");
-            Assert(prompt.ShouldAsk(7, HostState.Stopped, true), "new host stop ignored");
+        check("stopping an already running host does not immediately auto-restart it", delegate {
+            var policy = new HostAutoStartPolicy();
+            Assert(!policy.ShouldStart(7, "apollo", HostState.Running, true), "running host auto-started");
+            Assert(!policy.ShouldStart(7, "apollo", HostState.Stopped, true), "stopped host after running auto-restarted");
+            Assert(policy.ShouldStart(7, "sunshine", HostState.Stopped, true), "switching to another stopped host did not auto-start");
         });
-        check("different child gets an independent stopped prompt", delegate {
-            var prompt = new HostPromptPolicy(); prompt.ShouldAsk(7, HostState.Stopped, true);
-            Assert(prompt.ShouldAsk(8, HostState.Stopped, true), "new session inherited old decline");
+        check("Suppress prevents auto-start for the current session and selection", delegate {
+            var policy = new HostAutoStartPolicy();
+            policy.Suppress(7, "apollo");
+            Assert(!policy.ShouldStart(7, "apollo", HostState.Stopped, true), "suppressed host still auto-started");
+            Assert(policy.ShouldStart(8, "apollo", HostState.Stopped, true), "new session inherited suppression");
+        });
+        check("different child gets an independent auto-start", delegate {
+            var policy = new HostAutoStartPolicy(); policy.ShouldStart(7, HostState.Stopped, true);
+            Assert(policy.ShouldStart(8, HostState.Stopped, true), "new session inherited old auto-start state");
         });
         check("uncertain and missing hosts never offer start", delegate {
             foreach (HostState state in new[] { HostState.Waiting, HostState.Checking, HostState.Unknown, HostState.Unavailable, HostState.Missing, HostState.Starting, HostState.Running }) {
                 Assert(!LauncherPolicy.CanStartHost(new HostSnapshot(state, "", 48989), true), "unsafe start offered for " + state);
-                Assert(!new HostPromptPolicy().ShouldAsk(7, state, true), "unsafe automatic prompt for " + state);
+                Assert(!new HostAutoStartPolicy().ShouldStart(7, state, true), "unsafe automatic start for " + state);
             }
         });
         check("start requires connection and a validated configuration port", delegate {
@@ -620,9 +626,9 @@ static class LauncherTests
             Assert(!queue.TryBegin(AgentOperation.QuickAppsRefresh()), "refresh should queue when slot is empty");
             AgentOperation refresh = queue.Finish();
             Assert(refresh != null && refresh.Kind == AgentOpKind.QuickAppsRefresh, "queued QuickAppsRefresh was dropped");
-            queue.DeferConfirm();
+            queue.DeferAutoStart();
             queue.ClearPending();
-            Assert(!queue.TakeConfirm(), "ClearPending must drop deferred confirmation");
+            Assert(!queue.TakeAutoStart(), "ClearPending must drop deferred auto-start");
             Assert(object.ReferenceEquals(LauncherPolicy.LocalOnlySnapshot(), LauncherPolicy.LocalOnlySnapshot()), "LocalOnlySnapshot should reuse a cached instance");
         });
         check("MorePopoverForm formats ultrawide resolution accurately and DropdownForm HandleKey navigates and closes", delegate {
