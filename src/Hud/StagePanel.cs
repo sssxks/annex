@@ -58,6 +58,11 @@ namespace Annex.Hud
             return !string.IsNullOrEmpty(ActionLabel) && !IsBooting && actionBounds.Contains(clientPt);
         }
 
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            // OnPaint fills the entire surface via stageSurface; skipping the default erase pass prevents flicker.
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             if (Width <= 0 || Height <= 0) return;

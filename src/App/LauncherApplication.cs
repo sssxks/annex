@@ -38,7 +38,7 @@ namespace Annex.App
         AgentHost[] knownHosts = new AgentHost[0];
         AgentApp[] knownApps = new AgentApp[0];
         AppWindow appWindow;
-        bool explicitExit, settingUp, installing;
+        bool explicitExit, settingUp, installing, loginComplete;
         HostSnapshot host = new HostSnapshot(HostState.Waiting, "Start the Annex desktop to check its Sunshine instance.", 0);
 
         uint ActiveChild { get { var live = phase as SessionPhase.Connected; return live != null ? live.Child : 0; } }
@@ -164,9 +164,13 @@ namespace Annex.App
                 switch (phase.Kind) {
                     case PhaseKind.Connected: {
                         var live = (SessionPhase.Connected)phase;
-                        if (live.ViewerShown && State() != 1) {
+                        int st = State();
+                        if (live.ViewerShown && st != 1) {
                             live.ViewerShown = false;
+                            loginComplete = false;
                             window.ShowGuidance("One moment...", "Checking the Annex desktop.");
+                        } else if (!live.ViewerShown && st == 1 && IsViewerReadyToReveal(live, clock.ElapsedMilliseconds)) {
+                            RevealConnectedViewer(live);
                         }
                         break;
                     }
@@ -339,6 +343,7 @@ namespace Annex.App
                 unverified = true;
             }
             disconnectReason = 0;
+            loginComplete = false;
             phase = new SessionPhase.Connecting(clock.ElapsedMilliseconds, unverified, reclaimedOrphan);
             try {
                 if (rdp == null) {
@@ -349,12 +354,26 @@ namespace Annex.App
                     catch (Exception ex) { AppLog.Write("credential prompt setting: " + ex.Message); }
                     try {
                         disconnectEvents = new AxHost.ConnectionPointCookie(ocx, new RdpEventSink(
-                            reason => { disconnectReason = reason; AppLog.Write("viewer disconnect reason " + reason); },
+                            reason => { disconnectReason = reason; loginComplete = false; AppLog.Write("viewer disconnect reason " + reason); },
                             (w, h) => {
                                 if (window.IsDisposed || !window.IsHandleCreated || rdp == null) return;
                                 rdp.RefreshSmartSizing();
                                 window.BeginInvoke(new Action(delegate {
                                     if (!window.IsDisposed && rdp != null) rdp.RefreshSmartSizing();
+                                }));
+                            },
+                            delegate {
+                                loginComplete = true;
+                                if (window.IsDisposed || !window.IsHandleCreated) return;
+                                window.BeginInvoke(new Action(delegate {
+                                    if (window.IsDisposed || State() != 1) return;
+                                    if (phase.Kind == PhaseKind.Connecting || phase.Kind == PhaseKind.Reconnecting) {
+                                        Poll();
+                                        return;
+                                    }
+                                    var live = phase as SessionPhase.Connected;
+                                    if (live != null && !live.ViewerShown)
+                                        RevealConnectedViewer(live);
                                 }));
                             }), typeof(IRdpClientEvents));
                     }
@@ -386,7 +405,7 @@ namespace Annex.App
                 try { object valueZoom = true; ((IMsRdpExtendedSettings)ocx).put_Property("EnableZoom", ref valueZoom); } catch { }
                 window.SetSession("Connecting...", "Opening the second Windows desktop. Keep the viewer attached during your stream.", false, true);
                 window.ShowGuidance("Connecting...", "Opening your Annex desktop. This takes a few seconds.");
-                window.Update();
+                window.FlushStagePaint();
                 long started = clock.ElapsedMilliseconds;
                 RdpInputSettings.Connect(ocx, new Action<string>(message => { AppLog.Write(message); window.SetNotice(message); }));
                 AppLog.Write("connect call took " + (clock.ElapsedMilliseconds - started) + " ms");
@@ -404,6 +423,7 @@ namespace Annex.App
         void Reconnect()
         {
             if (phase.Kind == PhaseKind.SetupRequired || phase.Kind == PhaseKind.Prompting || phase.IsEnding) return;
+            loginComplete = false;
             uint previousChild = ActiveChild;
             requests.Update(0, false); rpc.ClearPending();
             UpdateHostForChild(previousChild, 0);
@@ -512,6 +532,7 @@ namespace Annex.App
                     if (st == 1) {
                         PollConnected(live, now);
                     } else if (st == 0) {
+                        loginComplete = false;
                         if (live.ViewerShown) {
                             live.ViewerShown = false;
                             window.ShowGuidance("Reconnecting...", "The viewer lost its connection. Your Annex desktop and its apps keep running.");
@@ -526,6 +547,7 @@ namespace Annex.App
                         window.SetOrphanedSession(Program.FindUserChildSessions().Length > 0);
                         window.SetSession("Reconnecting...", "The viewer disconnected. Your Annex desktop may still be running.", false, true);
                     } else {
+                        loginComplete = false;
                         if (live.ViewerShown) {
                             live.ViewerShown = false;
                             window.ShowGuidance("Reconnecting...", "The viewer lost its connection. Your Annex desktop and its apps keep running.");
@@ -537,14 +559,24 @@ namespace Annex.App
             }
         }
 
+        bool IsViewerReadyToReveal(SessionPhase.Connected live, long now)
+        {
+            return loginComplete || (rdp != null && rdp.HasOutputSurface()) || now - live.ConnectedAt >= 1200;
+        }
+
+        void RevealConnectedViewer(SessionPhase.Connected live)
+        {
+            if (live.ViewerShown) return;
+            live.ViewerShown = true;
+            window.RevealViewer();
+            RdpInputSettings.Apply(ocx, window.InputMode == ViewerInputMode.Takeover);
+        }
+
         void PollConnected(SessionPhase.Connected live, long now)
         {
-            // The RDP control flashes white/green while it initialises; keep the placeholder up until it is connected.
-            if (!live.ViewerShown) {
-                live.ViewerShown = true;
-                window.RevealViewer();
-                RdpInputSettings.Apply(ocx, window.InputMode == ViewerInputMode.Takeover);
-            }
+            // Keep the dark booting stage up until RDP logon / output surface is ready (never flashing blank/white).
+            if (!live.ViewerShown && IsViewerReadyToReveal(live, now))
+                RevealConnectedViewer(live);
             if (live.LastBackdropAt == 0 || now - live.LastBackdropAt > 45000)
                 CaptureBackdropSnapshot();
             window.SetOrphanedSession(false);
@@ -838,6 +870,7 @@ namespace Annex.App
         void ResetToDisconnectedUi(string notice)
         {
             disconnectReason = 0;
+            loginComplete = false;
             requests.Update(0, false); rpc.ClearPending();
             host = selection == HostSelection.NoneId
                 ? LauncherPolicy.LocalOnlySnapshot()
@@ -885,7 +918,7 @@ namespace Annex.App
             phase = new SessionPhase.SigningOut(clock.ElapsedMilliseconds);
             requests.Update(0, false); rpc.ClearPending(); window.SetEnding(true);
             // Cover the viewer first: it paints white while the desktop signs out.
-            window.ShowGuidance("Signing out...", "Closing the Annex desktop and the apps running in it."); window.Update();
+            window.ShowGuidance("Signing out...", "Closing the Annex desktop and the apps running in it."); window.FlushStagePaint();
             try {
                 new ChildSessionController(Program.GetChildSessionId, Program.LogoffChildSession).EndConfirmedSession(approval.Child, (uint)NativeProcess.CurrentSession(), Win32.WTSGetActiveConsoleSessionId());
                 window.SetNotice("Signing out the Annex desktop...");

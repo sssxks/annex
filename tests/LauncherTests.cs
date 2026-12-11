@@ -300,6 +300,15 @@ static class LauncherTests
                 form.RevealViewer();
                 Application.DoEvents();
                 Assert(rdp.Visible && rdp.Size == workspace.ClientSize, "RevealViewer did not keep RdpBox filling workspace: " + rdp.Size + " vs " + workspace.ClientSize);
+                using (var snap = new System.Drawing.Bitmap(Math.Max(1, rdp.Width), Math.Max(1, rdp.Height))) {
+                    using (var g = System.Drawing.Graphics.FromImage(snap)) {
+                        IntPtr hdc = g.GetHdc();
+                        try { Win32.PrintWindow(rdp.Handle, hdc, 2); }
+                        finally { g.ReleaseHdc(hdc); }
+                    }
+                    System.Drawing.Color mid = snap.GetPixel(snap.Width / 2, snap.Height / 2);
+                    Assert(mid.R < 40 && mid.G < 40 && mid.B < 40, "RdpBox flashed bright color on reveal: " + mid);
+                }
                 Assert(!rdp.NativeInputEnabled, "RdpBox native Win32 HWND remained enabled in View-Only mode");
                 form.SetSession("Connected", "", true, true);
                 form.SetInputMode(ViewerInputMode.Takeover);

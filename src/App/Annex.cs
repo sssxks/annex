@@ -40,10 +40,12 @@ namespace Annex.App
         void get_AllowPromptingForCredentials([MarshalAs(UnmanagedType.VariantBool)] out bool value);
     }
 
-    // IMsTscAxEvents: OnDisconnected (sign-in failure reason) and OnRemoteDesktopSizeChange (live SmartSizing resync).
+    // IMsTscAxEvents: OnLoginComplete (first ready reveal), OnDisconnected (sign-in failure reason),
+    // and OnRemoteDesktopSizeChange (live SmartSizing resync).
     [ComImport, Guid("336D5562-EFA8-482E-8CB3-C5C0FC7A7DB6"), InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
     public interface IRdpClientEvents
     {
+        [DispId(3)] void OnLoginComplete();
         [DispId(4)] void OnDisconnected(int reason);
         [DispId(12)] void OnRemoteDesktopSizeChange(int width, int height);
     }
@@ -53,11 +55,14 @@ namespace Annex.App
     {
         readonly Action<int> onDisconnect;
         readonly Action<int, int> onSizeChange;
-        public RdpEventSink(Action<int> handler, Action<int, int> onSizeChange = null)
+        readonly Action onLoginComplete;
+        public RdpEventSink(Action<int> handler, Action<int, int> onSizeChange = null, Action onLoginComplete = null)
         {
             this.onDisconnect = handler;
             this.onSizeChange = onSizeChange;
+            this.onLoginComplete = onLoginComplete;
         }
+        public void OnLoginComplete() { if (onLoginComplete != null) onLoginComplete(); }
         public void OnDisconnected(int reason) { if (onDisconnect != null) onDisconnect(reason); }
         public void OnRemoteDesktopSizeChange(int width, int height) { if (onSizeChange != null) onSizeChange(width, height); }
     }
@@ -71,17 +76,52 @@ namespace Annex.App
         [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
         delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
-        [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
         const uint GW_CHILD = 5;
         const uint SWP_NOZORDER = 0x0004, SWP_NOREDRAW = 0x0008, SWP_NOACTIVATE = 0x0010;
         const uint PW_RENDERFULLCONTENT = 2;
 
         bool desiredInputEnabled;
+        IntPtr darkBrush;
 
         // MsRdpClient10NotSafeForScripting: modern Windows 10/11 ActiveX client control.
-        public RdpBox() : base("A0C63C30-F08D-4AB4-907C-34905D770C7D") { }
+        public RdpBox() : base("A0C63C30-F08D-4AB4-907C-34905D770C7D")
+        {
+            darkBrush = Win32.CreateSolidBrush(11 | (14 << 8) | (20 << 16));
+        }
         public object Ocx { get { return GetOcx(); } }
         public bool NativeInputEnabled { get { return IsHandleCreated && IsWindowEnabled(Handle); } }
+
+        // mstscax.dll's ATL host class uses COLOR_WINDOW (pure white) and paints white in WM_PAINT
+        // before UIMainClass/OPWindowClass covers it (or during resize). Because ATL has WS_CLIPCHILDREN,
+        // painting the container dark #0b0e14 here never clips live RDP output while eliminating white flashes.
+        protected override void WndProc(ref Message m)
+        {
+            if (darkBrush != IntPtr.Zero && IsHandleCreated) {
+                if (m.Msg == Win32.WM_ERASEBKGND) {
+                    Win32.RECT rc;
+                    if (Win32.GetClientRect(Handle, out rc)) Win32.FillRect(m.WParam, ref rc, darkBrush);
+                    m.Result = new IntPtr(1);
+                    return;
+                }
+                if (m.Msg == Win32.WM_PAINT) {
+                    Win32.PAINTSTRUCT ps;
+                    IntPtr hdc = Win32.BeginPaint(Handle, out ps);
+                    if (hdc != IntPtr.Zero) {
+                        Win32.FillRect(hdc, ref ps.PaintRect, darkBrush);
+                        Win32.EndPaint(Handle, ref ps);
+                    }
+                    m.Result = IntPtr.Zero;
+                    return;
+                }
+                if (m.Msg == Win32.WM_PRINTCLIENT) {
+                    Win32.RECT rc;
+                    if (Win32.GetClientRect(Handle, out rc)) Win32.FillRect(m.WParam, ref rc, darkBrush);
+                    m.Result = IntPtr.Zero;
+                    return;
+                }
+            }
+            base.WndProc(ref m);
+        }
 
         public object EnsureOcx()
         {
@@ -90,10 +130,29 @@ namespace Annex.App
             if (!IsHandleCreated) CreateHandle();
             object instance = GetOcx();
             if (instance == null) throw new InvalidOperationException("Windows did not create the Remote Desktop ActiveX control.");
+            // Stock BLACK_BRUSH never dangles after disposal and replaces ATL's COLOR_WINDOW white brush.
+            Win32.SetClassLongPtr(Handle, Win32.GCLP_HBRBACKGROUND, Win32.GetStockObject(Win32.BLACK_BRUSH));
             if (target.Width > 0 && target.Height > 0) SyncHostBounds(target);
             // AxHost.CreateHandle() creates the native HWND enabled even when Enabled == false was set beforehand.
             SetInputEnabled(desiredInputEnabled);
             return instance;
+        }
+
+        public bool HasOutputSurface()
+        {
+            if (!IsHandleCreated) return false;
+            bool found = false;
+            EnumChildWindows(Handle, (h, lp) => {
+                var sb = new StringBuilder(64);
+                GetClassName(h, sb, sb.Capacity);
+                string cls = sb.ToString();
+                if (cls == "OPWindowClass" || cls == "UIMainClass") {
+                    long style = Win32.GetWindowLongPtr(h, Win32.GWL_STYLE).ToInt64();
+                    if ((style & Win32.WS_VISIBLE) != 0) { found = true; return false; }
+                }
+                return true;
+            }, IntPtr.Zero);
+            return found;
         }
 
         // AxHost resets itself to the ActiveX default 5080x5080 HIMETRIC square (~288x288 at 150% DPI)
@@ -171,7 +230,7 @@ namespace Annex.App
                 using (var raw = new Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb)) {
                     using (var g = Graphics.FromImage(raw)) {
                         IntPtr hdc = g.GetHdc();
-                        try { if (!PrintWindow(Handle, hdc, PW_RENDERFULLCONTENT)) return false; }
+                        try { if (!Win32.PrintWindow(Handle, hdc, PW_RENDERFULLCONTENT)) return false; }
                         finally { g.ReleaseHdc(hdc); }
                     }
                     const int tw = 96, th = 54;
@@ -249,6 +308,15 @@ namespace Annex.App
                 Marshal.Copy(src, 0, data.Scan0, src.Length);
             } finally {
                 bmp.UnlockBits(data);
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (darkBrush != IntPtr.Zero) {
+                Win32.DeleteObject(darkBrush);
+                darkBrush = IntPtr.Zero;
             }
         }
     }

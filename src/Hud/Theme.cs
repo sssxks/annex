@@ -63,10 +63,13 @@ namespace Annex.Hud
         // white frame while the dark theme is still drawing.
         public static Icon AppIcon;
 
-        public static void DarkChrome(Form form)
+        public static void DarkChrome(Form form, Action afterUncloak = null)
         {
             if (AppIcon != null) form.Icon = AppIcon;
-            if (HighContrast) return;
+            if (HighContrast) {
+                if (afterUncloak != null) form.Shown += delegate { if (!form.IsDisposed) afterUncloak(); };
+                return;
+            }
             form.HandleCreated += delegate {
                 try {
                     int on = 1; Win32.DwmSetWindowAttribute(form.Handle, 20, ref on, 4);
@@ -77,14 +80,19 @@ namespace Annex.Hud
             form.Shown += delegate {
                 PaintNow(form);
                 form.BeginInvoke(new Action(delegate {
+                    if (form.IsDisposed) return;
                     PaintNow(form);
+                    try { Win32.DwmFlush(); } catch (Exception) { }
                     try { int cloak = 0; Win32.DwmSetWindowAttribute(form.Handle, 13, ref cloak, 4); } catch (Exception) { }
+                    if (afterUncloak != null && !form.IsDisposed) afterUncloak();
                 }));
             };
         }
 
         static void PaintNow(Control control)
         {
+            if (!control.Visible) return;
+            control.Invalidate();
             control.Update();
             foreach (Control child in control.Controls) PaintNow(child);
         }

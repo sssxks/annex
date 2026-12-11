@@ -60,6 +60,7 @@ namespace Annex.App
         ViewerInputMode inputMode = ViewerInputMode.ViewOnly;
         bool connected, connecting, busy, ending, showPairingHelp, setupReady = true, orphanedSession;
         bool hasSelection, localOnlyHost = true, parkedInTray, parkedFullscreen, isFullscreen, pinnedOnTop;
+        bool chromeRevealed = Theme.HighContrast;
         bool appsPopoverOpen, streamPopoverOpen, morePopoverOpen;
         DropdownOwner dropdownOwner = DropdownOwner.None;
         bool f11Latch, mouseLatch;
@@ -123,7 +124,11 @@ namespace Annex.App
             ClientSize = ScaledInitialSize(initScale);
             StartPosition = FormStartPosition.CenterScreen;
             KeyPreview = true;
-            Theme.DarkChrome(this);
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            Theme.DarkChrome(this, delegate {
+                chromeRevealed = true;
+                if (!IsDisposed && Visible) SyncHud();
+            });
             HandleCreated += delegate {
                 if (!Theme.HighContrast) {
                     Win32.SetCornerPreference(Handle, !isFullscreen);
@@ -913,6 +918,12 @@ namespace Annex.App
             stage.Invalidate();
         }
 
+        public void FlushStagePaint()
+        {
+            if (stage != null && stage.IsHandleCreated) stage.Refresh();
+            else if (IsHandleCreated) Update();
+        }
+
         public void RevealViewer()
         {
             if (viewer != null) {
@@ -921,11 +932,16 @@ namespace Annex.App
                 stage.StageSubtitle = "";
                 stage.ActionLabel = "";
                 Rectangle target = stage.ClientRectangle;
-                viewer.Visible = true;
-                if (target.Width > 0 && target.Height > 0) viewer.Bounds = target;
-                stage.PerformLayout();
                 var box = viewer as RdpBox;
-                if (box != null) box.SyncHostBounds(stage.ClientRectangle);
+                // Sync host/inner bounds while hidden so revealing never flashes a stale size or white erase.
+                if (target.Width > 0 && target.Height > 0) {
+                    viewer.Bounds = target;
+                    if (box != null) box.SyncHostBounds(target);
+                }
+                viewer.Visible = true;
+                stage.PerformLayout();
+                if (box != null && stage.ClientRectangle.Width > 0 && stage.ClientRectangle.Height > 0)
+                    box.SyncHostBounds(stage.ClientRectangle);
                 ApplyViewerInputState();
                 viewer.BringToFront();
                 stage.Invalidate();
@@ -1103,7 +1119,7 @@ namespace Annex.App
 
         void SyncHud()
         {
-            if (!IsHandleCreated || !Visible || parkedInTray || WindowState == FormWindowState.Minimized || Left < -10000 || Top < -10000) {
+            if (!chromeRevealed || !IsHandleCreated || !Visible || parkedInTray || WindowState == FormWindowState.Minimized || Left < -10000 || Top < -10000) {
                 HideHud();
                 return;
             }

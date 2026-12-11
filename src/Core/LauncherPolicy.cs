@@ -167,12 +167,13 @@ namespace Annex.Core
 
         public sealed class Connected : SessionPhase
         {
+            public readonly long ConnectedAt;
             public uint Child;
             public long ChildSince;
             public long LastBackdropAt;
             public uint SyncedNoneChild;
             public bool ViewerShown;
-            public Connected(long connectedAt) : base(PhaseKind.Connected) { ChildSince = connectedAt; }
+            public Connected(long connectedAt) : base(PhaseKind.Connected) { ConnectedAt = connectedAt; ChildSince = connectedAt; }
         }
 
         public sealed class Reconnecting : SessionPhase
