@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -10,14 +11,25 @@ namespace Annex.Hud
     // Animated dark layered tooltip matching [data-tip] in shared.css.
     sealed class HudTip : Form
     {
+        const float ShadowPadL = 20f, ShadowPadT = 14f, ShadowPadR = 20f, ShadowPadB = 24f;
+        const int HoverDelayMs = 120;
+        const int FadeDurationMs = 130;
+
         readonly Timer anim = new Timer { Interval = 16 };
+        readonly Stopwatch hoverClock = Stopwatch.StartNew();
         string tipText = "", shortcutText = "";
         Point anchorScreen;
         float tipScale = 1f;
         bool placeBelow, alignRight;
-        long hoverSince;
+        long hoverSinceMs;
         float progress;
         bool showing;
+
+        HudCanvas cachedCanvas;
+        string cachedText;
+        string cachedShortcut;
+        float cachedScale;
+        Size cachedContentSize;
 
         public HudTip()
         {
@@ -42,15 +54,21 @@ namespace Annex.Hud
         public void ShowFor(Point anchor, string text, string shortcut, bool below, bool rightAlign, float scale)
         {
             if (string.IsNullOrEmpty(text)) { HideTip(); return; }
+            string sc = shortcut ?? "";
             float s = scale > 0.25f ? scale : Theme.Scale(this);
-            if (showing && tipText == text && shortcutText == (shortcut ?? "") && Math.Abs(anchorScreen.X - anchor.X) <= 2 && Math.Abs(anchorScreen.Y - anchor.Y) <= 2 && Math.Abs(tipScale - s) < 0.01f) return;
+            if (showing && tipText == text && shortcutText == sc
+                && placeBelow == below && alignRight == rightAlign
+                && Math.Abs(anchorScreen.X - anchor.X) <= 2 && Math.Abs(anchorScreen.Y - anchor.Y) <= 2
+                && Math.Abs(tipScale - s) < 0.01f)
+                return;
+            if (IsHandleCreated && Visible) Hide();
             tipText = text;
-            shortcutText = shortcut ?? "";
+            shortcutText = sc;
             anchorScreen = anchor;
             tipScale = s;
             placeBelow = below;
             alignRight = rightAlign;
-            hoverSince = Environment.TickCount;
+            hoverSinceMs = hoverClock.ElapsedMilliseconds;
             progress = 0f;
             showing = true;
             if (!IsHandleCreated) CreateHandle();
@@ -67,49 +85,51 @@ namespace Annex.Hud
         void OnTick(object sender, EventArgs e)
         {
             if (!showing) { HideTip(); return; }
-            long elapsed = unchecked((uint)(Environment.TickCount - (int)hoverSince));
-            if (elapsed < 120) return;
-            progress = Math.Min(1f, (elapsed - 120) / 120f);
-            float eased = 1f - (1f - progress) * (1f - progress);
-            Render(eased);
+            long elapsed = hoverClock.ElapsedMilliseconds - hoverSinceMs;
+            if (elapsed < HoverDelayMs) return;
+            progress = Math.Min(1f, (elapsed - HoverDelayMs) / (float)FadeDurationMs);
+            float inv = 1f - progress;
+            float eased = 1f - inv * inv * inv;
+            CommitFrame(eased);
             if (progress >= 1f) anim.Stop();
         }
 
-        void Render(float eased)
+        void EnsureCachedSurface(float scale)
         {
-            float scale = tipScale > 0.25f ? tipScale : Theme.Scale(this);
+            if (cachedCanvas != null
+                && cachedText == tipText
+                && cachedShortcut == shortcutText
+                && Math.Abs(cachedScale - scale) < 0.005f)
+                return;
+
             SizeF tf = HudText.Measure(tipText, HudFontStyle.Ui, 11.5f);
             float textW = tf.Width, textH = tf.Height, keyW = 0f, keyH = 0f;
             if (shortcutText.Length > 0) {
                 SizeF kf = HudText.Measure(shortcutText, HudFontStyle.Mono, 10.5f);
-                keyW = kf.Width + 10f; keyH = Math.Max(17f, kf.Height + 3f);
+                keyW = kf.Width + 10f;
+                keyH = Math.Max(17f, kf.Height + 3f);
             }
             float padX = 9f, padY = 5f, gap = shortcutText.Length > 0 ? 7f : 0f;
             float lw = padX * 2f + textW + gap + keyW;
             float lh = Math.Max(textH, keyH) + padY * 2f;
-            const float spL = 20f, spT = 14f, spR = 20f, spB = 24f;
-            int cw = (int)Math.Ceiling(lw * scale), ch = (int)Math.Ceiling(lh * scale);
-            int bw = (int)Math.Ceiling((lw + spL + spR) * scale), bh = (int)Math.Ceiling((lh + spT + spB) * scale);
-            int cx = alignRight ? anchorScreen.X - cw : anchorScreen.X - cw / 2;
-            int cy = placeBelow ? anchorScreen.Y + (int)Math.Round(8 * scale) : anchorScreen.Y - ch - (int)Math.Round(9 * scale);
-            Screen scr = Screen.FromPoint(anchorScreen);
-            Rectangle area = scr.WorkingArea.Contains(anchorScreen) ? scr.WorkingArea : scr.Bounds;
-            if (cx < area.Left + 4) cx = area.Left + 4;
-            if (cx + cw > area.Right - 4) cx = area.Right - cw - 4;
-            int bx = cx - (int)Math.Round(spL * scale), by = cy - (int)Math.Round(spT * scale);
+            int cw = (int)Math.Ceiling(lw * scale);
+            int ch = (int)Math.Ceiling(lh * scale);
+            int bw = (int)Math.Ceiling((lw + ShadowPadL + ShadowPadR) * scale);
+            int bh = (int)Math.Ceiling((lh + ShadowPadT + ShadowPadB) * scale);
 
-            var textCalls = new List<HudTextCall>(2);
-            using (var dib = new HudCanvas(bw, bh)) {
+            var dib = new HudCanvas(bw, bh);
+            try {
+                var textCalls = new List<HudTextCall>(2);
                 using (var g = Graphics.FromImage(dib.Bitmap)) {
                     g.Clear(Color.Transparent);
                     g.SmoothingMode = SmoothingMode.AntiAlias;
                     g.ScaleTransform(scale, scale);
-                    g.TranslateTransform(spL, spT);
+                    g.TranslateTransform(ShadowPadL, ShadowPadT);
                     var rect = new RectangleF(0.5f, 0.5f, lw - 1f, lh - 1f);
-                    HudShadow.DrawRounded(g, rect, 6f, 5f, 12f, 120);
+                    HudShadow.DrawLayeredRounded(g, rect, 6f, 5f, 12f, 120);
                     using (var path = Theme.Rounded(rect, 6f)) {
                         using (var fill = new SolidBrush(Color.FromArgb(245, HudPalette.Elevated))) g.FillPath(fill, path);
-                        using (var pen = new Pen(HudPalette.Hairline, 1f)) g.DrawPath(pen, path);
+                        HudChrome.DrawGlassBorder(g, path, rect, 1f);
                     }
                     textCalls.Add(new HudTextCall {
                         Text = tipText, Style = HudFontStyle.Ui, CssPx = 11.5f, Color = Theme.Text,
@@ -127,16 +147,78 @@ namespace Annex.Hud
                         });
                     }
                 }
-                HudText.DrawBatch(dib, textCalls, scale, spL, spT);
-                Win32.CommitLayeredHdc(Handle, new Point(bx, by), dib.Hdc, dib.Size, (byte)Math.Max(1, Math.Min(255, (int)(eased * 250))));
-                if (!Visible) Win32.ShowWindow(Handle, Win32.SW_SHOWNOACTIVATE);
-                Win32.BringToFrontNoActivate(Handle);
+                HudText.DrawBatch(dib, textCalls, scale, ShadowPadL, ShadowPadT);
+            } catch {
+                dib.Dispose();
+                throw;
             }
+
+            if (cachedCanvas != null) cachedCanvas.Dispose();
+            cachedCanvas = dib;
+            cachedText = tipText;
+            cachedShortcut = shortcutText;
+            cachedScale = scale;
+            cachedContentSize = new Size(cw, ch);
+        }
+
+        void CommitFrame(float eased)
+        {
+            float scale = tipScale > 0.25f ? tipScale : Theme.Scale(this);
+            EnsureCachedSurface(scale);
+            if (cachedCanvas == null) return;
+
+            int cw = cachedContentSize.Width, ch = cachedContentSize.Height;
+            int gapBelow = (int)Math.Round(8f * scale);
+            int gapAbove = (int)Math.Round(9f * scale);
+
+            Screen scr = Screen.FromPoint(anchorScreen);
+            Rectangle area = scr.WorkingArea.Contains(anchorScreen) ? scr.WorkingArea : scr.Bounds;
+
+            int cx = alignRight ? anchorScreen.X - cw : anchorScreen.X - cw / 2;
+            if (cx + cw > area.Right - 4) cx = area.Right - cw - 4;
+            if (cx < area.Left + 4) cx = area.Left + 4;
+
+            bool effectiveBelow = placeBelow;
+            int cy = effectiveBelow ? (anchorScreen.Y + gapBelow) : (anchorScreen.Y - ch - gapAbove);
+            if (effectiveBelow && cy + ch > area.Bottom - 4) {
+                int clamped = area.Bottom - ch - 4;
+                if (clamped <= anchorScreen.Y) {
+                    int flipped = anchorScreen.Y - ch - gapAbove;
+                    if (flipped >= area.Top + 4 || (anchorScreen.Y - area.Top) > (area.Bottom - anchorScreen.Y)) {
+                        effectiveBelow = false;
+                        cy = flipped;
+                    }
+                }
+            } else if (!effectiveBelow && cy < area.Top + 4) {
+                int clamped = area.Top + 4;
+                if (clamped + ch >= anchorScreen.Y) {
+                    int flipped = anchorScreen.Y + gapBelow;
+                    if (flipped + ch <= area.Bottom - 4 || (area.Bottom - anchorScreen.Y) > (anchorScreen.Y - area.Top)) {
+                        effectiveBelow = true;
+                        cy = flipped;
+                    }
+                }
+            }
+            if (cy + ch > area.Bottom - 4) cy = area.Bottom - ch - 4;
+            if (cy < area.Top + 4) cy = area.Top + 4;
+
+            float slideLogical = (effectiveBelow ? -4f : 4f) * (1f - eased);
+            int slidePx = (int)Math.Round(slideLogical * scale);
+            int bx = cx - (int)Math.Round(ShadowPadL * scale);
+            int by = cy + slidePx - (int)Math.Round(ShadowPadT * scale);
+            byte masterAlpha = (byte)Math.Max(1, Math.Min(255, (int)Math.Round(eased * 250f)));
+
+            Win32.CommitLayeredHdc(Handle, new Point(bx, by), cachedCanvas.Hdc, cachedCanvas.Size, masterAlpha);
+            if (!Visible) Win32.ShowWindow(Handle, Win32.SW_SHOWNOACTIVATE);
+            Win32.BringToFrontNoActivate(Handle);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) anim.Dispose();
+            if (disposing) {
+                anim.Dispose();
+                if (cachedCanvas != null) { cachedCanvas.Dispose(); cachedCanvas = null; }
+            }
             base.Dispose(disposing);
         }
     }
@@ -277,10 +359,10 @@ namespace Annex.Hud
         protected static void DrawCard(Graphics g, SizeF size, float radius = 12f, float shadowY = 10f, float shadowBlur = 20f, int shadowAlpha = 158)
         {
             var card = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
-            HudShadow.DrawRounded(g, card, radius, shadowY, shadowBlur, shadowAlpha);
+            HudShadow.DrawLayeredRounded(g, card, radius, shadowY, shadowBlur, shadowAlpha);
             using (var path = Theme.Rounded(card, radius)) {
                 using (var fill = new SolidBrush(HudPalette.PopoverGlass)) g.FillPath(fill, path);
-                using (var pen = new Pen(HudPalette.Hairline, 1f)) g.DrawPath(pen, path);
+                HudChrome.DrawGlassBorder(g, path, card, 1f);
             }
         }
 
