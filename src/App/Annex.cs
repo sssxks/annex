@@ -460,29 +460,76 @@ namespace Annex.App
             }
         }
 
+        static int ScalePx(int px, float scale) { return (int)Math.Round(px * scale); }
+
         internal static Form PasswordForm(string account, out TextBox tb, Func<string, bool> rejected = null, SignInAccount info = null)
         {
             if (info == null) info = new SignInAccount(false, null, false);
-            int extra = info.PasswordlessOnly ? 40 : 0;
-            var d = new Form { Text = "Annex - one-time setup", ClientSize = new Size(460, 236 + extra), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterScreen, MaximizeBox = false, MinimizeBox = false, BackColor = Theme.Background, ForeColor = Theme.Text, Font = new Font("Segoe UI", 9.5f), AutoScaleMode = AutoScaleMode.Dpi, AutoScaleDimensions = new SizeF(96, 96) };
+            var bodyFont = new Font("Segoe UI", 9.5f);
+            var titleFont = new Font("Segoe UI Semibold", 13f);
+            var d = new Form {
+                Text = "Annex - one-time setup", FormBorderStyle = FormBorderStyle.FixedDialog,
+                StartPosition = FormStartPosition.CenterScreen, MaximizeBox = false, MinimizeBox = false,
+                BackColor = Theme.Background, ForeColor = Theme.Text, Font = bodyFont,
+                AutoScaleMode = AutoScaleMode.None
+            };
+            d.Disposed += delegate { bodyFont.Dispose(); titleFont.Dispose(); };
             Theme.DarkChrome(d);
-            var mark = new LogoMark { Left = 20, Top = 20, Size = new Size(40, 40) };
-            var title = new Label { Text = "Sign in to the Annex desktop", Left = 72, Top = 20, AutoSize = true, Font = new Font("Segoe UI Semibold", 13), ForeColor = Theme.Text };
-            var lbl = new Label { Text = info.PasswordHint(account) + " Stored DPAPI-encrypted for this user only.", Left = 72, Top = 50, Width = 370, Height = 54, ForeColor = Theme.Muted, UseMnemonic = false };
-            tb = new TextBox { UseSystemPasswordChar = true, AccessibleName = info.MicrosoftAccount ? "Microsoft account password" : "Windows password" }; var box = tb;
-            var field = new FieldBox(tb) { Left = 72, Top = 110, Width = 368 };
-            var error = new Label { Left = 72, Top = 148, Width = 368, Height = 20, ForeColor = Theme.Bad, UseMnemonic = false };
-            var controls = new System.Collections.Generic.List<Control> { mark, title, lbl, field, error };
+            float s = Theme.Scale(d);
+
+            int padX = ScalePx(22, s);
+            int padTop = ScalePx(22, s);
+            int padBottom = ScalePx(20, s);
+            int markSize = ScalePx(40, s);
+            int colLeft = padX + markSize + ScalePx(14, s);
+            int colWidth = ScalePx(374, s);
+            int contentRight = colLeft + colWidth;
+
+            var mark = new LogoMark { Left = padX, Top = padTop, Size = new Size(markSize, markSize) };
+            var title = new Label {
+                Text = "Sign in to the Annex desktop", Left = colLeft, Top = padTop,
+                AutoSize = true, MaximumSize = new Size(colWidth, 0),
+                Font = titleFont, ForeColor = Theme.Text, UseMnemonic = false
+            };
+            var lbl = new Label {
+                Text = info.PasswordHint(account) + " Stored DPAPI-encrypted for this user only.",
+                Left = colLeft, AutoSize = true, MaximumSize = new Size(colWidth, 0),
+                ForeColor = Theme.Muted, UseMnemonic = false
+            };
+            tb = new TextBox { UseSystemPasswordChar = true, AccessibleName = info.MicrosoftAccount ? "Microsoft account password" : "Windows password" };
+            var box = tb;
+            var field = new FieldBox(tb) { Left = colLeft, Width = colWidth };
+            int errorHeight = Math.Max(ScalePx(34, s), TextRenderer.MeasureText("Ag" + Environment.NewLine + "Ag", bodyFont).Height + ScalePx(2, s));
+            var error = new Label { Left = colLeft, Width = colWidth, Height = errorHeight, ForeColor = Theme.Bad, UseMnemonic = false };
+
+            d.Controls.AddRange(new Control[] { mark, title, lbl, field, error });
+
+            lbl.Top = title.Top + title.PreferredSize.Height + ScalePx(6, s);
+            field.Top = Math.Max(mark.Bottom, lbl.Top + lbl.PreferredSize.Height) + ScalePx(14, s);
+            error.Top = field.Bottom + ScalePx(8, s);
+
+            int nextTop = error.Bottom + ScalePx(10, s);
             if (info.PasswordlessOnly) {
                 // This Windows setting blocks every password sign-in, including the Annex desktop's.
                 const string link = "Turn it off in Sign-in options";
-                var hello = new LinkLabel { Text = "Windows allows only Windows Hello sign-in for Microsoft accounts on this PC, which blocks passwords. " + link + ".", Left = 72, Top = 172, Width = 368, Height = 36, ForeColor = Theme.Muted, LinkColor = Theme.Accent, ActiveLinkColor = Theme.Accent, UseMnemonic = false };
+                var hello = new LinkLabel {
+                    Text = "Windows allows only Windows Hello sign-in for Microsoft accounts on this PC, which blocks passwords. " + link + ".",
+                    Left = colLeft, Top = nextTop, AutoSize = true, MaximumSize = new Size(colWidth, 0),
+                    ForeColor = Theme.Muted, LinkColor = Theme.Accent, ActiveLinkColor = Theme.Accent,
+                    VisitedLinkColor = Theme.Accent, UseMnemonic = false
+                };
                 hello.LinkArea = new LinkArea(hello.Text.IndexOf(link, StringComparison.Ordinal), link.Length);
                 hello.LinkClicked += delegate { SignInAccount.OpenSignInOptions(); };
-                controls.Add(hello);
+                d.Controls.Add(hello);
+                int helloH = hello.PreferredSize.Height;
+                hello.AutoSize = false;
+                hello.Size = new Size(colWidth, helloH);
+                nextTop = hello.Bottom + ScalePx(14, s);
             }
-            var ok = new AnnexButton { Text = "Save", Kind = ButtonKind.Primary, Left = 260, Top = 178 + extra, Size = new Size(88, 36) };
-            var cancel = new AnnexButton { Text = "Cancel", Kind = ButtonKind.Secondary, Left = 352, Top = 178 + extra, Size = new Size(88, 36), DialogResult = DialogResult.Cancel };
+
+            int btnW = ScalePx(92, s), btnH = ScalePx(36, s), btnGap = ScalePx(8, s);
+            var cancel = new AnnexButton { Text = "Cancel", Kind = ButtonKind.Secondary, Left = contentRight - btnW, Top = nextTop, Size = new Size(btnW, btnH), DialogResult = DialogResult.Cancel };
+            var ok = new AnnexButton { Text = "Save", Kind = ButtonKind.Primary, Left = cancel.Left - btnGap - btnW, Top = nextTop, Size = new Size(btnW, btnH) };
             string refused = null; bool blankConfirmed = false;
             ok.Click += delegate {
                 // Accounts without a password exist; an empty field needs a second, deliberate Save.
@@ -494,8 +541,8 @@ namespace Annex.App
                 d.DialogResult = DialogResult.OK;
             };
             box.TextChanged += delegate { blankConfirmed = false; if (box.Text != refused) error.Text = ""; };
-            controls.Add(ok); controls.Add(cancel);
-            d.Controls.AddRange(controls.ToArray());
+            d.Controls.Add(ok); d.Controls.Add(cancel);
+            d.ClientSize = new Size(contentRight + padX, ok.Bottom + padBottom);
             d.AcceptButton = ok; d.CancelButton = cancel; d.Shown += delegate { box.Focus(); };
             return d;
         }
