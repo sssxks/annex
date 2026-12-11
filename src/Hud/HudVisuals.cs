@@ -30,7 +30,10 @@ namespace Annex.Hud
         ShieldCheck,
         Play,
         AppWindow,
-        ChevronRight
+        ChevronRight,
+        Power,
+        Info,
+        AlertCircle
     }
 
     static class HudPalette
@@ -66,6 +69,17 @@ namespace Annex.Hud
             });
         }
 
+        public static void DrawLayeredRounded(Graphics g, RectangleF rect, float radius, float yOffset, float blur, int maxAlpha)
+        {
+            if (rect.Width <= 0f || rect.Height <= 0f || maxAlpha <= 0) return;
+            DrawRounded(g, rect, radius, yOffset, blur, maxAlpha);
+            float contactY = Math.Max(1f, yOffset * 0.2f);
+            float contactBlur = Math.Max(3f, blur * 0.25f);
+            int contactAlpha = Math.Min(108, (int)Math.Round(maxAlpha * 0.62f));
+            if (contactAlpha > 0)
+                DrawRounded(g, rect, radius, contactY, contactBlur, contactAlpha);
+        }
+
         public static void DrawEllipse(Graphics g, RectangleF rect, float yOffset, float blur, int maxAlpha)
         {
             DrawEllipses(g, new[] { rect }, 1, yOffset, blur, maxAlpha);
@@ -91,6 +105,17 @@ namespace Annex.Hud
                     if (r.Width > 0f && r.Height > 0f) mg.FillEllipse(br, r);
                 }
             });
+        }
+
+        public static void DrawLayeredEllipses(Graphics g, RectangleF[] rects, int count, float yOffset, float blur, int maxAlpha)
+        {
+            if (rects == null || count <= 0 || maxAlpha <= 0) return;
+            DrawEllipses(g, rects, count, yOffset, blur, maxAlpha);
+            float contactY = Math.Max(1f, yOffset * 0.2f);
+            float contactBlur = Math.Max(3f, blur * 0.25f);
+            int contactAlpha = Math.Min(108, (int)Math.Round(maxAlpha * 0.62f));
+            if (contactAlpha > 0)
+                DrawEllipses(g, rects, count, contactY, contactBlur, contactAlpha);
         }
 
         static void DrawMasked(Graphics g, RectangleF logicalBounds, float yOffset, float blur, int maxAlpha, Action<Graphics, Brush> fillShapes)
@@ -259,6 +284,30 @@ namespace Annex.Hud
                     if (addY < h) sum += tmp[addY * w + x];
                     if (subY >= 0) sum -= tmp[subY * w + x];
                 }
+            }
+        }
+    }
+
+    // Specular top-to-bottom glass rim highlight for translucent dark HUD surfaces.
+    static class HudChrome
+    {
+        public static void DrawGlassBorder(Graphics g, GraphicsPath path, RectangleF bounds, float width = 1f)
+        {
+            if (g == null || path == null || width <= 0f) return;
+            if (Theme.HighContrast || bounds.Height <= 1f || bounds.Width <= 1f) {
+                using (var pen = new Pen(HudPalette.Hairline, width))
+                    g.DrawPath(pen, path);
+                return;
+            }
+            float pad = Math.Max(0.5f, width * 0.5f);
+            using (var brush = new LinearGradientBrush(
+                new PointF(bounds.X, bounds.Top - pad),
+                new PointF(bounds.X, bounds.Bottom + pad),
+                Color.FromArgb(48, 255, 255, 255),
+                Color.FromArgb(14, 255, 255, 255))) {
+                brush.WrapMode = WrapMode.TileFlipXY;
+                using (var pen = new Pen(brush, width))
+                    g.DrawPath(pen, path);
             }
         }
     }
@@ -453,6 +502,23 @@ namespace Annex.Hud
 
                     case HudGlyph.ChevronRight:
                         g.DrawLines(pen, new[] { P(box, 9.5f, 6.5f), P(box, 15f, 12f), P(box, 9.5f, 17.5f) });
+                        break;
+
+                    case HudGlyph.Power:
+                        g.DrawLine(pen, P(box, 12f, 2.5f), P(box, 12f, 11.5f));
+                        g.DrawArc(pen, R(box, 4.5f, 5.5f, 15f, 15f), -48f, 276f);
+                        break;
+
+                    case HudGlyph.Info:
+                        g.DrawEllipse(pen, R(box, 3f, 3f, 18f, 18f));
+                        g.DrawLine(pen, P(box, 12f, 11.5f), P(box, 12f, 16.5f));
+                        g.FillEllipse(fill, R(box, 10.9f, 7.1f, 2.2f, 2.2f));
+                        break;
+
+                    case HudGlyph.AlertCircle:
+                        g.DrawEllipse(pen, R(box, 3f, 3f, 18f, 18f));
+                        g.DrawLine(pen, P(box, 12f, 7.5f), P(box, 12f, 12.8f));
+                        g.FillEllipse(fill, R(box, 10.9f, 15.1f, 2.2f, 2.2f));
                         break;
                 }
             }
