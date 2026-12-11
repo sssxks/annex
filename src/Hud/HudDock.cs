@@ -10,23 +10,48 @@ namespace Annex.Hud
     // paired with DWM's native 1px accent border so zero pixels overlap the child desktop.
     sealed class TakeoverFrameForm : HudForm
     {
+        bool glowSuspended;
         public bool RoundedCorners = true;
         protected override bool ClickThrough { get { return true; } }
         protected override Padding ShadowPad { get { return new Padding(14); } }
 
+        public bool GlowSuspended
+        {
+            get { return glowSuspended; }
+            set {
+                if (glowSuspended == value) return;
+                glowSuspended = value;
+                if (glowSuspended) HideOverlay();
+            }
+        }
+
+        public new void ShowOverlay(Rectangle contentScreenRect, byte alpha)
+        {
+            if (glowSuspended) { HideOverlay(); return; }
+            base.ShowOverlay(contentScreenRect, alpha);
+        }
+
+        public new void ShowOverlay(Rectangle contentScreenRect, byte alpha, float scale)
+        {
+            if (glowSuspended) { HideOverlay(); return; }
+            base.ShowOverlay(contentScreenRect, alpha, scale);
+        }
+
         protected override void PaintSurface(Graphics g, SizeF size)
         {
+            if (glowSuspended) return;
             float radius = RoundedCorners ? 8f : 0f;
             var winRect = new RectangleF(0f, 0f, size.Width, size.Height);
             GraphicsState saved = g.Save();
             try {
                 using (var inner = Theme.Rounded(winRect, radius)) {
                     g.SetClip(inner, CombineMode.Exclude);
-                    const int steps = 8;
+                    const int steps = 14;
                     for (int i = steps; i >= 1; i--) {
                         float t = i / (float)steps;
-                        float spread = 11.5f * t;
-                        int alpha = Math.Max(2, (int)Math.Round(76f * (1f - t) * (1f - t) + 3f));
+                        float inv = 1f - t;
+                        float spread = 12f * t;
+                        int alpha = Math.Max(1, (int)Math.Round(42f * inv * inv + 1.5f));
                         RectangleF gr = RectangleF.Inflate(winRect, spread, spread);
                         using (var gp = Theme.Rounded(gr, radius + spread * 0.72f))
                         using (var fill = new SolidBrush(Color.FromArgb(alpha, Theme.Accent)))
@@ -89,7 +114,8 @@ namespace Annex.Hud
                 circles[i] = new RectangleF(1f + i * (d + gap), 1f, d, d);
             // Render all circular shadows in one masked pass so no button's shadow bleeds over a neighbor
             // or behind the translucent glass fills.
-            HudShadow.DrawEllipses(g, circles, count, 4f, 11f, 96);
+            HudShadow.DrawLayeredEllipses(g, circles, count, 4f, 11f, 96);
+            Color restBg = Theme.HighContrast ? HudPalette.CornerGlass : Color.FromArgb(204, 15, 18, 26);
             for (int i = 0; i < count; i++) {
                 RectangleF rect = circles[i];
                 bool hov = hoverIndex == i, dn = downIndex == i;
@@ -98,16 +124,22 @@ namespace Annex.Hud
                     : isPin ? Color.FromArgb(228, 30, 40, 60)
                     : dn ? Color.FromArgb(240, 44, 50, 68)
                     : hov ? Color.FromArgb(236, HudPalette.Hover)
-                    : HudPalette.CornerGlass;
-                Color border = isClose && hov ? Theme.Bad
-                    : isPin ? Color.FromArgb(140, Theme.Accent)
-                    : HudPalette.Hairline;
+                    : restBg;
                 Color ink = isClose && hov ? HudPalette.AppBg
                     : isPin ? Theme.Accent
                     : Theme.Text;
 
-                using (var fill = new SolidBrush(bg)) g.FillEllipse(fill, rect);
-                using (var pen = new Pen(border, 1f)) g.DrawEllipse(pen, rect);
+                using (var circlePath = new GraphicsPath()) {
+                    circlePath.AddEllipse(rect);
+                    using (var fill = new SolidBrush(bg)) g.FillPath(fill, circlePath);
+                    if (isClose && hov) {
+                        using (var pen = new Pen(Theme.Bad, 1f)) g.DrawPath(pen, circlePath);
+                    } else if (isPin) {
+                        using (var pen = new Pen(Color.FromArgb(140, Theme.Accent), 1f)) g.DrawPath(pen, circlePath);
+                    } else {
+                        HudChrome.DrawGlassBorder(g, circlePath, rect, 1f);
+                    }
+                }
                 float pad = i == 0 ? 7.5f : 7f;
                 HudIcons.Draw(g, glyphs[i], RectangleF.Inflate(rect, -pad, -pad), ink, isPin);
             }
@@ -347,8 +379,14 @@ namespace Annex.Hud
         public void Configure(bool connected, bool setupReady, bool booting, bool busy, bool ending, ViewerInputMode inputMode,
             bool hostRunning, bool appsPopoverOpen, bool hostPopoverOpen, bool sessionPopoverOpen, bool isFullscreen)
         {
+            bool nextBooting = !connected && booting;
+            if (nextBooting != isBooting) {
+                hoverIndex = downIndex = -1;
+                Cursor = Cursors.Default;
+                tip.HideTip();
+            }
             isConnected = connected;
-            isBooting = !connected && booting;
+            isBooting = nextBooting;
             canBootSetup = !ending;
 
             if (!setupReady) {
@@ -373,7 +411,7 @@ namespace Annex.Hud
                 primarySlot.Glyph = HudGlyph.Pointer;
                 primarySlot.IsArmed = false;
                 primarySlot.Proxy.Enabled = !ending;
-                primarySlot.Tip = "";
+                primarySlot.Tip = "Control Annex desktop";
                 primarySlot.Shortcut = "";
             } else {
                 primarySlot.Label = "Release";
@@ -446,14 +484,24 @@ namespace Annex.Hud
             return new Size((int)Math.Ceiling(logical.Width * scale), (int)Math.Round(logical.Height * scale));
         }
 
+        static Color BlendOverOpaque(Color baseRgb, Color overlay)
+        {
+            int a = overlay.A;
+            int inv = 255 - a;
+            int r = (overlay.R * a + baseRgb.R * inv + 127) / 255;
+            int g = (overlay.G * a + baseRgb.G * inv + 127) / 255;
+            int b = (overlay.B * a + baseRgb.B * inv + 127) / 255;
+            return Color.FromArgb(255, r, g, b);
+        }
+
         protected override void PaintSurface(Graphics g, SizeF size)
         {
             LayoutLogical();
             var outer = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
-            HudShadow.DrawRounded(g, outer, outer.Height / 2f, 8f, 18f, 140);
+            HudShadow.DrawLayeredRounded(g, outer, outer.Height / 2f, 8f, 18f, 140);
             using (var path = Theme.Rounded(outer, outer.Height / 2f)) {
                 using (var fill = new SolidBrush(HudPalette.HudGlass)) g.FillPath(fill, path);
-                using (var pen = new Pen(HudPalette.Hairline, 1f)) g.DrawPath(pen, path);
+                HudChrome.DrawGlassBorder(g, path, outer);
             }
 
             if (isBooting) {
@@ -523,8 +571,12 @@ namespace Annex.Hud
 
                     if (s.ShowGreenDot) {
                         var dotRect = new RectangleF(r.Right - 10.5f, r.Y + 4.5f, 6f, 6f);
-                        // Dark knockout ring separates the active status dot from the Cast icon corner stroke.
-                        using (var ko = new SolidBrush(HudPalette.AppBg))
+                        // Match the actual button surface behind the knockout ring so it blends seamlessly in every state.
+                        Color koColor = Theme.HighContrast ? SystemColors.Window
+                            : (s.IsActive || dn) ? BlendOverOpaque(HudPalette.HudGlass, HudPalette.IconActive)
+                            : hov ? BlendOverOpaque(HudPalette.HudGlass, HudPalette.IconHover)
+                            : Color.FromArgb(255, HudPalette.HudGlass.R, HudPalette.HudGlass.G, HudPalette.HudGlass.B);
+                        using (var ko = new SolidBrush(koColor))
                             g.FillEllipse(ko, RectangleF.Inflate(dotRect, 1.5f, 1.5f));
                         using (var df = new SolidBrush(Theme.Good))
                             g.FillEllipse(df, dotRect);
@@ -646,7 +698,7 @@ namespace Annex.Hud
         protected override void PaintSurface(Graphics g, SizeF size)
         {
             var pill = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
-            HudShadow.DrawRounded(g, pill, pill.Height / 2f, 6f, 14f, 132);
+            HudShadow.DrawLayeredRounded(g, pill, pill.Height / 2f, 6f, 14f, 132);
             Color accent = isError ? Theme.Bad : Theme.Accent;
             using (var path = Theme.Rounded(pill, pill.Height / 2f)) {
                 using (var fill = new SolidBrush(Color.FromArgb(236, 15, 18, 25))) g.FillPath(fill, path);
