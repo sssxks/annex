@@ -24,7 +24,7 @@ namespace Annex.App
         readonly Timer watch = new Timer { Interval = 250 };
         readonly NotifyIcon tray;
         readonly ContextMenuStrip menu = new ContextMenuStrip();
-        readonly Icon ownedIcon;
+        readonly Icon ownedIcon, ownedTrayIcon;
         RdpBox rdp;
         dynamic ocx;
         RdpScaleSettings scale;
@@ -56,12 +56,11 @@ namespace Annex.App
         public LauncherApplication(string baseDirectory)
         {
             root = baseDirectory; client = new AgentClient(root); window = new LauncherWindow(false);
-            Icon icon = SystemIcons.Application;
-            // Embedded multi-size icon: sharp at every taskbar/tray size and independent of the shell icon cache.
-            try { using (var stream = typeof(LauncherApplication).Assembly.GetManifestResourceStream("Annex.app.ico")) if (stream != null) { ownedIcon = new Icon(stream); icon = ownedIcon; } } catch { }
-            if (ownedIcon == null) try { ownedIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); if (ownedIcon != null) icon = ownedIcon; } catch { }
+            ownedIcon = Program.LoadAppIcon();
+            ownedTrayIcon = Program.LoadSmallIcon(ownedIcon);
+            Icon icon = ownedIcon ?? SystemIcons.Application;
             window.Icon = icon; Theme.AppIcon = icon;
-            tray = new NotifyIcon { Icon = icon, Visible = true, Text = "Annex" };
+            tray = new NotifyIcon { Icon = ownedTrayIcon ?? icon, Visible = true, Text = "Annex" };
             menu.Renderer = Theme.MenuRenderer();
             menu.Items.Add("Show Annex", null, delegate { Show(); });
             menu.Items.Add("Minimize to tray", null, delegate { MinimizeToTray(); });
@@ -910,6 +909,7 @@ namespace Annex.App
             tray.Dispose();
             menu.Dispose();
             window.Dispose();
+            if (ownedTrayIcon != null) ownedTrayIcon.Dispose();
             if (ownedIcon != null) {
                 if (object.ReferenceEquals(Theme.AppIcon, ownedIcon)) Theme.AppIcon = null;
                 ownedIcon.Dispose();

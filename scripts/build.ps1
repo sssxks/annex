@@ -8,8 +8,10 @@ if (-not (Test-Path -LiteralPath $csc -PathType Leaf)) {
     throw 'The 64-bit .NET Framework 4.x compiler is required.'
 }
 $output = Join-Path $root 'Annex.exe'
-$temporary = Join-Path $root ('Annex-build-' + [guid]::NewGuid().ToString('N') + '.exe')
+$tempDir = Join-Path $root ('Annex-build-' + [guid]::NewGuid().ToString('N'))
+$temporary = Join-Path $tempDir 'Annex.exe'
 try {
+    New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
     $compilerArgs = @('/nologo', '/warnaserror', '/target:winexe', '/platform:x64', "/out:$temporary",
         '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Security.dll', '/r:Microsoft.CSharp.dll', '/r:System.Web.Extensions.dll')
     $icon = Join-Path $root 'app.ico'
@@ -23,5 +25,5 @@ try {
     Write-Host 'Compiled Annex.exe'
 }
 finally {
-    if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force }
+    if (Test-Path -LiteralPath $tempDir) { Remove-Item -LiteralPath $tempDir -Recurse -Force }
 }

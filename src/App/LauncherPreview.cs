@@ -104,6 +104,15 @@ namespace Annex.App
             };
 
             var form = new LauncherWindow(true);
+            Icon appIcon = Program.LoadAppIcon();
+            if (appIcon != null) {
+                form.Icon = appIcon;
+                Theme.AppIcon = appIcon;
+                form.FormClosed += delegate {
+                    if (object.ReferenceEquals(Theme.AppIcon, appIcon)) Theme.AppIcon = null;
+                    appIcon.Dispose();
+                };
+            }
             form.SetSession("Connected", "Preview of a separate Windows desktop.", true, true);
             int port = state == HostState.Unavailable || state == HostState.Checking ? 0 : 48989;
             string currentSelection = sunId;

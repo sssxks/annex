@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -10,6 +11,10 @@ using System.Windows.Forms;
 using Annex.Platform;
 using Annex.Core;
 using Annex.Hud;
+
+[assembly: AssemblyTitle("Annex")]
+[assembly: AssemblyProduct("Annex")]
+[assembly: AssemblyDescription("Annex")]
 
 namespace Annex.App
 {
@@ -261,6 +266,24 @@ namespace Annex.App
 
         static string baseDir = AppDomain.CurrentDomain.BaseDirectory;
         static string credPath = Path.Combine(baseDir, "cred.bin");
+
+        internal static Icon LoadAppIcon()
+        {
+            // Embedded multi-size icon: sharp at every taskbar/tray size and independent of the shell icon cache.
+            try {
+                using (var stream = typeof(Program).Assembly.GetManifestResourceStream("Annex.app.ico"))
+                    if (stream != null) return new Icon(stream);
+            } catch { }
+            try { return Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            return null;
+        }
+
+        internal static Icon LoadSmallIcon(Icon source)
+        {
+            if (source == null) return null;
+            try { return new Icon(source, SystemInformation.SmallIconSize); }
+            catch { return null; }
+        }
 
         internal static string LoadPassword()
         {
