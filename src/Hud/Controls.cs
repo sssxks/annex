@@ -108,44 +108,166 @@ namespace Annex.Hud
             using (var form = Build(title, message, "OK", null, ButtonKind.Primary, error ? Theme.Bad : Theme.Accent)) form.ShowDialog(owner);
         }
 
+        public static void ShowPairing(IWin32Window owner, string title, string instructions)
+        {
+            using (var form = BuildPairing(title, instructions)) form.ShowDialog(owner);
+        }
+
+        static int S(int px, float scale) { return (int)Math.Round(px * scale); }
+
         internal static Form Build(string title, string message, string confirm, string cancel, ButtonKind kind, Color tone)
         {
+            var bodyFont = new Font("Segoe UI", 9.5f);
+            var headingFont = new Font("Segoe UI Semibold", 12.5f);
             var form = new Form {
-                Text = "Annex", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
-                BackColor = Theme.Background, ForeColor = Theme.Text, Font = new Font("Segoe UI", 9.5f), AutoScaleMode = AutoScaleMode.Dpi, AutoScaleDimensions = new SizeF(96, 96)
+                Text = "Annex", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+                MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
+                BackColor = Theme.Background, ForeColor = Theme.Text, Font = bodyFont,
+                AutoScaleMode = AutoScaleMode.None
             };
+            form.Disposed += delegate { bodyFont.Dispose(); headingFont.Dispose(); };
             Theme.DarkChrome(form);
-            var badge = new Badge { Tone = tone, Left = 22, Top = 22, Size = new Size(34, 34) };
-            var heading = new Label { Text = title, Left = 70, Top = 24, AutoSize = true, MaximumSize = new Size(350, 0), Font = new Font("Segoe UI Semibold", 12.5f), ForeColor = Theme.Text, UseMnemonic = false };
-            var body = new Label { Text = message, Left = 70, AutoSize = true, MaximumSize = new Size(350, 0), ForeColor = Theme.Muted, UseMnemonic = false };
+            float s = Theme.Scale(form);
+
+            int marginX = S(24, s);
+            int marginTop = S(22, s);
+            int marginBottom = S(20, s);
+            int badgeSize = S(36, s);
+            int textLeft = marginX + badgeSize + S(14, s);
+            int textWidth = S(356, s);
+            int contentRight = textLeft + textWidth;
+            int formWidth = contentRight + marginX;
+
+            var badge = new Badge { Tone = tone, Left = marginX, Top = marginTop, Size = new Size(badgeSize, badgeSize) };
+            var heading = new Label { Text = title, Left = textLeft, Top = marginTop + S(2, s), AutoSize = true, MaximumSize = new Size(textWidth, 0), Font = headingFont, ForeColor = Theme.Text, UseMnemonic = false };
+            var body = new Label { Text = message, Left = textLeft, AutoSize = true, MaximumSize = new Size(textWidth, 0), ForeColor = Theme.Muted, UseMnemonic = false };
             form.Controls.AddRange(new Control[] { badge, heading, body });
-            body.Top = heading.Top + heading.PreferredSize.Height + 8;
-            int buttonsTop = Math.Max(badge.Bottom, body.Top + body.PreferredSize.Height) + 22;
-            var ok = new AnnexButton { Text = confirm, Kind = kind, AutoSize = true, MinimumSize = new Size(96, 36), Padding = new Padding(14, 2, 14, 2), DialogResult = DialogResult.OK, Top = buttonsTop };
+            body.Top = heading.Top + heading.PreferredSize.Height + S(8, s);
+            int buttonsTop = Math.Max(badge.Bottom, body.Top + body.PreferredSize.Height) + S(24, s);
+
+            int btnHeight = S(36, s);
+            int btnMinWidth = S(96, s);
+            int btnGap = S(8, s);
+            var btnPad = new Padding(S(16, s), S(2, s), S(16, s), S(2, s));
+            var ok = new AnnexButton { Text = confirm, Kind = kind, Padding = btnPad, DialogResult = DialogResult.OK, Top = buttonsTop, UseMnemonic = false };
             form.Controls.Add(ok);
-            ok.Left = 420 - ok.PreferredSize.Width;
+            int okW = Math.Max(btnMinWidth, ok.PreferredSize.Width);
+            int rowH = Math.Max(btnHeight, ok.PreferredSize.Height);
             if (cancel != null) {
-                var no = new AnnexButton { Text = cancel, Kind = ButtonKind.Secondary, AutoSize = true, MinimumSize = new Size(96, 36), Padding = new Padding(14, 2, 14, 2), DialogResult = DialogResult.Cancel, Top = buttonsTop };
-                form.Controls.Add(no); no.Left = ok.Left - 8 - no.PreferredSize.Width;
+                var no = new AnnexButton { Text = cancel, Kind = ButtonKind.Secondary, Padding = btnPad, DialogResult = DialogResult.Cancel, Top = buttonsTop, UseMnemonic = false };
+                form.Controls.Add(no);
+                int noW = Math.Max(btnMinWidth, no.PreferredSize.Width);
+                rowH = Math.Max(rowH, no.PreferredSize.Height);
+                int minRight = marginX + noW + btnGap + okW;
+                if (minRight > contentRight) {
+                    contentRight = minRight;
+                    formWidth = contentRight + marginX;
+                }
+                ok.Size = new Size(okW, rowH);
+                no.Size = new Size(noW, rowH);
+                ok.Left = contentRight - okW;
+                no.Left = ok.Left - btnGap - noW;
                 // Safe default, like the MessageBox it replaces: Enter/Escape pick the cancel action.
                 form.CancelButton = no; form.AcceptButton = no; form.Shown += delegate { no.Focus(); };
-            } else { form.AcceptButton = ok; form.CancelButton = ok; }
-            form.ClientSize = new Size(442, buttonsTop + 36 + 20);
+            } else {
+                ok.Size = new Size(okW, rowH);
+                ok.Left = contentRight - okW;
+                form.AcceptButton = ok; form.CancelButton = ok;
+            }
+            form.ClientSize = new Size(formWidth, buttonsTop + rowH + marginBottom);
+            return form;
+        }
+
+        internal static Form BuildPairing(string title, string instructions)
+        {
+            var bodyFont = new Font("Segoe UI", 9.5f);
+            var headingFont = new Font("Segoe UI Semibold", 13f);
+            var cardFont = new Font("Segoe UI", 9f);
+            var form = new Form {
+                Text = "Annex", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+                MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
+                BackColor = Theme.Background, ForeColor = Theme.Text, Font = bodyFont,
+                AutoScaleMode = AutoScaleMode.None
+            };
+            form.Disposed += delegate { bodyFont.Dispose(); headingFont.Dispose(); cardFont.Dispose(); };
+            Theme.DarkChrome(form);
+            float s = Theme.Scale(form);
+
+            int padX = S(24, s);
+            int padTop = S(20, s);
+            int padBottom = S(20, s);
+            int contentWidth = S(560, s);
+
+            var heading = new Label {
+                Text = string.IsNullOrEmpty(title) ? "Pairing steps" : title,
+                Left = padX, Top = padTop, AutoSize = true, MaximumSize = new Size(contentWidth, 0),
+                Font = headingFont, ForeColor = Theme.Text, UseMnemonic = false
+            };
+            var steps = new PairingSteps {
+                Left = padX, Width = contentWidth, Font = cardFont, BackColor = Theme.Background
+            };
+            form.Controls.AddRange(new Control[] { heading, steps });
+            steps.Top = heading.Top + heading.PreferredSize.Height + S(14, s);
+            steps.Text = instructions ?? "";
+
+            int btnHeight = S(36, s);
+            int btnMinWidth = S(96, s);
+            var close = new AnnexButton {
+                Text = "Close", Kind = ButtonKind.Primary,
+                Padding = new Padding(S(16, s), S(2, s), S(16, s), S(2, s)),
+                DialogResult = DialogResult.OK,
+                Top = steps.Bottom + S(18, s),
+                UseMnemonic = false
+            };
+            form.Controls.Add(close);
+            int closeW = Math.Max(btnMinWidth, close.PreferredSize.Width);
+            int closeH = Math.Max(btnHeight, close.PreferredSize.Height);
+            close.Size = new Size(closeW, closeH);
+            close.Left = padX + contentWidth - closeW;
+
+            form.AcceptButton = close;
+            form.CancelButton = close;
+            form.Shown += delegate { close.Focus(); };
+            form.ClientSize = new Size(contentWidth + padX * 2, close.Bottom + padBottom);
             return form;
         }
 
         sealed class Badge : Control
         {
             public Color Tone;
-            public Badge() { SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true); BackColor = Color.Transparent; }
+            public Badge()
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
+                BackColor = Color.Transparent; TabStop = false; AccessibleRole = AccessibleRole.Graphic;
+            }
             protected override void OnPaint(PaintEventArgs e)
             {
-                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                var r = new RectangleF(0.75f, 0.75f, Width - 2f, Height - 2f);
-                using (var fill = new SolidBrush(Color.FromArgb(40, Tone))) e.Graphics.FillEllipse(fill, r);
-                using (var pen = new Pen(Color.FromArgb(150, Tone), 1.5f)) e.Graphics.DrawEllipse(pen, r);
-                using (var font = new Font("Segoe UI", 13, FontStyle.Bold))
-                    TextRenderer.DrawText(e.Graphics, "!", font, ClientRectangle, Tone, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                if (Width <= 2 || Height <= 2) return;
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                float s = Theme.Scale(this);
+                float ringWidth = Math.Max(1.25f, 1.5f * s);
+                float inset = ringWidth * 0.5f + 0.25f;
+                var r = new RectangleF(inset, inset, Width - inset * 2f - 0.5f, Height - inset * 2f - 0.5f);
+                Color fillCol = Theme.HighContrast ? SystemColors.Window : Color.FromArgb(36, Tone);
+                Color ringCol = Theme.HighContrast ? SystemColors.WindowText : Color.FromArgb(145, Tone);
+                Color ink = Theme.HighContrast ? SystemColors.WindowText : Tone;
+                using (var fill = new SolidBrush(fillCol)) g.FillEllipse(fill, r);
+                using (var pen = new Pen(ringCol, ringWidth)) g.DrawEllipse(pen, r);
+
+                float cx = Width / 2f, cy = Height / 2f, size = Math.Min(Width, Height);
+                float stroke = Math.Max(2f, size * 0.082f);
+                float dotD = Math.Max(2.5f, size * 0.095f);
+                using (var pen = new Pen(ink, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                using (var brush = new SolidBrush(ink)) {
+                    if (Tone == Theme.Bad) {
+                        g.DrawLine(pen, cx, cy - size * 0.23f, cx, cy + size * 0.05f);
+                        g.FillEllipse(brush, cx - dotD / 2f, cy + size * 0.21f - dotD / 2f, dotD, dotD);
+                    } else {
+                        g.FillEllipse(brush, cx - dotD / 2f, cy - size * 0.21f - dotD / 2f, dotD, dotD);
+                        g.DrawLine(pen, cx, cy - size * 0.05f, cx, cy + size * 0.23f);
+                    }
+                }
             }
         }
     }
