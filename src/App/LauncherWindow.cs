@@ -51,14 +51,18 @@ namespace Annex.App
         readonly TextBox address, settingsAddress;
         readonly PairingSteps pairingHelp;
 
+        const int PopoverAnimMs = 135;
+        const int NoticeEnterMs = 120;
+        const int NoticeExitMs = 200;
+
         readonly StagePanel stage;
         readonly Timer hudTimer = new Timer { Interval = 16 };
-        readonly Stopwatch nudgeClock = Stopwatch.StartNew();
+        readonly Stopwatch hudClock = Stopwatch.StartNew();
         readonly List<HostEntry> hostEntries = new List<HostEntry>();
 
         HostSnapshot host = new HostSnapshot(HostState.Waiting, "Attach the Annex desktop to check its streaming host.", 0);
         ViewerInputMode inputMode = ViewerInputMode.ViewOnly;
-        bool connected, connecting, busy, ending, showPairingHelp, setupReady = true, orphanedSession;
+        bool connected, connecting, busy, ending, signingOut, showPairingHelp, setupReady = true, orphanedSession;
         bool hasSelection, localOnlyHost = true, parkedInTray, parkedFullscreen, isFullscreen, pinnedOnTop;
         bool chromeRevealed = Theme.HighContrast;
         bool appsPopoverOpen, streamPopoverOpen, morePopoverOpen;
@@ -66,8 +70,12 @@ namespace Annex.App
         bool f11Latch, mouseLatch;
         bool stageDragging, stageMoved;
         Point dragCursorOrigin, dragFormOrigin;
-        float hudProgress;
-        long revealUntilTick, noticeUntilTick;
+        float hudProgress, takeoverGlowProgress;
+        long lastHudTickMs = -1;
+        long revealUntilMs, noticeShownAtMs, noticeUntilMs;
+        bool noticeEnterSettled = true;
+        long popoverOpenAtMs;
+        bool popoverAnimating;
         bool nudgeActive;
         long nudgeStartMs, lastNudgeHitMs;
         int nudgeHitCount;
@@ -104,6 +112,10 @@ namespace Annex.App
         internal bool MorePopoverVisible { get { return morePopover.Visible; } }
         internal Rectangle MorePopoverBounds { get { return morePopover.ContentBounds; } }
         internal int QuickAppCount { get { return appsPopover.DisplayedCount; } }
+        internal bool HudTimerRunning { get { return hudTimer.Enabled; } }
+        internal bool StageIsBooting { get { return stage.IsBooting; } }
+        internal string StageTitleText { get { return stage.StageTitle; } }
+        internal string StageSubtitleText { get { return stage.StageSubtitle; } }
 
         public LauncherWindow(bool preview)
         {
@@ -177,11 +189,12 @@ namespace Annex.App
 
             streamPopover = new StreamPopoverForm(darkTip);
             streamPopover.SelectorClicked += delegate { ToggleHostDropdown(); };
-            streamPopover.CopyAddressClicked += delegate { CopyClientAddress(); };
+            streamPopover.CopyAddressClicked += delegate { CopyClientAddress(false); };
             streamPopover.PrimaryActionClicked += delegate { OnHostPrimaryAction(); };
             streamPopover.OpenWebClicked += delegate { Raise(SettingsRequested); };
 
             morePopover.ResolutionMenuRequested += delegate { ToggleResolutionDropdown(); };
+            morePopover.ResolutionHoverOpened += delegate { if (morePopoverOpen && dropdownOwner != DropdownOwner.Resolution) ToggleResolutionDropdown(); };
             morePopover.ReconnectClicked += delegate { ClosePopovers(); Raise(ReconnectRequested); };
             morePopover.SetupClicked += delegate { ClosePopovers(); Raise(SetupRequested); };
             morePopover.EndSessionClicked += delegate { ClosePopovers(); Raise(EndSessionRequested); };
@@ -200,7 +213,7 @@ namespace Annex.App
             repairButton = MakeProxy("Setup / repair", (s, e) => Raise(SetupRequested));
 
             address = new TextBox { ReadOnly = true, Text = "Available when host is running", AccessibleName = "Client pairing address" };
-            copyAddress = MakeProxy("Copy address", (s, e) => CopyClientAddress());
+            copyAddress = MakeProxy("Copy address", (s, e) => CopyClientAddress(true));
             settingsAddress = new TextBox { ReadOnly = true, Text = "Available when Sunshine is running", AccessibleName = "Sunshine web UI URL" };
             copySettings = MakeProxy("Copy settings URL", (s, e) => {
                 string url = LauncherPolicy.SettingsUrl(host);
@@ -234,10 +247,17 @@ namespace Annex.App
 
             Shown += delegate {
                 PulseHud(2200);
+                mouseLatch = (Win32.GetAsyncKeyState(0x01) & 0x8000) != 0;
+                lastHudTickMs = hudClock.ElapsedMilliseconds;
                 hudTimer.Start();
                 SyncHud();
             };
             Move += delegate { SyncHud(); };
+            ResizeBegin += delegate { takeoverFrame.GlowSuspended = true; };
+            ResizeEnd += delegate {
+                takeoverFrame.GlowSuspended = false;
+                if (!IsDisposed && Visible) SyncHud();
+            };
             Resize += delegate {
                 if (viewer != null && stage != null && viewer.Bounds != stage.ClientRectangle) {
                     viewer.Bounds = stage.ClientRectangle;
@@ -334,6 +354,7 @@ namespace Annex.App
             appsPopoverOpen = false;
             streamPopoverOpen = false;
             morePopoverOpen = false;
+            popoverAnimating = false;
             CloseDropdown();
             if (changed) {
                 UpdateActions();
@@ -349,7 +370,11 @@ namespace Annex.App
             if (appsPopoverOpen) {
                 streamPopoverOpen = false;
                 morePopoverOpen = false;
+                popoverOpenAtMs = hudClock.ElapsedMilliseconds;
+                popoverAnimating = true;
                 Raise(QuickAppsRequested);
+            } else {
+                popoverAnimating = false;
             }
             UpdateActions();
             SyncHud();
@@ -362,6 +387,10 @@ namespace Annex.App
             if (streamPopoverOpen) {
                 appsPopoverOpen = false;
                 morePopoverOpen = false;
+                popoverOpenAtMs = hudClock.ElapsedMilliseconds;
+                popoverAnimating = true;
+            } else {
+                popoverAnimating = false;
             }
             UpdateActions();
             SyncHud();
@@ -374,6 +403,10 @@ namespace Annex.App
             if (morePopoverOpen) {
                 appsPopoverOpen = false;
                 streamPopoverOpen = false;
+                popoverOpenAtMs = hudClock.ElapsedMilliseconds;
+                popoverAnimating = true;
+            } else {
+                popoverAnimating = false;
             }
             UpdateActions();
             SyncHud();
@@ -423,7 +456,7 @@ namespace Annex.App
                 items.Add(new DropdownEntry {
                     Label = "Pairing instructions...",
                     SeparatorBefore = true,
-                    OnClick = delegate { ClosePopovers(); AnnexDialog.Tell(this, "Moonlight Pairing Steps", pairingHelp.Text, false); }
+                    OnClick = delegate { ClosePopovers(); AnnexDialog.ShowPairing(this, "Moonlight Pairing Steps", pairingHelp.Text); }
                 });
             }
             dropdownOwner = DropdownOwner.Host;
@@ -474,13 +507,13 @@ namespace Annex.App
             if (HostSelected != null) HostSelected(id);
         }
 
-        void CopyClientAddress()
+        void CopyClientAddress(bool showSuccessToast = true)
         {
             if (!HostConfiguration.IsValidPort(host.BasePort)) return;
             try {
                 Clipboard.SetText(address.Text);
                 streamPopover.FlashCopied();
-                SetNotice("Pairing address copied.");
+                if (showSuccessToast) SetNotice("Pairing address copied.");
             } catch (Exception) {
                 SetNotice("Clipboard is busy. Select and copy the address manually.");
             }
@@ -586,6 +619,7 @@ namespace Annex.App
             isFullscreen = value;
             if (isFullscreen) {
                 windowedBounds = Bounds;
+                takeoverGlowProgress = 0f;
                 if (IsHandleCreated && !Theme.HighContrast) Win32.SetCornerPreference(Handle, false);
                 Screen monitor = IsHandleCreated ? Screen.FromHandle(Handle) : Screen.PrimaryScreen;
                 Bounds = monitor.Bounds;
@@ -725,7 +759,7 @@ namespace Annex.App
             refreshHosts.Enabled = browseHost.Enabled = connected && !busy && !ending;
 
             bool hostRunning = !localOnlyHost && host.State == HostState.Running;
-            bool isBooting = !connected && connecting;
+            bool isBooting = ending || signingOut || (!connected && connecting);
             if (!connected && appsPopoverOpen) appsPopoverOpen = false;
             cornerHud.ShowClose = !connected && !isBooting;
             pillDock.Configure(connected, setupReady, isBooting, busy, ending, inputMode,
@@ -736,16 +770,23 @@ namespace Annex.App
             stage.IsBooting = isBooting;
             stage.SetupRequired = !setupReady;
             if (stage.IsBooting) {
-                stage.StageTitle = "Attaching Annex desktop";
+                stage.StageTitle = (ending || signingOut) ? "Signing out Annex desktop" : "Attaching Annex desktop";
                 stage.StageSubtitle = desktopWidth + " × " + desktopHeight;
                 stage.ActionLabel = "";
             } else if (!connected) {
                 if (!setupReady) {
-                    stage.StageTitle = "One-time desktop setup";
+                    if (string.IsNullOrEmpty(stage.StageTitle)
+                        || stage.StageTitle == "Annex desktop"
+                        || stage.StageTitle == "Attaching Annex desktop"
+                        || stage.StageTitle == "Signing out Annex desktop")
+                        stage.StageTitle = "One-time desktop setup";
                     stage.StageSubtitle = string.IsNullOrEmpty(customStageSubtitle) ? "Enable Windows child sessions once to attach" : customStageSubtitle;
                     stage.ActionLabel = ending ? "" : "Run setup & repair";
                 } else {
-                    if (string.IsNullOrEmpty(stage.StageTitle) || stage.StageTitle == "Attaching Annex desktop" || stage.StageTitle == "One-time desktop setup")
+                    if (string.IsNullOrEmpty(stage.StageTitle)
+                        || stage.StageTitle == "Attaching Annex desktop"
+                        || stage.StageTitle == "Signing out Annex desktop"
+                        || stage.StageTitle == "One-time desktop setup")
                         stage.StageTitle = "Annex desktop";
                     stage.StageSubtitle = string.IsNullOrEmpty(customStageSubtitle) ? DefaultStageMetadata() : customStageSubtitle;
                     stage.ActionLabel = ending ? "" : "Attach desktop";
@@ -757,7 +798,7 @@ namespace Annex.App
         }
 
         public void SetBusy(bool value) { busy = value; UpdateActions(); }
-        public void SetEnding(bool value) { ending = value; if (value) SetInputMode(ViewerInputMode.ViewOnly); UpdateActions(); }
+        public void SetEnding(bool value) { ending = value; if (value) SetInputMode(ViewerInputMode.ViewOnly); else signingOut = false; UpdateActions(); }
         public void SetOrphanedSession(bool value) { if (orphanedSession == value) return; orphanedSession = value; UpdateActions(); }
         public void SetBackdropPath(string path) { stage.LoadBackdrop(path); }
         public void SetQuickApps(AgentApp[] apps, string statusMessage)
@@ -766,7 +807,7 @@ namespace Annex.App
             if (apps != null) {
                 entries = new QuickAppEntry[apps.Length];
                 for (int i = 0; i < apps.Length; i++)
-                    entries[i] = apps[i] == null ? null : new QuickAppEntry { Id = apps[i].Id, Name = apps[i].Name };
+                    entries[i] = apps[i] == null ? null : new QuickAppEntry { Id = apps[i].Id, Name = apps[i].Name, Path = apps[i].Path ?? "" };
             }
             appsPopover.Configure(entries, statusMessage);
             if (appsPopoverOpen && IsHandleCreated && Visible) SyncHud();
@@ -792,23 +833,31 @@ namespace Annex.App
             bool err;
             if (ShouldToastNotice(currentNotice, out err)) {
                 noticeToast.Configure(currentNotice, err);
-                noticeUntilTick = unchecked((uint)Environment.TickCount) + (err ? 3800 : 2600);
+                long now = hudClock.ElapsedMilliseconds;
+                noticeShownAtMs = now;
+                noticeUntilMs = now + (err ? 3800 : 2600);
+                noticeEnterSettled = false;
                 if (IsHandleCreated && Visible) SyncHud();
-            } else if (noticeUntilTick != 0) {
-                noticeUntilTick = 0;
+            } else if (noticeUntilMs != 0) {
+                noticeUntilMs = 0;
+                noticeEnterSettled = true;
                 if (IsHandleCreated && Visible) SyncHud();
             }
         }
 
         public void SetSession(string title, string detail, bool attached, bool ready)
         {
+            string safeTitle = title ?? "";
             connected = attached;
             setupReady = ready;
-            connecting = !attached && (title.StartsWith("Connecting", StringComparison.OrdinalIgnoreCase)
-                || title.StartsWith("Reconnecting", StringComparison.OrdinalIgnoreCase)
-                || title.StartsWith("Signing out", StringComparison.OrdinalIgnoreCase));
-            sessionTitle.Text = title;
-            if (!attached && !connecting) {
+            bool titleSigningOut = safeTitle.StartsWith("Signing out", StringComparison.OrdinalIgnoreCase);
+            connecting = !attached && (safeTitle.StartsWith("Connecting", StringComparison.OrdinalIgnoreCase)
+                || safeTitle.StartsWith("Reconnecting", StringComparison.OrdinalIgnoreCase)
+                || titleSigningOut);
+            if (titleSigningOut) signingOut = true;
+            else if (attached || !ending) signingOut = false;
+            sessionTitle.Text = safeTitle;
+            if (!attached && !connecting && !ending && !signingOut) {
                 stage.StageTitle = ready ? "Annex desktop" : "One-time desktop setup";
                 customStageSubtitle = "";
             }
@@ -882,13 +931,18 @@ namespace Annex.App
 
         public void ShowGuidance(string title, string body)
         {
-            bool isBusyTitle = title.StartsWith("Connecting", StringComparison.OrdinalIgnoreCase)
-                || title.StartsWith("Reconnecting", StringComparison.OrdinalIgnoreCase)
-                || title.StartsWith("One moment", StringComparison.OrdinalIgnoreCase)
-                || title.StartsWith("Signing out", StringComparison.OrdinalIgnoreCase);
+            string safeTitle = (title ?? "").Trim();
+            bool isSigningOut = safeTitle.StartsWith("Signing out", StringComparison.OrdinalIgnoreCase);
+            bool isBusyTitle = isSigningOut
+                || safeTitle.StartsWith("Connecting", StringComparison.OrdinalIgnoreCase)
+                || safeTitle.StartsWith("Reconnecting", StringComparison.OrdinalIgnoreCase)
+                || safeTitle.StartsWith("One moment", StringComparison.OrdinalIgnoreCase);
+            signingOut = isSigningOut;
+            string trimmedBody = string.IsNullOrWhiteSpace(body) ? "" : body.Trim();
+            if (trimmedBody.Length > 280) trimmedBody = trimmedBody.Substring(0, 277).TrimEnd() + "...";
             stage.IsBooting = isBusyTitle;
-            stage.StageTitle = isBusyTitle ? (title.StartsWith("Signing", StringComparison.OrdinalIgnoreCase) ? "Signing out Annex desktop" : "Attaching Annex desktop") : title;
-            customStageSubtitle = isBusyTitle || string.IsNullOrEmpty(body) ? "" : (body.Length > 76 ? body.Substring(0, 73) + "..." : body);
+            stage.StageTitle = isBusyTitle ? (isSigningOut ? "Signing out Annex desktop" : "Attaching Annex desktop") : safeTitle;
+            customStageSubtitle = isBusyTitle ? "" : trimmedBody;
             stage.StageSubtitle = isBusyTitle ? (desktopWidth + " × " + desktopHeight) : (string.IsNullOrEmpty(customStageSubtitle) ? DefaultStageMetadata() : customStageSubtitle);
             if (viewer != null) viewer.Visible = false;
             stage.Invalidate();
@@ -927,6 +981,7 @@ namespace Annex.App
         public void RevealViewer()
         {
             if (viewer != null) {
+                signingOut = false;
                 stage.IsBooting = false;
                 stage.StageTitle = "";
                 stage.StageSubtitle = "";
@@ -951,19 +1006,28 @@ namespace Annex.App
         public void HideHudForExit()
         {
             hudTimer.Stop();
+            lastHudTickMs = -1;
             ClosePopovers();
             HideHud();
         }
 
+        static float EaseOutCubic(float t)
+        {
+            if (t <= 0f) return 0f;
+            if (t >= 1f) return 1f;
+            float inv = 1f - t;
+            return 1f - inv * inv * inv;
+        }
+
         void PulseHud(int durationMs)
         {
-            long target = unchecked((uint)Environment.TickCount) + durationMs;
-            if (target > revealUntilTick) revealUntilTick = target;
+            long target = hudClock.ElapsedMilliseconds + durationMs;
+            if (target > revealUntilMs) revealUntilMs = target;
         }
 
         void TriggerTakeoverNudge()
         {
-            long now = nudgeClock.ElapsedMilliseconds;
+            long now = hudClock.ElapsedMilliseconds;
             if (nudgeHitCount > 0 && now - lastNudgeHitMs <= WiggleKinematics.ComboWindowMs)
                 nudgeHitCount++;
             else
@@ -990,34 +1054,41 @@ namespace Annex.App
             if (stage.IsBooting) return true; // keep corner close/tray and Cancel dock accessible while attaching
             if (appsPopoverOpen || streamPopoverOpen || morePopoverOpen || floatingDropdown.IsOpen) return true;
 
+            long now = hudClock.ElapsedMilliseconds;
             Point cursor = Cursor.Position;
             float s = Theme.Scale(this);
             if (isFullscreen) {
-                return cursor.Y <= Top + (int)(72 * s) || unchecked((uint)Environment.TickCount) < revealUntilTick;
+                return cursor.Y <= Top + (int)(72 * s) || now < revealUntilMs;
             }
             Rectangle outer = Rectangle.Inflate(Bounds, 6, 6);
             if (!outer.Contains(cursor)) {
-                return unchecked((uint)Environment.TickCount) < revealUntilTick && IsProcessForeground();
+                return now < revealUntilMs && IsProcessForeground();
             }
             if (inputMode != ViewerInputMode.Takeover) return true;
             if (cursor.Y <= Top + (int)(72 * s)) return true;
-            return unchecked((uint)Environment.TickCount) < revealUntilTick;
+            return now < revealUntilMs;
         }
 
         void OnHudTimerTick(object sender, EventArgs e)
         {
             if (IsDisposed || !IsHandleCreated) return;
+            long now = hudClock.ElapsedMilliseconds;
+            float dt = lastHudTickMs < 0 ? 16f : Math.Max(0f, Math.Min(64f, (float)(now - lastHudTickMs)));
+            lastHudTickMs = now;
+
             if (stage.IsBooting) {
                 stage.SpinnerAngle = (stage.SpinnerAngle + 7f) % 360f;
                 stage.Invalidate();
             }
             PollGlobalInput();
-            float target = ShouldShowHud() ? 1f : 0f;
+
+            bool needSync = false;
+
             if (nudgeActive) {
                 if (!connected || inputMode != ViewerInputMode.ViewOnly) {
                     ClearTakeoverNudge(true);
                 } else {
-                    float elapsed = (float)(nudgeClock.ElapsedMilliseconds - nudgeStartMs);
+                    float elapsed = (float)(now - nudgeStartMs);
                     if (elapsed < 0f || elapsed >= WiggleKinematics.DurationMs) {
                         ClearTakeoverNudge(false);
                     } else {
@@ -1025,19 +1096,62 @@ namespace Annex.App
                     }
                 }
             }
-            bool noticeActive = noticeUntilTick != 0 && unchecked((uint)Environment.TickCount) < noticeUntilTick;
-            if (!noticeActive && noticeUntilTick != 0) {
-                noticeUntilTick = 0;
-                SyncHud();
+
+            if (noticeUntilMs != 0) {
+                if (now >= noticeUntilMs) {
+                    noticeUntilMs = 0;
+                    noticeEnterSettled = true;
+                    needSync = true;
+                } else {
+                    long nElapsed = now - noticeShownAtMs;
+                    long nRemain = noticeUntilMs - now;
+                    if (nElapsed < NoticeEnterMs) {
+                        needSync = true;
+                    } else if (!noticeEnterSettled) {
+                        noticeEnterSettled = true;
+                        needSync = true;
+                    }
+                    if (nRemain <= NoticeExitMs) {
+                        needSync = true;
+                    }
+                }
             }
-            if (Math.Abs(hudProgress - target) > 0.001f) {
-                hudProgress = target > hudProgress
-                    ? Math.Min(1f, hudProgress + 0.13f)
-                    : Math.Max(0f, hudProgress - 0.10f);
-                SyncHud();
-            } else if (inputMode == ViewerInputMode.Takeover && (!takeoverFrame.Visible || takeoverFrame.ContentBounds != Bounds)) {
-                SyncHud();
+
+            bool anyPopover = (appsPopoverOpen || streamPopoverOpen || morePopoverOpen) && !stage.IsBooting;
+            if (popoverAnimating) {
+                if (!anyPopover) {
+                    popoverAnimating = false;
+                } else {
+                    needSync = true;
+                    if (now - popoverOpenAtMs >= PopoverAnimMs)
+                        popoverAnimating = false;
+                }
             }
+
+            bool wantTakeoverGlow = connected && inputMode == ViewerInputMode.Takeover && !isFullscreen;
+            float glowTarget = wantTakeoverGlow ? 1f : 0f;
+            if (takeoverGlowProgress != glowTarget) {
+                if (dt > 0f) {
+                    takeoverGlowProgress = glowTarget > takeoverGlowProgress
+                        ? Math.Min(1f, takeoverGlowProgress + dt / 145f)
+                        : Math.Max(0f, takeoverGlowProgress - dt / 130f);
+                    needSync = true;
+                }
+            } else if (wantTakeoverGlow && !takeoverFrame.GlowSuspended && (!takeoverFrame.Visible || takeoverFrame.ContentBounds != Bounds)) {
+                needSync = true;
+            }
+
+            float target = ShouldShowHud() ? 1f : 0f;
+            if (hudProgress != target) {
+                if (dt > 0f) {
+                    hudProgress = target > hudProgress
+                        ? Math.Min(1f, hudProgress + dt / 145f)
+                        : Math.Max(0f, hudProgress - dt / 180f);
+                    needSync = true;
+                }
+            }
+
+            if (needSync) SyncHud();
         }
 
         void PollGlobalInput()
@@ -1124,25 +1238,53 @@ namespace Annex.App
                 return;
             }
             float s = Theme.Scale(this);
+            long now = hudClock.ElapsedMilliseconds;
 
-            // 1. Armed 2px live accent ring (windowed Takeover only)
-            if (connected && inputMode == ViewerInputMode.Takeover && !isFullscreen) {
-                takeoverFrame.RoundedCorners = true;
-                takeoverFrame.ShowOverlay(Bounds, 255, s);
+            // 1. Soft feathered outward accent glow (windowed Takeover, smoothly faded on arm/disarm)
+            if (!isFullscreen && takeoverGlowProgress > 0f) {
+                byte glowAlpha = (byte)Math.Round(EaseOutCubic(takeoverGlowProgress) * 255f);
+                if (glowAlpha > 0) {
+                    takeoverFrame.RoundedCorners = true;
+                    takeoverFrame.ShowOverlay(Bounds, glowAlpha, s);
+                } else {
+                    takeoverFrame.HideOverlay();
+                }
             } else {
                 takeoverFrame.HideOverlay();
             }
 
-            // 2. Selective action/error notice toast (bottom-center, clear of top dock and downward popovers)
-            if (noticeUntilTick != 0 && unchecked((uint)Environment.TickCount) < noticeUntilTick) {
-                Size nsz = noticeToast.DesiredSize(s);
-                int ny = Bottom - nsz.Height - (int)Math.Round(16 * s);
-                noticeToast.ShowOverlay(new Rectangle(Left + (Width - nsz.Width) / 2, ny, nsz.Width, nsz.Height), 245, s);
+            // 2. Selective action/error notice toast (bottom-center, enter rise + hold + smooth fade-out)
+            if (noticeUntilMs != 0 && now < noticeUntilMs) {
+                long nElapsed = now - noticeShownAtMs;
+                long nRemain = noticeUntilMs - now;
+                float nAlphaF = 245f;
+                float nOffsetLogicalY = 0f;
+                bool entering = nElapsed < NoticeEnterMs;
+                if (entering) {
+                    float et = Math.Max(0f, nElapsed / (float)NoticeEnterMs);
+                    float ee = EaseOutCubic(et);
+                    nAlphaF = 245f * ee;
+                    nOffsetLogicalY = 5f * (1f - ee);
+                } else if (nRemain < NoticeExitMs) {
+                    float xt = Math.Max(0f, Math.Min(1f, 1f - nRemain / (float)NoticeExitMs));
+                    float xe = xt * xt * (3f - 2f * xt);
+                    nAlphaF = 245f * (1f - xe);
+                    nOffsetLogicalY = 3f * xe;
+                }
+                int roundedAlpha = (int)Math.Round(nAlphaF);
+                byte nAlpha = (byte)Math.Max(entering ? 1 : 0, Math.Min(255, roundedAlpha));
+                if (nAlpha > 0) {
+                    Size nsz = noticeToast.DesiredSize(s);
+                    int ny = Bottom - nsz.Height - (int)Math.Round(16 * s) + (int)Math.Round(nOffsetLogicalY * s);
+                    noticeToast.ShowOverlay(new Rectangle(Left + (Width - nsz.Width) / 2, ny, nsz.Width, nsz.Height), nAlpha, s);
+                } else {
+                    noticeToast.HideOverlay();
+                }
             } else {
                 noticeToast.HideOverlay();
             }
 
-            float eased = (appsPopoverOpen || streamPopoverOpen || morePopoverOpen || floatingDropdown.IsOpen) ? 1f : (1f - (1f - hudProgress) * (1f - hudProgress) * (1f - hudProgress));
+            float eased = (appsPopoverOpen || streamPopoverOpen || morePopoverOpen || floatingDropdown.IsOpen) ? 1f : EaseOutCubic(hudProgress);
             byte alpha = (byte)Math.Round(eased * 255f);
 
             // 3. Corner Controls (windowed View-Only only; hidden during Takeover so top-right guest controls are unobstructed)
@@ -1150,7 +1292,9 @@ namespace Annex.App
             Size csz = showCorner ? cornerHud.DesiredSize(s) : Size.Empty;
             int cornerLeft = Right - csz.Width - (int)Math.Round(10 * s);
             if (showCorner && alpha > 0) {
-                cornerHud.ShowOverlay(new Rectangle(cornerLeft, Top + (int)Math.Round(10 * s), csz.Width, csz.Height), alpha, s);
+                int cornerSlideY = (int)Math.Round(-4f * (1f - eased) * s);
+                int cornerTop = Math.Max(Top, Top + (int)Math.Round(10 * s) + cornerSlideY);
+                cornerHud.ShowOverlay(new Rectangle(cornerLeft, cornerTop, csz.Width, csz.Height), alpha, s);
             } else {
                 cornerHud.HideOverlay();
             }
@@ -1164,19 +1308,28 @@ namespace Annex.App
                     if (dockLeft + dsz.Width > maxDockRight)
                         dockLeft = Math.Max(Left + (int)Math.Round(8 * s), maxDockRight - dsz.Width);
                 }
-                int dockTop = Top + (int)Math.Round(12 * s);
+                int dockSlideY = (int)Math.Round(-5f * (1f - eased) * s);
+                int dockTop = Math.Max(Top, Top + (int)Math.Round(12 * s) + dockSlideY);
                 pillDock.ShowOverlay(new Rectangle(dockLeft, dockTop, dsz.Width, dsz.Height), alpha, s);
 
                 // 5. Centered Popovers below Top Pill Dock (clamped to monitor bounds / WorkingArea)
                 int dockCenterX = dockLeft + dsz.Width / 2;
-                int popTop = dockTop + dsz.Height + (int)Math.Round(8 * s);
+                int dockBottom = dockTop + dsz.Height;
+                int popBaseTop = dockBottom + (int)Math.Round(8 * s);
+                long popElapsed = now - popoverOpenAtMs;
+                float popT = popElapsed >= PopoverAnimMs ? 1f : Math.Max(0f, popElapsed / (float)PopoverAnimMs);
+                float pe = EaseOutCubic(popT);
+                byte popAlpha = (byte)Math.Round(64f + (255f - 64f) * pe);
+                int popSlideY = (int)Math.Round(-5f * (1f - pe) * s);
+                int popTop = Math.Max(dockBottom, popBaseTop + popSlideY);
+
                 Screen scr = Screen.FromHandle(Handle);
                 Rectangle area = isFullscreen ? scr.Bounds : scr.WorkingArea;
                 if (appsPopoverOpen && !stage.IsBooting) {
                     Size asz = appsPopover.DesiredSize(s);
                     int ax = Math.Max(area.Left + 6, Math.Min(area.Right - asz.Width - 6, dockCenterX - asz.Width / 2));
                     int ay = Math.Max(area.Top + 6, Math.Min(area.Bottom - asz.Height - 6, popTop));
-                    appsPopover.ShowOverlay(new Rectangle(ax, ay, asz.Width, asz.Height), 255, s);
+                    appsPopover.ShowOverlay(new Rectangle(ax, ay, asz.Width, asz.Height), popAlpha, s);
                 } else {
                     appsPopover.HideOverlay();
                 }
@@ -1185,7 +1338,7 @@ namespace Annex.App
                     Size psz = streamPopover.DesiredSize(s);
                     int px = Math.Max(area.Left + 6, Math.Min(area.Right - psz.Width - 6, dockCenterX - psz.Width / 2));
                     int py = Math.Max(area.Top + 6, Math.Min(area.Bottom - psz.Height - 6, popTop));
-                    streamPopover.ShowOverlay(new Rectangle(px, py, psz.Width, psz.Height), 255, s);
+                    streamPopover.ShowOverlay(new Rectangle(px, py, psz.Width, psz.Height), popAlpha, s);
                 } else {
                     streamPopover.HideOverlay();
                 }
@@ -1194,7 +1347,7 @@ namespace Annex.App
                     Size msz = morePopover.DesiredSize(s);
                     int mx = Math.Max(area.Left + 6, Math.Min(area.Right - msz.Width - 6, dockCenterX - msz.Width / 2));
                     int my = Math.Max(area.Top + 6, Math.Min(area.Bottom - msz.Height - 6, popTop));
-                    morePopover.ShowOverlay(new Rectangle(mx, my, msz.Width, msz.Height), 255, s);
+                    morePopover.ShowOverlay(new Rectangle(mx, my, msz.Width, msz.Height), popAlpha, s);
                 } else {
                     morePopover.HideOverlay();
                 }
@@ -1277,6 +1430,21 @@ namespace Annex.App
                 f11Latch = true;
                 ToggleFullscreen();
                 return true;
+            }
+            if (floatingDropdown.IsOpen) {
+                if (keyData == Keys.Up || keyData == Keys.Down || keyData == Keys.Enter || keyData == Keys.Space || keyData == Keys.Left) {
+                    bool handled = floatingDropdown.HandleKey(keyData);
+                    if (keyData == Keys.Left || !floatingDropdown.IsOpen) CloseDropdown();
+                    if (handled) return true;
+                }
+            } else if (appsPopoverOpen) {
+                if (keyData == Keys.Up || keyData == Keys.Down || keyData == Keys.Enter || keyData == Keys.Space) {
+                    if (appsPopover.HandleKey(keyData)) return true;
+                }
+            } else if (morePopoverOpen) {
+                if (keyData == Keys.Up || keyData == Keys.Down || keyData == Keys.Right || keyData == Keys.Enter || keyData == Keys.Space) {
+                    if (morePopover.HandleKey(keyData)) return true;
+                }
             }
             return base.ProcessCmdKey(ref msg, keyData);
         }
@@ -1395,6 +1563,11 @@ namespace Annex.App
         public void ParkToTray()
         {
             if (parkedInTray) return;
+            hudTimer.Stop();
+            lastHudTickMs = -1;
+            hudProgress = 0f;
+            takeoverGlowProgress = 0f;
+            popoverAnimating = false;
             ClosePopovers();
             HideHud();
             parkedFullscreen = isFullscreen;
@@ -1425,6 +1598,10 @@ namespace Annex.App
                 WindowState = FormWindowState.Normal;
             }
             PulseHud(1800);
+            if (!IsDisposed && Visible) {
+                lastHudTickMs = hudClock.ElapsedMilliseconds;
+                hudTimer.Start();
+            }
             Activate();
             UpdateWindowChromeBorder();
             SyncHud();
