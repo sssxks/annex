@@ -581,6 +581,26 @@ static class LauncherTests
                 Assert(solid > 20, "HudText.DrawBatch rendered too few opaque glyph pixels: " + solid);
             }
         });
+        check("Gaussian HudShadow knocks out glass interior and decays smoothly without banding", delegate {
+            using (var bmp = new System.Drawing.Bitmap(140, 120, System.Drawing.Imaging.PixelFormat.Format32bppPArgb)) {
+                using (var g = System.Drawing.Graphics.FromImage(bmp)) {
+                    g.Clear(System.Drawing.Color.Transparent);
+                    g.TranslateTransform(36f, 24f);
+                    HudShadow.DrawRounded(g, new System.Drawing.RectangleF(0f, 0f, 68f, 44f), 22f, 8f, 18f, 140);
+                }
+                // Interior center of the pill must be knocked out so translucent glass is never muddied.
+                Assert(bmp.GetPixel(70, 46).A == 0, "HudShadow bled into glass interior: alpha=" + bmp.GetPixel(70, 46).A);
+                // Shadow below the pill should peak near the bottom edge and fall off smoothly to 0 before the canvas edge.
+                int prev = bmp.GetPixel(70, 70).A;
+                Assert(prev > 40 && prev < 140, "HudShadow below pill has unexpected peak alpha: " + prev);
+                for (int y = 71; y < 118; y++) {
+                    int cur = bmp.GetPixel(70, y).A;
+                    Assert(cur <= prev + 1 && prev - cur <= 18, "HudShadow stepped abruptly at y=" + y + ": " + prev + " -> " + cur);
+                    prev = cur;
+                }
+                Assert(bmp.GetPixel(70, 119).A == 0, "HudShadow clipped at bottom canvas edge: alpha=" + bmp.GetPixel(70, 119).A);
+            }
+        });
         check("PointFromLParam decodes negative multi-monitor coordinates without x64 overflow", delegate {
             long raw = ((long)unchecked((ushort)(short)-10) << 16) | unchecked((ushort)(short)-200);
             System.Drawing.Point pt = Win32.PointFromLParam(new IntPtr(raw));

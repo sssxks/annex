@@ -87,7 +87,7 @@ namespace Annex.Hud
             float padX = 9f, padY = 5f, gap = shortcutText.Length > 0 ? 7f : 0f;
             float lw = padX * 2f + textW + gap + keyW;
             float lh = Math.Max(textH, keyH) + padY * 2f;
-            const float spL = 12f, spT = 6f, spR = 12f, spB = 16f;
+            const float spL = 20f, spT = 14f, spR = 20f, spB = 24f;
             int cw = (int)Math.Ceiling(lw * scale), ch = (int)Math.Ceiling(lh * scale);
             int bw = (int)Math.Ceiling((lw + spL + spR) * scale), bh = (int)Math.Ceiling((lh + spT + spB) * scale);
             int cx = alignRight ? anchorScreen.X - cw : anchorScreen.X - cw / 2;
@@ -106,7 +106,7 @@ namespace Annex.Hud
                     g.ScaleTransform(scale, scale);
                     g.TranslateTransform(spL, spT);
                     var rect = new RectangleF(0.5f, 0.5f, lw - 1f, lh - 1f);
-                    HudShadow.DrawRounded(g, rect, 6f, 5f, 10f, 110);
+                    HudShadow.DrawRounded(g, rect, 6f, 5f, 12f, 120);
                     using (var path = Theme.Rounded(rect, 6f)) {
                         using (var fill = new SolidBrush(Color.FromArgb(245, HudPalette.Elevated))) g.FillPath(fill, path);
                         using (var pen = new Pen(HudPalette.Hairline, 1f)) g.DrawPath(pen, path);
@@ -274,7 +274,7 @@ namespace Annex.Hud
             }
         }
 
-        protected static void DrawCard(Graphics g, SizeF size, float radius = 12f, float shadowY = 11f, float shadowBlur = 20f, int shadowAlpha = 155)
+        protected static void DrawCard(Graphics g, SizeF size, float radius = 12f, float shadowY = 10f, float shadowBlur = 20f, int shadowAlpha = 158)
         {
             var card = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
             HudShadow.DrawRounded(g, card, radius, shadowY, shadowBlur, shadowAlpha);

@@ -1,6 +1,8 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 
 namespace Annex.Hud
 {
@@ -50,37 +52,213 @@ namespace Annex.Hud
         public static readonly Color CloseHover = Pick(Color.FromArgb(226, 243, 139, 168), SystemColors.Highlight);
     }
 
-    // Soft multi-pass feathered ARGB drop shadows painted in 1x logical CSS coordinates.
+    // True Gaussian-approximated (3-pass separable box blur) ARGB drop shadows matching CSS box-shadow:
+    // smooth falloff with 16-bit intermediate precision (zero banding) and interior knockout so
+    // shadows never muddy semi-transparent glass fills.
     static class HudShadow
     {
         public static void DrawRounded(Graphics g, RectangleF rect, float radius, float yOffset, float blur, int maxAlpha)
         {
-            const int steps = 7;
-            for (int i = steps; i >= 1; i--) {
-                float t = i / (float)steps;
-                float spread = blur * t;
-                float dy = yOffset * (0.35f + 0.65f * t);
-                int alpha = Math.Max(1, (int)Math.Round(maxAlpha * (1f - t) * (1f - t) * 0.42f + 2f));
-                var r = new RectangleF(rect.X - spread * 0.55f, rect.Y + dy - spread * 0.35f,
-                    rect.Width + spread * 1.1f, rect.Height + spread * 0.9f);
-                using (var path = Theme.Rounded(r, radius + spread * 0.45f))
-                using (var br = new SolidBrush(Color.FromArgb(alpha, 0, 0, 0)))
-                    g.FillPath(br, path);
-            }
+            if (rect.Width <= 0f || rect.Height <= 0f || maxAlpha <= 0) return;
+            DrawMasked(g, rect, yOffset, blur, maxAlpha, (mg, br) => {
+                using (var path = Theme.Rounded(rect, radius))
+                    mg.FillPath(br, path);
+            });
         }
 
         public static void DrawEllipse(Graphics g, RectangleF rect, float yOffset, float blur, int maxAlpha)
         {
-            const int steps = 5;
-            for (int i = steps; i >= 1; i--) {
-                float t = i / (float)steps;
-                float spread = blur * t;
-                float dy = yOffset * (0.35f + 0.65f * t);
-                int alpha = Math.Max(1, (int)Math.Round(maxAlpha * (1f - t) * (1f - t) * 0.45f + 2f));
-                var r = new RectangleF(rect.X - spread * 0.5f, rect.Y + dy - spread * 0.35f,
-                    rect.Width + spread, rect.Height + spread);
-                using (var br = new SolidBrush(Color.FromArgb(alpha, 0, 0, 0)))
-                    g.FillEllipse(br, r);
+            DrawEllipses(g, new[] { rect }, 1, yOffset, blur, maxAlpha);
+        }
+
+        public static void DrawEllipses(Graphics g, RectangleF[] rects, int count, float yOffset, float blur, int maxAlpha)
+        {
+            if (rects == null || count <= 0 || maxAlpha <= 0) return;
+            float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+            for (int i = 0; i < count; i++) {
+                RectangleF r = rects[i];
+                if (r.Width <= 0f || r.Height <= 0f) continue;
+                if (r.Left < minX) minX = r.Left;
+                if (r.Top < minY) minY = r.Top;
+                if (r.Right > maxX) maxX = r.Right;
+                if (r.Bottom > maxY) maxY = r.Bottom;
+            }
+            if (minX >= maxX || minY >= maxY) return;
+            var union = new RectangleF(minX, minY, maxX - minX, maxY - minY);
+            DrawMasked(g, union, yOffset, blur, maxAlpha, (mg, br) => {
+                for (int i = 0; i < count; i++) {
+                    RectangleF r = rects[i];
+                    if (r.Width > 0f && r.Height > 0f) mg.FillEllipse(br, r);
+                }
+            });
+        }
+
+        static void DrawMasked(Graphics g, RectangleF logicalBounds, float yOffset, float blur, int maxAlpha, Action<Graphics, Brush> fillShapes)
+        {
+            float sx, sy, tx, ty;
+            using (Matrix xform = g.Transform) {
+                float[] m = xform.Elements;
+                sx = Math.Abs(m[0]) > 0.01f ? m[0] : 1f;
+                sy = Math.Abs(m[3]) > 0.01f ? m[3] : sx;
+                tx = m[4];
+                ty = m[5];
+            }
+
+            float sigmaPx = Math.Max(0.25f, blur * 0.5f * Math.Abs(sx));
+            int r0, r1, r2;
+            GaussianBoxRadii(sigmaPx, out r0, out r1, out r2);
+            int support = r0 + r1 + r2 + 2;
+            float offsetYPx = yOffset * sy;
+
+            float devLeft = logicalBounds.Left * sx + tx;
+            float devTop = logicalBounds.Top * sy + ty;
+            float devRight = logicalBounds.Right * sx + tx;
+            float devBottom = logicalBounds.Bottom * sy + ty;
+
+            int bx = (int)Math.Floor(devLeft) - support;
+            int by = (int)Math.Floor(Math.Min(devTop, devTop + offsetYPx)) - support;
+            int bw = (int)Math.Ceiling(devRight) + support - bx;
+            int bh = (int)Math.Ceiling(Math.Max(devBottom, devBottom + offsetYPx)) + support - by;
+            if (bw <= 0 || bh <= 0) return;
+
+            using (var bmp = new Bitmap(bw, bh, PixelFormat.Format32bppPArgb)) {
+                using (var mg = Graphics.FromImage(bmp)) {
+                    mg.Clear(Color.Transparent);
+                    mg.SmoothingMode = SmoothingMode.AntiAlias;
+                    mg.TranslateTransform(tx - bx, ty - by);
+                    mg.ScaleTransform(sx, sy);
+                    using (var white = new SolidBrush(Color.White))
+                        fillShapes(mg, white);
+                }
+
+                var lockRect = new Rectangle(0, 0, bw, bh);
+                BitmapData data = bmp.LockBits(lockRect, ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+                try {
+                    int stride = data.Stride;
+                    byte[] raw = new byte[stride * bh];
+                    Marshal.Copy(data.Scan0, raw, 0, raw.Length);
+
+                    int count = bw * bh;
+                    byte[] shapeAlpha = new byte[count];
+                    for (int y = 0; y < bh; y++) {
+                        int rowRaw = y * stride + 3;
+                        int rowDst = y * bw;
+                        for (int x = 0; x < bw; x++)
+                            shapeAlpha[rowDst + x] = raw[rowRaw + x * 4];
+                    }
+
+                    // Shift casting mask vertically by exact subpixel offsetYPx into 8.8 fixed-point buffer.
+                    int[] bufA = new int[count];
+                    int[] bufB = new int[count];
+                    int dyFloor = (int)Math.Floor(offsetYPx);
+                    int frac = (int)Math.Round((offsetYPx - dyFloor) * 256f);
+                    int invFrac = 256 - frac;
+                    for (int y = 0; y < bh; y++) {
+                        int sy0 = y - dyFloor;
+                        int sy1 = sy0 - 1;
+                        int dstRow = y * bw;
+                        bool in0 = sy0 >= 0 && sy0 < bh;
+                        bool in1 = frac > 0 && sy1 >= 0 && sy1 < bh;
+                        if (in0 && in1) {
+                            int r0Off = sy0 * bw, r1Off = sy1 * bw;
+                            for (int x = 0; x < bw; x++)
+                                bufA[dstRow + x] = shapeAlpha[r0Off + x] * invFrac + shapeAlpha[r1Off + x] * frac;
+                        } else if (in0) {
+                            int r0Off = sy0 * bw;
+                            for (int x = 0; x < bw; x++)
+                                bufA[dstRow + x] = shapeAlpha[r0Off + x] * invFrac;
+                        } else if (in1) {
+                            int r1Off = sy1 * bw;
+                            for (int x = 0; x < bw; x++)
+                                bufA[dstRow + x] = shapeAlpha[r1Off + x] * frac;
+                        }
+                    }
+
+                    // 3 separable O(1)-per-pixel box blur passes closely approximate a true Gaussian kernel.
+                    if (r0 > 0) BoxBlurSeparable(bufA, bufB, bw, bh, r0);
+                    if (r1 > 0) BoxBlurSeparable(bufA, bufB, bw, bh, r1);
+                    if (r2 > 0) BoxBlurSeparable(bufA, bufB, bw, bh, r2);
+
+                    int alphaCap = Math.Max(0, Math.Min(255, maxAlpha));
+                    Array.Clear(raw, 0, raw.Length);
+                    for (int y = 0; y < bh; y++) {
+                        int rowRaw = y * stride + 3;
+                        int rowSrc = y * bw;
+                        for (int x = 0; x < bw; x++) {
+                            int idx = rowSrc + x;
+                            int sa = (bufA[idx] * alphaCap + 32640) / 65280; // (bufA / 256) * alphaCap / 255
+                            if (sa <= 0) continue;
+                            // Knock out strictly interior pixels so shadows never bleed through translucent glass,
+                            // while preserving the 1px outer AA edge so no bright hairline seam opens under borders.
+                            int cov = shapeAlpha[idx];
+                            if (cov >= 255) continue;
+                            if (cov > 192) sa = (sa * (255 - cov) + 31) / 63;
+                            if (sa > 0) raw[rowRaw + x * 4] = (byte)(sa > 255 ? 255 : sa);
+                        }
+                    }
+                    Marshal.Copy(raw, 0, data.Scan0, raw.Length);
+                } finally {
+                    bmp.UnlockBits(data);
+                }
+
+                GraphicsState saved = g.Save();
+                try {
+                    g.ResetTransform();
+                    g.DrawImageUnscaled(bmp, bx, by);
+                } finally {
+                    g.Restore(saved);
+                }
+            }
+        }
+
+        static void GaussianBoxRadii(float sigma, out int r0, out int r1, out int r2)
+        {
+            if (sigma <= 0.25f) { r0 = r1 = r2 = 0; return; }
+            double wIdeal = Math.Sqrt(4.0 * sigma * sigma + 1.0);
+            int wl = (int)Math.Floor(wIdeal);
+            if ((wl & 1) == 0) wl--;
+            if (wl < 1) wl = 1;
+            int wu = wl + 2;
+            double mIdeal = (12.0 * sigma * sigma - 3.0 * wl * wl - 12.0 * wl - 9.0) / (-4.0 * wl - 4.0);
+            int m = Math.Max(0, Math.Min(3, (int)Math.Round(mIdeal)));
+            int rl = (wl - 1) / 2, ru = (wu - 1) / 2;
+            r0 = m > 0 ? rl : ru;
+            r1 = m > 1 ? rl : ru;
+            r2 = m > 2 ? rl : ru;
+        }
+
+        static void BoxBlurSeparable(int[] src, int[] tmp, int w, int h, int radius)
+        {
+            int div = radius * 2 + 1;
+            int half = div / 2;
+
+            // Horizontal pass (zero-padded outside bounds)
+            for (int y = 0; y < h; y++) {
+                int row = y * w;
+                int sum = 0;
+                int initEnd = Math.Min(w - 1, radius);
+                for (int k = 0; k <= initEnd; k++) sum += src[row + k];
+                for (int x = 0; x < w; x++) {
+                    tmp[row + x] = (sum + half) / div;
+                    int addX = x + radius + 1;
+                    int subX = x - radius;
+                    if (addX < w) sum += src[row + addX];
+                    if (subX >= 0) sum -= src[row + subX];
+                }
+            }
+
+            // Vertical pass (zero-padded outside bounds)
+            for (int x = 0; x < w; x++) {
+                int sum = 0;
+                int initEnd = Math.Min(h - 1, radius);
+                for (int k = 0; k <= initEnd; k++) sum += tmp[k * w + x];
+                for (int y = 0; y < h; y++) {
+                    src[y * w + x] = (sum + half) / div;
+                    int addY = y + radius + 1;
+                    int subY = y - radius;
+                    if (addY < h) sum += tmp[addY * w + x];
+                    if (subY >= 0) sum -= tmp[subY * w + x];
+                }
             }
         }
     }

@@ -27,7 +27,7 @@ namespace Annex.Hud
         RectangleF selectRect, copyRect, actionRect, webRect;
         int hoverPart = -1, downPart = -1; // 0=select, 1=copy, 2=action, 3=web
 
-        protected override Padding ShadowPad { get { return new Padding(22, 12, 22, 26); } }
+        protected override Padding ShadowPad { get { return new Padding(32, 22, 32, 42); } }
 
         public event EventHandler SelectorClicked, CopyAddressClicked, PrimaryActionClicked, OpenWebClicked;
 
@@ -233,7 +233,7 @@ namespace Annex.Hud
         readonly RectangleF[] rowRects = new RectangleF[4];
         int hoverRow = -1, downRow = -1;
 
-        protected override Padding ShadowPad { get { return new Padding(22, 12, 22, 26); } }
+        protected override Padding ShadowPad { get { return new Padding(32, 22, 32, 42); } }
 
         public event EventHandler ResolutionMenuRequested, ReconnectClicked, SetupClicked, EndSessionClicked;
 
@@ -404,7 +404,7 @@ namespace Annex.Hud
         float logicalWidth = 220f, logicalHeight = 42f;
         int hoverIndex = -1, downIndex = -1;
 
-        protected override Padding ShadowPad { get { return new Padding(18, 10, 18, 22); } }
+        protected override Padding ShadowPad { get { return new Padding(28, 20, 28, 36); } }
 
         public bool IsOpen { get { return Visible; } }
         public int EntryCount { get { return entries.Count; } }
@@ -459,7 +459,7 @@ namespace Annex.Hud
 
         protected override void PaintSurface(Graphics g, SizeF size)
         {
-            DrawCard(g, size, 10f, 10f, 18f, 150);
+            DrawCard(g, size, 10f, 8f, 18f, 150);
 
             rowRects.Clear();
             const float pad = 6f, rowH = 30f, gap = 2f;
@@ -568,7 +568,7 @@ namespace Annex.Hud
         string emptyMessage = "Loading apps...";
         int hoverIndex = -1, downIndex = -1; // 0..apps.Count-1 = quick app, -2 = Browse footer
 
-        protected override Padding ShadowPad { get { return new Padding(22, 12, 22, 26); } }
+        protected override Padding ShadowPad { get { return new Padding(32, 22, 32, 42); } }
 
         public event Action<string> AppLaunched;
         public event EventHandler BrowseAllClicked;

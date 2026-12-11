@@ -49,7 +49,7 @@ namespace Annex.Hud
         int hoverIndex = -1, downIndex = -1;
         bool pinned, showClose = true;
 
-        protected override Padding ShadowPad { get { return new Padding(8, 5, 8, 12); } }
+        protected override Padding ShadowPad { get { return new Padding(18, 14, 18, 22); } }
 
         public CornerHudForm(HudTip sharedTip, Control proxyParent, EventHandler onPin, EventHandler onTray, EventHandler onClose)
         {
@@ -85,9 +85,13 @@ namespace Annex.Hud
             int count = showClose ? 3 : 2;
             HudGlyph[] glyphs = { HudGlyph.Pin, HudGlyph.Minus, HudGlyph.Close };
             circles[2] = RectangleF.Empty;
+            for (int i = 0; i < count; i++)
+                circles[i] = new RectangleF(1f + i * (d + gap), 1f, d, d);
+            // Render all circular shadows in one masked pass so no button's shadow bleeds over a neighbor
+            // or behind the translucent glass fills.
+            HudShadow.DrawEllipses(g, circles, count, 4f, 11f, 96);
             for (int i = 0; i < count; i++) {
-                var rect = new RectangleF(1f + i * (d + gap), 1f, d, d);
-                circles[i] = rect;
+                RectangleF rect = circles[i];
                 bool hov = hoverIndex == i, dn = downIndex == i;
                 bool isClose = i == 2, isPin = i == 0 && pinned;
                 Color bg = isClose && hov ? HudPalette.CloseHover
@@ -102,7 +106,6 @@ namespace Annex.Hud
                     : isPin ? Theme.Accent
                     : Theme.Text;
 
-                HudShadow.DrawEllipse(g, rect, 3.5f, 7f, 88);
                 using (var fill = new SolidBrush(bg)) g.FillEllipse(fill, rect);
                 using (var pen = new Pen(border, 1f)) g.DrawEllipse(pen, rect);
                 float pad = i == 0 ? 7.5f : 7f;
@@ -314,7 +317,7 @@ namespace Annex.Hud
         int hoverIndex = -1, downIndex = -1; // normal mode: slot index 0..4; boot mode: 0=Cancel, 1=Setup
         TakeoverNudge nudge = TakeoverNudge.None;
 
-        protected override Padding ShadowPad { get { return new Padding(24, 24, 24, 26); } }
+        protected override Padding ShadowPad { get { return new Padding(28, 24, 28, 36); } }
 
         public event EventHandler CancelClicked, SetupClicked;
         public bool HasVisiblePrimary { get { return isConnected && !isBooting; } }
@@ -447,7 +450,7 @@ namespace Annex.Hud
         {
             LayoutLogical();
             var outer = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
-            HudShadow.DrawRounded(g, outer, outer.Height / 2f, 9f, 18f, 145);
+            HudShadow.DrawRounded(g, outer, outer.Height / 2f, 8f, 18f, 140);
             using (var path = Theme.Rounded(outer, outer.Height / 2f)) {
                 using (var fill = new SolidBrush(HudPalette.HudGlass)) g.FillPath(fill, path);
                 using (var pen = new Pen(HudPalette.Hairline, 1f)) g.DrawPath(pen, path);
@@ -624,7 +627,7 @@ namespace Annex.Hud
         string message = "";
         bool isError;
         protected override bool ClickThrough { get { return true; } }
-        protected override Padding ShadowPad { get { return new Padding(16, 8, 16, 18); } }
+        protected override Padding ShadowPad { get { return new Padding(22, 16, 22, 28); } }
 
         public void Configure(string text, bool error)
         {
@@ -643,7 +646,7 @@ namespace Annex.Hud
         protected override void PaintSurface(Graphics g, SizeF size)
         {
             var pill = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
-            HudShadow.DrawRounded(g, pill, pill.Height / 2f, 6f, 13f, 130);
+            HudShadow.DrawRounded(g, pill, pill.Height / 2f, 6f, 14f, 132);
             Color accent = isError ? Theme.Bad : Theme.Accent;
             using (var path = Theme.Rounded(pill, pill.Height / 2f)) {
                 using (var fill = new SolidBrush(Color.FromArgb(236, 15, 18, 25))) g.FillPath(fill, path);
