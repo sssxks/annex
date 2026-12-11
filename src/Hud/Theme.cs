@@ -70,20 +70,26 @@ namespace Annex.Hud
                 if (afterUncloak != null) form.Shown += delegate { if (!form.IsDisposed) afterUncloak(); };
                 return;
             }
+            bool revealed = false;
             form.HandleCreated += delegate {
                 try {
                     int on = 1; Win32.DwmSetWindowAttribute(form.Handle, 20, ref on, 4);
                     int caption = Background.R | Background.G << 8 | Background.B << 16; Win32.DwmSetWindowAttribute(form.Handle, 35, ref caption, 4);
-                    int cloak = 1; Win32.DwmSetWindowAttribute(form.Handle, 13, ref cloak, 4);
+                    Win32.SetCornerPreference(form.Handle, true);
+                    if (!revealed) {
+                        int cloak = 1; Win32.DwmSetWindowAttribute(form.Handle, 13, ref cloak, 4);
+                    }
                 } catch (Exception) { }
             };
             form.Shown += delegate {
                 PaintNow(form);
+                if (form.IsDisposed || !form.IsHandleCreated) return;
                 form.BeginInvoke(new Action(delegate {
-                    if (form.IsDisposed) return;
+                    if (form.IsDisposed || !form.IsHandleCreated) return;
                     PaintNow(form);
                     try { Win32.DwmFlush(); } catch (Exception) { }
                     try { int cloak = 0; Win32.DwmSetWindowAttribute(form.Handle, 13, ref cloak, 4); } catch (Exception) { }
+                    revealed = true;
                     if (afterUncloak != null && !form.IsDisposed) afterUncloak();
                 }));
             };
@@ -195,35 +201,57 @@ namespace Annex.Hud
             g.Clear(Parent != null ? Parent.BackColor : Theme.Background);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float scale = Theme.Scale(this);
-            var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            float penWidth = Math.Max(1f, scale);
+            float inset = penWidth * 0.5f;
+            var rect = new RectangleF(inset, inset, Width - inset * 2f - 0.5f, Height - inset * 2f - 0.5f);
+            float radius = kind == ButtonKind.Ghost ? rect.Height / 2f : 8f * scale;
             Color text, border;
-            using (var path = Theme.Rounded(rect, 8 * scale)) {
+            using (var path = Theme.Rounded(rect, radius)) {
                 if (kind == ButtonKind.Ghost) {
-                    if (Enabled && (hover || down)) using (var fill = new SolidBrush(down ? Theme.Border : Theme.SurfaceHover)) g.FillPath(fill, path);
+                    if (Enabled && (hover || down)) {
+                        using (var fill = new SolidBrush(Color.FromArgb(down ? 42 : 26, 255, 255, 255)))
+                            g.FillPath(fill, path);
+                    }
                     border = Enabled && Focused && ShowFocusCues ? Theme.Accent : Color.Transparent;
-                    text = !Enabled ? Theme.Faint : hover ? Theme.Text : Theme.Muted;
+                    text = !Enabled ? Theme.Faint : (hover || down) ? Theme.Text : Theme.Muted;
                 } else if (!Enabled) {
                     using (var fill = new SolidBrush(Color.FromArgb(24, 27, 36))) g.FillPath(fill, path);
                     border = Color.FromArgb(34, 38, 50); text = Theme.Faint;
                 } else if (kind == ButtonKind.Primary) {
-                    Color a = hover ? Light(Theme.Accent, 18) : Theme.Accent, b = hover ? Light(Theme.Accent2, 18) : Theme.Accent2;
-                    if (down) { a = Theme.Accent2; b = Theme.Accent2; }
-                    using (var fill = new LinearGradientBrush(rect, a, b, LinearGradientMode.ForwardDiagonal)) g.FillPath(fill, path);
-                    border = Focused && ShowFocusCues ? Theme.Text : a; text = Theme.OnAccent;
+                    Color fillCol = down ? Theme.Accent2 : hover ? Color.FromArgb(158, 196, 255) : Theme.Accent;
+                    using (var fill = new SolidBrush(fillCol)) g.FillPath(fill, path);
+                    border = Focused && ShowFocusCues ? Theme.Text : Color.Transparent;
+                    text = Theme.OnAccent;
+                } else if (kind == ButtonKind.Danger) {
+                    Color fillCol = down ? Color.FromArgb(84, 243, 139, 168)
+                        : hover ? Color.FromArgb(62, 243, 139, 168)
+                        : Color.FromArgb(38, 243, 139, 168);
+                    using (var fill = new SolidBrush(fillCol)) g.FillPath(fill, path);
+                    border = Focused && ShowFocusCues ? Theme.Bad : Color.FromArgb(105, 243, 139, 168);
+                    text = Theme.Bad;
                 } else {
                     using (var fill = new SolidBrush(down ? Theme.Border : hover ? Theme.SurfaceHover : Theme.Surface)) g.FillPath(fill, path);
-                    border = Focused && ShowFocusCues ? Theme.Accent : kind == ButtonKind.Danger ? Color.FromArgb(84, 46, 60) : Color.FromArgb(46, 52, 72);
-                    text = kind == ButtonKind.Danger ? Theme.Bad : Theme.Text;
+                    border = Focused && ShowFocusCues ? Theme.Accent : Color.FromArgb(36, 255, 255, 255);
+                    text = Theme.Text;
                 }
-                if (border != Color.Transparent) using (var pen = new Pen(border)) g.DrawPath(pen, path);
+                if (border != Color.Transparent) using (var pen = new Pen(border, penWidth)) g.DrawPath(pen, path);
             }
             var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
-            if (!ShowKeyboardCues) flags |= TextFormatFlags.HidePrefix;
-            using (var font = kind == ButtonKind.Primary && Enabled ? new Font(Font, FontStyle.Bold) : null)
+            if (!UseMnemonic) flags |= TextFormatFlags.NoPrefix;
+            else if (!ShowKeyboardCues) flags |= TextFormatFlags.HidePrefix;
+            using (var font = kind == ButtonKind.Primary && Enabled ? PrimaryFont(Font) : null)
                 TextRenderer.DrawText(g, Text, font ?? Font, Rectangle.Round(rect), text, flags);
         }
 
-        static Color Light(Color c, int by) { return Color.FromArgb(Math.Min(255, c.R + by), Math.Min(255, c.G + by), Math.Min(255, c.B + by)); }
+        static Font PrimaryFont(Font baseFont)
+        {
+            if (string.Equals(baseFont.Name, "Segoe UI", StringComparison.OrdinalIgnoreCase)) {
+                var semi = new Font("Segoe UI Semibold", baseFont.Size, FontStyle.Regular, baseFont.Unit);
+                if (semi.Name.IndexOf("Semibold", StringComparison.OrdinalIgnoreCase) >= 0) return semi;
+                semi.Dispose();
+            }
+            return new Font(baseFont, FontStyle.Bold);
+        }
     }
 
     // The Annex mark (picture-in-picture), drawn as vectors so it stays sharp at any DPI.
@@ -280,27 +308,53 @@ namespace Annex.Hud
         }
     }
 
-    // Read-only text field on a rounded dark surface (TextBox borders can't be recolored).
+    // Text field on a rounded dark surface (TextBox borders can't be recolored).
     sealed class FieldBox : Panel
     {
         public readonly TextBox Box;
+        bool panelHover, boxHover;
+
         public FieldBox(TextBox box)
         {
-            Box = box; Padding = new Padding(10, 6, 10, 6); Margin = box.Margin;
+            Box = box;
+            float s = Theme.Scale(this);
+            Padding = new Padding((int)Math.Round(10 * s), (int)Math.Round(6 * s), (int)Math.Round(10 * s), (int)Math.Round(6 * s));
+            Margin = box.Margin;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = Theme.Background;
             box.BorderStyle = Theme.HighContrast ? BorderStyle.FixedSingle : BorderStyle.None; box.Dock = DockStyle.None; box.Margin = Padding.Empty;
             box.BackColor = Theme.Surface; box.ForeColor = Theme.Text;
             Controls.Add(box);
-            box.FontChanged += delegate { Height = box.PreferredHeight + Padding.Vertical; PerformLayout(); };
-            Height = box.PreferredHeight + Padding.Vertical;
+            box.GotFocus += delegate { Invalidate(); };
+            box.LostFocus += delegate { Invalidate(); };
+            box.MouseEnter += delegate { boxHover = true; Invalidate(); };
+            box.MouseLeave += delegate { boxHover = false; Invalidate(); };
+            box.EnabledChanged += delegate { Invalidate(); };
+            box.FontChanged += delegate { SyncHeight(); };
+            SyncHeight();
         }
+
+        void SyncHeight()
+        {
+            Height = Box.PreferredHeight + Padding.Vertical;
+            PerformLayout();
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { panelHover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { panelHover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (Box.Enabled && !Box.Focused) Box.Focus();
+        }
+        protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); SyncHeight(); }
         // Centre the text box vertically; password dots sit on the baseline, so lift them a pixel.
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
-            int lift = Box.UseSystemPasswordChar || Box.PasswordChar != '\0' ? Theme.Dpi(this) / 96 : 0;
-            Box.SetBounds(Padding.Left, Math.Max(0, (Height - Box.Height) / 2 - lift), Math.Max(10, Width - Padding.Horizontal), Box.Height);
+            int lift = Box.UseSystemPasswordChar || Box.PasswordChar != '\0' ? Math.Max(1, (int)Math.Round(Theme.Scale(this))) : 0;
+            int boxH = Box.PreferredHeight;
+            Box.SetBounds(Padding.Left, Math.Max(0, (Height - boxH) / 2 - lift), Math.Max(10, Width - Padding.Horizontal), boxH);
         }
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -308,9 +362,16 @@ namespace Annex.Hud
             if (Width <= 2 || Height <= 2) return;
             e.Graphics.Clear(Parent != null ? Parent.BackColor : Theme.Background);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var path = Theme.Rounded(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 8 * Theme.Scale(this))) {
+            float scale = Theme.Scale(this);
+            float penWidth = Math.Max(1f, scale);
+            float inset = penWidth * 0.5f;
+            var rect = new RectangleF(inset, inset, Width - inset * 2f - 0.5f, Height - inset * 2f - 0.5f);
+            Color border = Box.Focused ? Theme.Accent
+                : (Box.Enabled && (panelHover || boxHover)) ? Color.FromArgb(66, 74, 96)
+                : Theme.Border;
+            using (var path = Theme.Rounded(rect, 8f * scale)) {
                 using (var fill = new SolidBrush(Theme.Surface)) e.Graphics.FillPath(fill, path);
-                using (var pen = new Pen(Box.Focused ? Theme.Accent : Theme.Border)) e.Graphics.DrawPath(pen, path);
+                using (var pen = new Pen(border, penWidth)) e.Graphics.DrawPath(pen, path);
             }
         }
     }
