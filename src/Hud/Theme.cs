@@ -19,8 +19,8 @@ namespace Annex.Hud
         public static readonly Color SurfaceHover = Pick(Color.FromArgb(37, 42, 57), SystemColors.Window);
         public static readonly Color Border = Pick(Color.FromArgb(38, 43, 56), SystemColors.WindowText);
         public static readonly Color Text = Pick(Color.FromArgb(205, 214, 244), SystemColors.WindowText);
-        public static readonly Color Muted = Pick(Color.FromArgb(140, 147, 173), SystemColors.WindowText);
-        public static readonly Color Faint = Pick(Color.FromArgb(88, 95, 120), SystemColors.GrayText);
+        public static readonly Color Muted = Pick(Color.FromArgb(157, 166, 193), SystemColors.WindowText);
+        public static readonly Color Faint = Pick(Color.FromArgb(112, 121, 148), SystemColors.GrayText);
         public static readonly Color Accent = Pick(Color.FromArgb(137, 180, 250), SystemColors.Highlight);
         public static readonly Color Accent2 = Pick(Color.FromArgb(125, 130, 217), SystemColors.Highlight);
         public static readonly Color OnAccent = Pick(Color.FromArgb(13, 15, 20), SystemColors.HighlightText);

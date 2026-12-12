@@ -174,7 +174,7 @@ namespace Annex.App
                         if (window.ParkedInTray) window.RestoreFromTray();
                         bool confirmExit;
                         using (EnterModal())
-                            confirmExit = AnnexDialog.Ask(window, "Close Annex and end desktop?", "Closing Annex signs out the background Annex desktop and closes apps running in it so the session never leaks. Use Minimize to tray instead to keep it running in the background.", "End desktop & exit", "Cancel", true);
+                            confirmExit = AnnexDialog.Ask(window, "Close Annex and end desktop?", "This signs out the Annex desktop and closes its apps. Unsaved changes will be lost. To keep the desktop running, minimize Annex to the tray.", "End desktop & exit", "Cancel", true);
                         if (!confirmExit) { e.Cancel = true; return; }
                     }
                 }

@@ -218,7 +218,7 @@ namespace Annex.Hud
                     // Frosted 44x44 Annex emblem tile matching p3-attach.html
                     var tileRectPx = new RectangleF((Width - tileSz * s) / 2f, y * s, tileSz * s, tileSz * s);
                     using (var tp = Theme.Rounded(tileRectPx, 12f * s)) {
-                        using (var tf = new SolidBrush(Color.FromArgb(182, 22, 26, 36))) g.FillPath(tf, tp);
+                        using (var tf = new SolidBrush(HudPalette.AccentSoft)) g.FillPath(tf, tp);
                         HudChrome.DrawGlassBorder(g, tp, tileRectPx, Math.Max(1f, s));
                     }
                     Rectangle logoBox = Rectangle.Round(RectangleF.Inflate(tileRectPx, -9f * s, -9f * s));
@@ -226,7 +226,7 @@ namespace Annex.Hud
                     y += tileSz + 14f;
 
                     textCalls.Add(new HudTextCall {
-                        Text = StageTitle, Style = HudFontStyle.Display, CssPx = 17f, Color = Theme.Text,
+                        Text = StageTitle, Style = HudFontStyle.Display, CssPx = 18f, Color = Theme.Text,
                         LogicalRect = new RectangleF(32f, y, lw - 64f, titleH),
                         HAlign = StringAlignment.Center, VAlign = StringAlignment.Near, Ellipsis = true
                     });
@@ -246,8 +246,8 @@ namespace Annex.Hud
 
                             var pillRectPx = new RectangleF(startX * s, y * s, pillW * s, metaPillH * s);
                             using (var pp = Theme.Rounded(pillRectPx, (metaPillH * s) / 2f)) {
-                                Color pillBg = Theme.HighContrast ? SystemColors.Window : Color.FromArgb(24, 255, 255, 255);
-                                Color pillBorder = Theme.HighContrast ? SystemColors.WindowText : Color.FromArgb(32, 255, 255, 255);
+                                Color pillBg = Theme.HighContrast ? SystemColors.Window : Color.FromArgb(16, 255, 255, 255);
+                                Color pillBorder = Theme.HighContrast ? SystemColors.WindowText : Color.FromArgb(22, 255, 255, 255);
                                 using (var pf = new SolidBrush(pillBg)) g.FillPath(pf, pp);
                                 using (var ppen = new Pen(pillBorder, Math.Max(1f, s))) g.DrawPath(ppen, pp);
                             }
@@ -297,15 +297,15 @@ namespace Annex.Hud
                         }
 
                         using (var bpath = Theme.Rounded(drawBoundsPx, (bh * s) / 2f)) {
-                            Color bg = downAction ? Color.FromArgb(212, 222, 244) : hoverAction ? HudPalette.PureWhite : HudPalette.OffWhite;
+                            Color bg = downAction ? Theme.Accent2 : hoverAction ? Color.FromArgb(158, 196, 255) : Theme.Accent;
                             using (var fill = new SolidBrush(bg)) g.FillPath(fill, bpath);
                         }
                         float contentW = iconSz + 7f + textW;
                         float startX = bx + (bw - contentW) / 2f;
                         var ibPx = new RectangleF(startX * s, (drawY + (bh - iconSz) / 2f) * s, iconSz * s, iconSz * s);
-                        HudIcons.Draw(g, SetupRequired ? HudGlyph.ShieldCheck : HudGlyph.Play, ibPx, HudPalette.AppBg, false);
+                        HudIcons.Draw(g, SetupRequired ? HudGlyph.ShieldCheck : HudGlyph.Play, ibPx, Theme.OnAccent, false);
                         textCalls.Add(new HudTextCall {
-                            Text = ActionLabel, Style = HudFontStyle.Semibold, CssPx = 13f, Color = HudPalette.AppBg,
+                            Text = ActionLabel, Style = HudFontStyle.Semibold, CssPx = 13f, Color = Theme.OnAccent,
                             LogicalRect = new RectangleF(startX + iconSz + 7f, drawY, textW + 4f, bh),
                             HAlign = StringAlignment.Near, VAlign = StringAlignment.Center
                         });

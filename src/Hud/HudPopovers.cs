@@ -89,7 +89,7 @@ namespace Annex.Hud
             // Row 1: Streaming Host ......... (dot) Running / Disabled
             var headLeft = new RectangleF(pad + 2f, 11f, innerW * 0.58f, 18f);
             var headRight = new RectangleF(pad, 11f, innerW - 2f, 18f);
-            DrawText("Streaming Host", HudFontStyle.Semibold, 11.5f, Theme.Muted, headLeft);
+            DrawText("Streaming host", HudFontStyle.Semibold, 12.5f, Theme.Text, headLeft);
             if (actionRunning) {
                 float sw = HudText.Measure(stateWord, HudFontStyle.Semibold, 11.5f).Width;
                 float dotX = headRight.Right - sw - 12f;
@@ -348,7 +348,7 @@ namespace Annex.Hud
             float left = r.X + 10f;
             var ib = new RectangleF(left, r.Y + (r.Height - 14f) / 2f, 14f, 14f);
             if (glyph != HudGlyph.None) {
-                Color iconColor = !enabled ? Theme.Faint : danger ? Theme.Bad : Theme.Muted;
+                Color iconColor = !enabled ? Theme.Faint : danger ? Theme.Bad : hov ? Theme.Accent : Theme.Muted;
                 HudIcons.Draw(g, glyph, ib, iconColor, false);
             }
             left += 22f;
@@ -356,7 +356,7 @@ namespace Annex.Hud
             float metaW = !string.IsNullOrEmpty(meta) ? HudText.Measure(meta, HudFontStyle.Mono, 11f).Width : 0f;
             float metaRight = showChevron ? 22f : 10f;
             float rightReserve = metaW > 0f ? (metaRight + metaW + 8f) : (showChevron ? 24f : 8f);
-            DrawText(text, danger ? HudFontStyle.Semibold : HudFontStyle.Ui, danger ? 12f : 12.5f, ink,
+            DrawText(text, danger ? HudFontStyle.Semibold : HudFontStyle.Ui, 12.5f, ink,
                 new RectangleF(left, r.Y, Math.Max(0f, r.Right - left - rightReserve), r.Height), StringAlignment.Near, true);
 
             if (!string.IsNullOrEmpty(meta)) {
@@ -795,7 +795,7 @@ namespace Annex.Hud
 
             const float pad = 8f, rowH = 32f, gap = 2f;
             float w = size.Width - pad * 2f;
-            DrawText("Launch in Annex", HudFontStyle.Semibold, 11.5f, Theme.Muted, new RectangleF(pad + 6f, 10f, w - 12f, 18f));
+            DrawText("Launch in Annex", HudFontStyle.Semibold, 12.5f, Theme.Text, new RectangleF(pad + 6f, 10f, w - 12f, 18f));
 
             float y = 34f;
             appRects.Clear();
@@ -847,8 +847,10 @@ namespace Annex.Hud
                 using (var rfill = new SolidBrush(downIndex == -2 ? HudPalette.IconActive : HudPalette.Hover))
                     g.FillPath(rfill, rpath);
             }
-            string footerText = totalAppCount > apps.Count ? ("All apps (" + totalAppCount + ")...") : "All apps / Browse...";
-            DrawText(footerText, HudFontStyle.Semibold, 12f, Theme.Accent, new RectangleF(browseRect.X + 10f, browseRect.Y, browseRect.Width - 28f, browseRect.Height));
+            var grid = new RectangleF(browseRect.X + 10f, browseRect.Y + (rowH - 15f) / 2f, 15f, 15f);
+            HudIcons.Draw(g, HudGlyph.AppGrid, grid, Theme.Accent, false);
+            string footerText = totalAppCount > apps.Count ? $"All apps ({totalAppCount})" : "Browse apps";
+            DrawText(footerText, HudFontStyle.Semibold, 12.5f, Theme.Accent, new RectangleF(browseRect.X + 33f, browseRect.Y, browseRect.Width - 55f, browseRect.Height));
             var chev = new RectangleF(browseRect.Right - 18f, browseRect.Y + (browseRect.Height - 11f) / 2f, 11f, 11f);
             HudIcons.Draw(g, HudGlyph.ChevronRight, chev, Theme.Accent, false);
         }

@@ -14,6 +14,7 @@ namespace Annex.Hud
         Pointer,
         LockOpen,
         AppWindowPlus,
+        AppGrid,
         Cast,
         Ellipsis,
         Maximize,
@@ -49,6 +50,8 @@ namespace Annex.Hud
         public static readonly Color StrongBorder = Pick(Color.FromArgb(38, 43, 56), SystemColors.WindowText);
         public static readonly Color OffWhite = Pick(Color.FromArgb(245, 235, 241, 255), SystemColors.Highlight);
         public static readonly Color PureWhite = Pick(Color.FromArgb(255, 255, 255), SystemColors.HighlightText);
+        public static readonly Color AccentSoft = Pick(Color.FromArgb(42, Theme.Accent), SystemColors.Highlight);
+        public static readonly Color SelectedIcon = Pick(Theme.Accent, SystemColors.HighlightText);
         public static readonly Color IconHover = Pick(Color.FromArgb(30, 255, 255, 255), SystemColors.Highlight);
         public static readonly Color IconActive = Pick(Color.FromArgb(42, 255, 255, 255), SystemColors.Highlight);
         public static readonly Color DangerSoft = Pick(Color.FromArgb(40, 243, 139, 168), SystemColors.Window);
@@ -336,6 +339,12 @@ namespace Annex.Hud
             {
                 switch (glyph)
                 {
+                    case HudGlyph.AppGrid:
+                        for (int row = 0; row < 2; row++)
+                            for (int col = 0; col < 2; col++)
+                                using (var cell = Theme.Rounded(R(box, 3 + col * 11, 3 + row * 11, 7, 7), box.Width / 16))
+                                    g.DrawPath(pen, cell);
+                        break;
                     case HudGlyph.Pointer:
                         // Clean Lucide pointer-cursor outline (distinct and legible at 13-14px).
                         PointF[] arrow = { P(box, 5f, 3.5f), P(box, 19.5f, 11.2f), P(box, 12.8f, 13.0f), P(box, 10.6f, 19.8f) };

@@ -633,21 +633,21 @@ namespace Annex.Hud
                     DrawText(s.Label, HudFontStyle.Semibold, 12.5f, ink, tb, StringAlignment.Near, false, StringAlignment.Center,
                         false, nudging ? nudge.AngleDeg : 0f, pivot, nudging ? nudge.OffsetY : 0f, nudging ? nudge.Scale : 1f);
                 } else {
+                    Color surface = s.IsActive ? HudPalette.AccentSoft : dn ? HudPalette.IconActive : HudPalette.IconHover;
                     if (!MovingWindow && (s.IsActive || hov || dn)) {
-                        using (var fill = new SolidBrush(dn || s.IsActive ? HudPalette.IconActive : HudPalette.IconHover))
+                        using (var fill = new SolidBrush(surface))
                             g.FillEllipse(fill, r);
                     }
-                    Color ink = enabled ? Theme.Text : Theme.Faint;
+                    Color ink = !enabled ? Theme.Faint : s.IsActive ? HudPalette.SelectedIcon : Theme.Text;
                     if (MovingWindow) ink = Color.FromArgb(61, ink);
-                    var ib = new RectangleF(r.X + (r.Width - 15f) / 2f, r.Y + (r.Height - 15f) / 2f, 15f, 15f);
+                    var ib = RectangleF.Inflate(r, -6.5f, -6.5f);
                     HudIcons.Draw(g, s.Glyph, ib, ink, s.IsActive);
 
                     if (s.ShowGreenDot) {
                         var dotRect = new RectangleF(r.Right - 10.5f, r.Y + 4.5f, 6f, 6f);
                         // Match the actual button surface behind the knockout ring so it blends seamlessly in every state.
                         Color koColor = Theme.HighContrast ? SystemColors.Window
-                            : (s.IsActive || dn) ? BlendOverOpaque(HudPalette.HudGlass, HudPalette.IconActive)
-                            : hov ? BlendOverOpaque(HudPalette.HudGlass, HudPalette.IconHover)
+                            : !MovingWindow && (s.IsActive || dn || hov) ? BlendOverOpaque(HudPalette.HudGlass, surface)
                             : Color.FromArgb(255, HudPalette.HudGlass.R, HudPalette.HudGlass.G, HudPalette.HudGlass.B);
                         using (var ko = new SolidBrush(koColor))
                             g.FillEllipse(ko, RectangleF.Inflate(dotRect, 1.5f, 1.5f));
