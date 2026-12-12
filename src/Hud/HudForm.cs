@@ -375,9 +375,10 @@ namespace Annex.Hud
 
         public void HideOverlay()
         {
-            bool wasVisible = IsHandleCreated && Visible;
+            // Inactive overlays share a tooltip with the visible dock.
+            if (!IsHandleCreated || !Visible) return;
             OnOverlayHidden();
-            if (wasVisible) Hide();
+            Hide();
         }
 
         public void RepaintLayered()
