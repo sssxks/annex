@@ -45,6 +45,8 @@ namespace Annex.Platform
         public const uint SMTO_ABORTIFHUNG = 0x0002;
         public const int WTSWinStationName = 6;
         public const int WTSClientProtocolType = 16;
+        public const int JobObjectExtendedLimitInformation = 9;
+        public const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
         public const uint SWP_NOSIZE = 0x0001;
         public const uint SWP_NOMOVE = 0x0002;
         public const uint SWP_NOZORDER = 0x0004;
@@ -95,6 +97,48 @@ namespace Annex.Platform
             public int State;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+        {
+            public long PerProcessUserTimeLimit;
+            public long PerJobUserTimeLimit;
+            public uint LimitFlags;
+            public UIntPtr MinimumWorkingSetSize;
+            public UIntPtr MaximumWorkingSetSize;
+            public uint ActiveProcessLimit;
+            public UIntPtr Affinity;
+            public uint PriorityClass;
+            public uint SchedulingClass;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct IO_COUNTERS
+        {
+            public ulong ReadOperationCount;
+            public ulong WriteOperationCount;
+            public ulong OtherOperationCount;
+            public ulong ReadTransferCount;
+            public ulong WriteTransferCount;
+            public ulong OtherTransferCount;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        {
+            public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+            public IO_COUNTERS IoInfo;
+            public UIntPtr ProcessMemoryLimit;
+            public UIntPtr JobMemoryLimit;
+            public UIntPtr PeakProcessMemoryUsed;
+            public UIntPtr PeakJobMemoryUsed;
+        }
+
+        public sealed class SafeJobHandle : SafeHandleZeroOrMinusOneIsInvalid
+        {
+            public SafeJobHandle() : base(true) { }
+            protected override bool ReleaseHandle() { return CloseHandle(handle); }
+        }
+
         // Kernel32 / Process / Pipe
         [DllImport("kernel32.dll")] public static extern uint GetCurrentProcessId();
         [DllImport("kernel32.dll")] public static extern uint WTSGetActiveConsoleSessionId();
@@ -104,6 +148,10 @@ namespace Annex.Platform
         [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
         [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint id);
         [DllImport("kernel32.dll", SetLastError = true)] public static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint id);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern SafeJobHandle CreateJobObject(IntPtr lpJobAttributes, string lpName);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool SetInformationJobObject(SafeJobHandle hJob, int infoClass, ref JOBOBJECT_EXTENDED_LIMIT_INFORMATION info, uint length);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool AssignProcessToJobObject(SafeJobHandle hJob, IntPtr hProcess);
+        [DllImport("kernel32.dll", SetLastError = true)] public static extern bool TerminateJobObject(SafeJobHandle hJob, uint exitCode);
 
         // WTS (all WINAPI / StdCall)
         [DllImport("wtsapi32.dll", SetLastError = true)] public static extern bool WTSEnableChildSessions(bool enable);
@@ -159,6 +207,23 @@ namespace Annex.Platform
             bool queried = WTSIsChildSessionsEnabled(out enabled);
             AppLog.Write("enable: result=" + ok + ", error=" + error + ", enabled=" + enabled);
             return ok && queried && enabled;
+        }
+
+        public static SafeJobHandle CreateKillOnCloseJob()
+        {
+            SafeJobHandle job = CreateJobObject(IntPtr.Zero, null);
+            if (job.IsInvalid) {
+                job.Dispose();
+                return null;
+            }
+            var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            uint size = (uint)Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
+            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref info, size)) {
+                job.Dispose();
+                return null;
+            }
+            return job;
         }
 
         public static Point PointFromLParam(IntPtr lParam)

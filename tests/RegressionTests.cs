@@ -165,6 +165,7 @@ static class RegressionTests
         ChildAppTests.Run(Check);
         StreamingHostTests.Run(Check);
         SessionAgentTests.Run(Check);
+        SessionExecTests.Run(Check);
         LauncherTests.Run(Check);
         SignInTests.Run(Check);
         Console.WriteLine("C#: " + (checks - failures) + "/" + checks + " passed");

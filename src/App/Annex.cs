@@ -555,6 +555,15 @@ namespace Annex.App
             string command = args.Length == 0 ? "" : args[0].ToLowerInvariant();
             if (command == "-setup") return DesktopSetup.Run(baseDir, args.Length > 1 ? args[1] : null);
             if (command == "-agent") return SessionAgent.Run(baseDir);
+            if (command == "-exec" || command == "exec") {
+                string[] tail = new string[args.Length - 1];
+                Array.Copy(args, 1, tail, 0, tail.Length);
+                return ExecClient.Run(baseDir, Application.ExecutablePath, tail);
+            }
+            if (command == "-h" || command == "--help" || command == "-help") {
+                Console.Write(ExecArgs.UsageText);
+                return 0;
+            }
             if (command == "-resetpass") return ClearPassword() ? 0 : 1;
             if (command == "-enable")
             {

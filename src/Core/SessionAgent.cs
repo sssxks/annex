@@ -26,6 +26,10 @@ namespace Annex.Core
             using (var hash = SHA256.Create())
                 return "Annex." + sid + "." + session.ToString(CultureInfo.InvariantCulture) + "." + BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(normalized))).Replace("-", "").Substring(0, 20);
         }
+        public static string ExecName(string root, string sid, uint session)
+        {
+            return Name(root, sid, session) + ".Exec";
+        }
     }
 
     static class PeerIdentity
@@ -275,6 +279,13 @@ namespace Annex.Core
                     bool environmentApplied = NativeProcess.IsCurrentSessionChild()
                         && SessionEnvironment.TryApplyCurrentSession(session, msg => Log(baseDirectory, msg));
                     var security = CreatePipeSecurity(user);
+                    using (ExecServer.Start(
+                        PipeIdentity.ExecName(baseDirectory, user.Value, (uint)session),
+                        security,
+                        System.Windows.Forms.Application.ExecutablePath,
+                        session,
+                        () => PeerIdentity.IsAgentSession(NativeProcess.CurrentSession(), session, Win32.WTSGetActiveConsoleSessionId()),
+                        msg => Log(baseDirectory, msg)))
                     for (;;)
                     using (var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, security)) {
                         pipe.WaitForConnection();
