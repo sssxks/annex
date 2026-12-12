@@ -100,6 +100,7 @@ namespace Annex.App
         public bool Preview { get; private set; }
         public bool LabelPreview = true;
         public ViewerInputMode InputMode { get { return inputMode; } }
+        internal bool CameraLocked { get; set; }
         public bool IsFullscreen { get { return isFullscreen; } }
         public bool PinnedOnTop { get { return pinnedOnTop; } }
         public bool LocalOnlyHost { get { return localOnlyHost; } }
@@ -1141,6 +1142,8 @@ namespace Annex.App
             if (Left < -10000 || Top < -10000) return false;
             if (stage.IsBooting) return true; // keep corner close/tray and Cancel dock accessible while attaching
             if (appsPopoverOpen || streamPopoverOpen || morePopoverOpen || floatingDropdown.IsOpen) return true;
+            // Hidden relative movement can reach the top edge without a hover.
+            if (CameraLocked) return false;
 
             long now = hudClock.ElapsedMilliseconds;
             Point cursor = Cursor.Position;

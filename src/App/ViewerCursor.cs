@@ -18,7 +18,6 @@ namespace Annex.App
         volatile object subscription;
         uint child;
         Rectangle clip;
-        bool locked;
         long retryAt;
 
         public ViewerCursor(LauncherWindow window, string root, Func<uint> focusedChild, Func<Rectangle> viewport)
@@ -30,8 +29,8 @@ namespace Annex.App
             window.Deactivate += delegate { Stop(); };
             window.FormClosing += delegate { Stop(); };
             window.InputModeChanged += allow => { if (!allow) Stop(); };
-            window.Move += delegate { if (locked) Confine(); };
-            window.Resize += delegate { if (locked) Confine(); };
+            window.Move += delegate { if (window.CameraLocked) Confine(); };
+            window.Resize += delegate { if (window.CameraLocked) Confine(); };
         }
 
         public void Stop(bool failed = false)
@@ -44,7 +43,7 @@ namespace Annex.App
 
         void Release()
         {
-            locked = false;
+            window.CameraLocked = false;
             // ClipCursor is desktop-wide. Leave another application's clip alone.
             if (!clip.IsEmpty && Cursor.Clip == clip) Cursor.Clip = Rectangle.Empty;
             clip = Rectangle.Empty;
@@ -66,9 +65,9 @@ namespace Annex.App
             if (subscription != token) return;
             if (focusedChild() != child) { Stop(); return; }
             if (update == "lock") {
-                locked = true;
+                window.CameraLocked = true;
                 Confine();
-            } else if (locked) {
+            } else if (window.CameraLocked) {
                 Release();
                 if (update == "free") return;
                 try { Cursor.Position = CursorTracker.Map(update, viewport()); }
