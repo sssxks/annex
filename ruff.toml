@@ -1,0 +1,10 @@
+target-version = "py310"
+
+[lint]
+select = ["E", "F", "W", "B"]
+ignore = [
+    "E501", # Asset generator scripts use compact geometry/table lines
+    "E702", # Compact single-line setup statements
+    "E731", # Small inline pixel predicates
+    "B905", # frame-screens.py intentionally zips variable argv with a 2-tuple
+]
