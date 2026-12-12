@@ -620,7 +620,11 @@ namespace Annex.App
             if (Win32.WTSGetChildSessionId(out found) && PeerIdentity.IsTarget(found, (uint)NativeProcess.CurrentSession(), Win32.WTSGetActiveConsoleSessionId()))
                 actual = found;
             UpdateHostForChild(live.Child, actual);
-            if (actual != 0 && actual != live.Child) { live.ChildSince = now; live.SyncedNoneChild = 0; }
+            if (actual != 0 && actual != live.Child) {
+                live.ChildSince = now;
+                live.SyncedNoneChild = 0;
+                SessionEnvironment.TryPrepareChildSession((int)actual);
+            }
             requests.Update(actual, actual != 0);
             live.Child = actual;
             if (appWindow != null && !appWindow.IsDisposed) appWindow.SetAvailable(actual != 0);

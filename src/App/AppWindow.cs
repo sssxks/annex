@@ -16,7 +16,7 @@ namespace Annex.App
     sealed class AppWindow : Form
     {
         const int WM_DPICHANGED = 0x02E0;
-        const string DefaultNote = "Browsers use a separate Annex profile; games may share settings.";
+        const string DefaultNote = "Browsers and VS Code use a separate Annex profile; games may share settings.";
 
         readonly Font bodyFont, titleFont;
         readonly ListBox list;
@@ -207,6 +207,19 @@ namespace Annex.App
             list.Visible = !empty;
         }
 
+        static string Compact(string text) { return (text ?? "").Replace(" ", "").Replace("-", ""); }
+
+        internal static bool MatchesQuery(AgentApp app, string query)
+        {
+            if (app == null) return false;
+            if (string.IsNullOrEmpty(query)) return true;
+            if (app.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 || app.Path.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            string compact = Compact(query);
+            return compact.Length > 0 && (Compact(app.Name).IndexOf(compact, StringComparison.OrdinalIgnoreCase) >= 0
+                || Compact(app.Path).IndexOf(compact, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
         void Filter()
         {
             string query = search.Text.Trim();
@@ -215,7 +228,7 @@ namespace Annex.App
             list.BeginUpdate();
             list.Items.Clear();
             foreach (AgentApp app in apps)
-                if (query.Length == 0 || app.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 || app.Path.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) {
+                if (MatchesQuery(app, query)) {
                     list.Items.Add(app);
                     if (app.Id == selectedId) list.SelectedItem = app;
                 }

@@ -78,6 +78,12 @@ static class ChildAppTests
                 Assert(restarted.Handle(new AgentRequest { Command = "LAUNCH_APP", AppId = app.Id }).Diagnostic.Contains("changed"), "old helper app ID accepted");
             } finally { Directory.Delete(root, true); }
         });
+        check("app picker search matches spaced and compact VS Code queries", delegate {
+            var entry = new AgentApp { Id = new string('a', 64), Name = "VS Code", Path = @"D:\Tools\Code\Code.exe" };
+            foreach (string query in new[] { "", "vscode", "VS Code", "vs-code", "code" })
+                Assert(AppWindow.MatchesQuery(entry, query), "query did not match VS Code: " + query);
+            Assert(!AppWindow.MatchesQuery(entry, "chrome"), "unrelated query matched VS Code");
+        });
     }
     sealed class EmptyHosts : IHostDiscoverySource {
         public System.Collections.Generic.IEnumerable<HostCandidate> Candidates(string root) { return new HostCandidate[0]; }
