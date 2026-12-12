@@ -348,13 +348,15 @@ namespace Annex.Hud
         MoveGesture gesture;
         bool splitRelease, hoverGrip;
         Point cursorOrigin, windowOrigin;
-        float dragScale, nudgeRemaining, gripOffset;
+        float dragScale, nudgeRemaining, gripOffset, moveProgress;
 
         public bool MovingWindow => gesture == MoveGesture.Grip || gesture == MoveGesture.Dragging;
 
         public void TickGrip(float dt)
         {
-            if (nudgeRemaining <= 0) return;
+            float target = MovingWindow ? 1f : 0f;
+            if (nudgeRemaining <= 0 && moveProgress == target) return;
+            moveProgress = MovingWindow ? Math.Min(1f, moveProgress + dt / 120f) : Math.Max(0f, moveProgress - dt / 120f);
             nudgeRemaining = Math.Max(0, nudgeRemaining - dt);
             float t = 1f - nudgeRemaining / 340f;
             gripOffset = (float)(-5 * Math.Sin(t * Math.PI * 3) * (1 - t));
@@ -399,7 +401,7 @@ namespace Annex.Hud
                 splitRelease = split;
                 gesture = MoveGesture.Idle;
                 hoverGrip = false;
-                nudgeRemaining = gripOffset = 0;
+                moveProgress = nudgeRemaining = gripOffset = 0;
                 if (Capture) Capture = false;
                 hoverIndex = downIndex = -1;
                 Cursor = Cursors.Default;
@@ -576,6 +578,10 @@ namespace Annex.Hud
                 return;
             }
 
+            // Quantize opacity to bound the number of cached DirectWrite brushes.
+            float fade = 1f - (1f - moveProgress) * (1f - moveProgress);
+            int coordAlpha = 17 * (int)Math.Round(fade * 15);
+            int extraAlpha = 255 - (int)Math.Round(fade * 194);
             for (int i = 0; i < slots.Length; i++) {
                 Slot s = slots[i];
                 if (!s.Visible) continue;
@@ -619,11 +625,16 @@ namespace Annex.Hud
                             g.DrawLine(tick, r.X + GripWidth, r.Y + 9f, r.X + GripWidth, r.Bottom - 9f);
                         r.X += GripWidth;
                         r.Width -= GripWidth;
-                        if (MovingWindow) {
+                        if (coordAlpha > 0) {
                             Point pos = Owner.Location;
                             string value = FormattableString.Invariant($"{pos.X}, {pos.Y}");
-                            DrawText(value, HudFontStyle.Mono, Math.Min(11.5f, 140f / value.Length), ink, r, StringAlignment.Center);
-                            continue;
+                            var coords = r;
+                            coords.Y += 3f * (1 - fade);
+                            DrawText(value, HudFontStyle.Mono, Math.Min(11.5f, 140f / value.Length),
+                                Color.FromArgb(coordAlpha, ink), coords, StringAlignment.Center);
+                            if (coordAlpha == 255) continue;
+                            r.Y -= 3f * fade;
+                            ink = Color.FromArgb(255 - coordAlpha, ink);
                         }
                     }
                     var ib = new RectangleF(r.X + (splitRelease ? 15f : 13f), r.Y + (r.Height - 14f) / 2f, 14f, 14f);
@@ -639,7 +650,7 @@ namespace Annex.Hud
                             g.FillEllipse(fill, r);
                     }
                     Color ink = !enabled ? Theme.Faint : s.IsActive ? HudPalette.SelectedIcon : Theme.Text;
-                    if (MovingWindow) ink = Color.FromArgb(61, ink);
+                    ink = Color.FromArgb(extraAlpha, ink);
                     var ib = RectangleF.Inflate(r, -6.5f, -6.5f);
                     HudIcons.Draw(g, s.Glyph, ib, ink, s.IsActive);
 
@@ -651,7 +662,7 @@ namespace Annex.Hud
                             : Color.FromArgb(255, HudPalette.HudGlass.R, HudPalette.HudGlass.G, HudPalette.HudGlass.B);
                         using (var ko = new SolidBrush(koColor))
                             g.FillEllipse(ko, RectangleF.Inflate(dotRect, 1.5f, 1.5f));
-                        using (var df = new SolidBrush(MovingWindow ? Color.FromArgb(61, Theme.Good) : Theme.Good))
+                        using (var df = new SolidBrush(Color.FromArgb(extraAlpha, Theme.Good)))
                             g.FillEllipse(df, dotRect);
                     }
                 }
