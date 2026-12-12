@@ -12,6 +12,7 @@ namespace Annex.App
     sealed class ViewerCursor
     {
         readonly LauncherWindow window;
+        readonly RdpMouseCapture mouse = new RdpMouseCapture();
         readonly string root;
         readonly Func<uint> focusedChild;
         readonly Func<Rectangle> viewport;
@@ -43,6 +44,7 @@ namespace Annex.App
 
         void Release()
         {
+            mouse.Release();
             window.CameraLocked = false;
             // ClipCursor is desktop-wide. Leave another application's clip alone.
             if (!clip.IsEmpty && Cursor.Clip == clip) Cursor.Clip = Rectangle.Empty;
@@ -64,7 +66,8 @@ namespace Annex.App
         {
             if (subscription != token) return;
             if (focusedChild() != child) { Stop(); return; }
-            if (update == "lock") {
+            if (update == "lock" || update == "resume") {
+                if (update == "resume") mouse.Resume();
                 window.CameraLocked = true;
                 Confine();
             } else if (window.CameraLocked) {

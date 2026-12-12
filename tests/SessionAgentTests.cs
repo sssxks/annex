@@ -39,10 +39,19 @@ static class SessionAgentTests
             Assert(CursorTracker.Map(Sample(true, true), new Rectangle(0, 0, 3840, 2160)) == new Point(1918, 1078), "fullscreen scale");
             Assert(Refused(() => CursorTracker.Map("show 1280 359 1280 720", new Rectangle(0, 0, 640, 360))), "invalid position accepted");
         });
+        check("only takeover into an existing camera lock requests raw mouse recovery", delegate {
+            var tracker = new CursorTracker();
+            string Sample(bool visible) => tracker.Update(visible, !visible, new Point(640, 360), new Size(1280, 720));
+            Assert(Sample(false) == "resume" && Sample(false) == null, "resume must be sent once");
+            Assert(Sample(true) == "show 640 360 1280 720", "Alt did not release the recovered lock");
+            Assert(Sample(false) == "lock", "live recapture requested another recovery");
+            tracker = new CursorTracker();
+            Assert(Sample(true) == null && Sample(false) == "lock", "menu takeover requested recovery");
+        });
         check("hidden but unpinned guest releases confinement without warping", delegate {
             var tracker = new CursorTracker();
             string Sample(bool pinned) => tracker.Update(false, pinned, Point.Empty, new Size(800, 600));
-            Assert(Sample(true) == "lock", "initial lock missing");
+            Assert(Sample(true) == "resume", "initial lock missing");
             for (int i = 0; i < 20; i++) Assert(Sample(true) == null, "held lock expired");
             Assert(Sample(false) == null && Sample(false) == null && Sample(false) == "free", "unpin missed");
             Assert(tracker.Update(true, false, Point.Empty, new Size(800, 600)) == null, "late warp");
