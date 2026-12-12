@@ -29,6 +29,8 @@ if (-not $files.Count) { throw 'Release file list is empty.' }
 if (-not $SkipBuild) { & (Join-Path $PSScriptRoot 'build.ps1') }
 $executable = Join-Path $root 'Annex.exe'
 if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) { throw 'Annex.exe is missing. Build before using -SkipBuild.' }
+$shim = Join-Path $root 'Annex.com'
+if (-not (Test-Path -LiteralPath $shim -PathType Leaf)) { throw 'Annex.com is missing. Build before using -SkipBuild.' }
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $output = Join-Path $root 'dist'
 New-Item -ItemType Directory -Path $output -Force | Out-Null
@@ -47,6 +49,7 @@ try {
             }
             if ($name -eq 'Annex-portable.zip') {
                 [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $executable, 'Annex.exe', [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+                [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $shim, 'Annex.com', [IO.Compression.CompressionLevel]::Optimal) | Out-Null
             }
         }
         finally { $archive.Dispose() }

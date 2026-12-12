@@ -2,6 +2,7 @@
 bin/
 obj/
 *.exe
+*.com
 *.log
 *.marker
 cred.bin

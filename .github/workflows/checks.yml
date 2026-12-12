@@ -53,6 +53,8 @@ jobs:
         if: matrix.shell == 'pwsh'
         with:
           name: Annex-windows-x64
-          path: Annex.exe
+          path: |
+            Annex.exe
+            Annex.com
           if-no-files-found: error
           retention-days: 30
