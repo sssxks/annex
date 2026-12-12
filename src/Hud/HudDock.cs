@@ -261,7 +261,7 @@ namespace Annex.Hud
             if (elapsedMs <= 0f || elapsedMs >= DurationMs) return TakeoverNudge.None;
 
             float t = elapsedMs / DurationMs;
-            float p = CubicBezier(t, 0.36f, 0.07f, 0.19f, 0.97f);
+            float p = HudMotion.CubicBezier(t, 0.36f, 0.07f, 0.19f, 0.97f);
             int streak = Math.Max(1, hitCount);
             float amplitude = AmplitudeForHit(streak);
             float ratio = amplitude / BaseAmplitudeDeg;
@@ -299,7 +299,13 @@ namespace Annex.Hud
             scale = i <= 2 ? popScale : 1f;
         }
 
-        static float CubicBezier(float t, float x1, float y1, float x2, float y2)
+    }
+
+    static class HudMotion
+    {
+        public static float EaseOut(float t) => CubicBezier(t, 0.16f, 1f, 0.3f, 1f);
+
+        public static float CubicBezier(float t, float x1, float y1, float x2, float y2)
         {
             if (t <= 0f) return 0f;
             if (t >= 1f) return 1f;

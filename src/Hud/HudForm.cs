@@ -18,11 +18,11 @@ namespace Annex.Hud
         readonly Timer anim = new Timer { Interval = 16 };
         readonly Stopwatch hoverClock = Stopwatch.StartNew();
         string tipText = "", shortcutText = "";
-        Point anchorScreen;
+        Point anchorScreen, anchorStart, anchorTarget;
         float tipScale = 1f;
         bool placeBelow, alignRight;
         long hoverSinceMs;
-        float progress;
+        float progress, startProgress;
         bool showing;
 
         HudCanvas cachedCanvas;
@@ -58,18 +58,20 @@ namespace Annex.Hud
             float s = scale > 0.25f ? scale : Theme.Scale(this);
             if (showing && tipText == text && shortcutText == sc
                 && placeBelow == below && alignRight == rightAlign
-                && Math.Abs(anchorScreen.X - anchor.X) <= 2 && Math.Abs(anchorScreen.Y - anchor.Y) <= 2
+                && Math.Abs(anchorTarget.X - anchor.X) <= 2 && Math.Abs(anchorTarget.Y - anchor.Y) <= 2
                 && Math.Abs(tipScale - s) < 0.01f)
                 return;
-            if (IsHandleCreated && Visible) Hide();
+            bool adjacent = progress > 0 && placeBelow == below && alignRight == rightAlign
+                && Math.Abs(anchorScreen.Y - anchor.Y) < 8 * s && Math.Abs(anchorScreen.X - anchor.X) < 150 * s;
+            anchorStart = adjacent ? anchorScreen : anchor;
+            anchorTarget = anchor;
             tipText = text;
             shortcutText = sc;
-            anchorScreen = anchor;
             tipScale = s;
             placeBelow = below;
             alignRight = rightAlign;
-            hoverSinceMs = hoverClock.ElapsedMilliseconds;
-            progress = 0f;
+            startProgress = progress;
+            hoverSinceMs = hoverClock.ElapsedMilliseconds + (progress == 0 ? HoverDelayMs : 0);
             showing = true;
             if (!IsHandleCreated) CreateHandle();
             anim.Start();
@@ -77,21 +79,31 @@ namespace Annex.Hud
 
         public void HideTip()
         {
+            if (!showing) return;
             showing = false;
-            anim.Stop();
-            if (IsHandleCreated && Visible) Hide();
+            startProgress = progress;
+            hoverSinceMs = hoverClock.ElapsedMilliseconds;
+            if (progress == 0) anim.Stop();
+            else anim.Start();
         }
 
         void OnTick(object sender, EventArgs e)
         {
-            if (!showing) { HideTip(); return; }
             long elapsed = hoverClock.ElapsedMilliseconds - hoverSinceMs;
-            if (elapsed < HoverDelayMs) return;
-            progress = Math.Min(1f, (elapsed - HoverDelayMs) / (float)FadeDurationMs);
-            float inv = 1f - progress;
-            float eased = 1f - inv * inv * inv;
-            CommitFrame(eased);
-            if (progress >= 1f) anim.Stop();
+            if (elapsed < 0) return;
+            float t = Math.Min(1f, elapsed / (float)FadeDurationMs);
+            float eased = HudMotion.EaseOut(t);
+            if (showing) {
+                progress = startProgress + (1 - startProgress) * eased;
+                anchorScreen = new Point(
+                    anchorStart.X + (int)Math.Round((anchorTarget.X - anchorStart.X) * eased),
+                    anchorStart.Y + (int)Math.Round((anchorTarget.Y - anchorStart.Y) * eased));
+            } else {
+                progress = startProgress * (1 - eased);
+            }
+            if (t >= 1f) anim.Stop();
+            if (progress > 0) CommitFrame(progress);
+            else if (Visible) Hide();
         }
 
         void EnsureCachedSurface(float scale)
