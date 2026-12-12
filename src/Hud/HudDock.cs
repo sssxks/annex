@@ -64,6 +64,35 @@ namespace Annex.Hud
         }
     }
 
+    // Only the shadow changes elevation. The RDP surface stays pixel aligned.
+    sealed class LiftShadowForm : HudForm
+    {
+        protected override bool ClickThrough => true;
+        protected override Padding ShadowPad => new Padding(112, 80, 112, 144);
+
+        protected override void PaintSurface(Graphics g, SizeF size)
+        {
+            // A 76px penumbra needs very little resolution. Blur a small mask once,
+            // then cut out the guest at native resolution for a sharp inner edge.
+            const float scale = 0.25f;
+            Padding pad = ShadowPad;
+            int w = (int)Math.Ceiling((size.Width + pad.Horizontal) * scale);
+            int h = (int)Math.Ceiling((size.Height + pad.Vertical) * scale);
+            using (var mask = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb)) {
+                using (var layer = Graphics.FromImage(mask)) {
+                    layer.ScaleTransform(scale, scale);
+                    layer.TranslateTransform(pad.Left, pad.Top);
+                    var box = new RectangleF(6, 6, size.Width - 12, size.Height - 12);
+                    HudShadow.DrawRounded(layer, box, 8, 32, 76, 214);
+                }
+                using (var window = Theme.Rounded(new RectangleF(0, 0, size.Width, size.Height), 8))
+                    g.SetClip(window, CombineMode.Exclude);
+                g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                g.DrawImage(mask, new RectangleF(-pad.Left, -pad.Top, w / scale, h / scale));
+            }
+        }
+    }
+
     // Top-right 28x28 circular controls: [ Pin ] [ Minus (Hide to tray) ] when connected/booting,
     // plus [ Close ] only when disconnected (0 ms exit with no active child session).
     sealed class CornerHudForm : HudForm

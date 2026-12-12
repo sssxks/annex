@@ -38,6 +38,7 @@ namespace Annex.App
         readonly HudTip darkTip = new HudTip();
         readonly PillDockForm pillDock;
         readonly CornerHudForm cornerHud;
+        readonly LiftShadowForm liftShadow = new LiftShadowForm();
         readonly TakeoverFrameForm takeoverFrame = new TakeoverFrameForm();
         readonly NoticeToastForm noticeToast = new NoticeToastForm();
         readonly AppsPopoverForm appsPopover = new AppsPopoverForm();
@@ -70,7 +71,7 @@ namespace Annex.App
         bool f11Latch, mouseLatch;
         bool stageDragging, stageMoved;
         Point dragCursorOrigin, dragFormOrigin;
-        float hudProgress, takeoverGlowProgress;
+        float hudProgress, takeoverGlowProgress, liftProgress;
         long lastHudTickMs = -1;
         long revealUntilMs, noticeShownAtMs, noticeUntilMs;
         bool noticeEnterSettled = true;
@@ -239,6 +240,7 @@ namespace Annex.App
                 pairingToggle, pairingHelp
             });
 
+            AddOwnedForm(liftShadow);
             AddOwnedForm(takeoverFrame);
             AddOwnedForm(noticeToast);
             AddOwnedForm(pillDock);
@@ -690,7 +692,7 @@ namespace Annex.App
             isFullscreen = value;
             if (isFullscreen) {
                 windowedBounds = Bounds;
-                takeoverGlowProgress = 0f;
+                liftProgress = takeoverGlowProgress = 0f;
                 if (IsHandleCreated && !Theme.HighContrast) Win32.SetCornerPreference(Handle, false);
                 Screen monitor = IsHandleCreated ? Screen.FromHandle(Handle) : Screen.PrimaryScreen;
                 Bounds = monitor.Bounds;
@@ -1219,6 +1221,13 @@ namespace Annex.App
             }
 
             bool wantTakeoverGlow = connected && inputMode == ViewerInputMode.Takeover && !isFullscreen;
+            float liftTarget = wantTakeoverGlow && pillDock.MovingWindow ? 1f : 0f;
+            if (liftProgress != liftTarget) {
+                liftProgress = liftTarget > liftProgress
+                    ? Math.Min(1f, liftProgress + dt / 180f)
+                    : Math.Max(0f, liftProgress - dt / 180f);
+                needSync = true;
+            }
             float glowTarget = wantTakeoverGlow ? 1f : 0f;
             if (takeoverGlowProgress != glowTarget) {
                 if (dt > 0f) {
@@ -1312,6 +1321,7 @@ namespace Annex.App
         {
             pillDock.HideOverlay();
             cornerHud.HideOverlay();
+            liftShadow.HideOverlay();
             takeoverFrame.HideOverlay();
             noticeToast.HideOverlay();
             appsPopover.HideOverlay();
@@ -1331,8 +1341,12 @@ namespace Annex.App
             long now = hudClock.ElapsedMilliseconds;
 
             // 1. Soft feathered outward accent glow (windowed Takeover, smoothly faded on arm/disarm)
+            float lift = EaseOutCubic(liftProgress);
+            if (!isFullscreen && lift > 0 && !takeoverFrame.GlowSuspended)
+                liftShadow.ShowOverlay(Bounds, (byte)Math.Round(lift * 255f), s);
+            else liftShadow.HideOverlay();
             if (!isFullscreen && takeoverGlowProgress > 0f) {
-                byte glowAlpha = (byte)Math.Round(EaseOutCubic(takeoverGlowProgress) * 255f);
+                byte glowAlpha = (byte)Math.Round(EaseOutCubic(takeoverGlowProgress) * (255f - 120f * lift));
                 if (glowAlpha > 0) {
                     takeoverFrame.RoundedCorners = true;
                     takeoverFrame.ShowOverlay(Bounds, glowAlpha, s);
@@ -1657,7 +1671,7 @@ namespace Annex.App
             hudTimer.Stop();
             lastHudTickMs = -1;
             hudProgress = 0f;
-            takeoverGlowProgress = 0f;
+            liftProgress = takeoverGlowProgress = 0f;
             popoverAnimating = false;
             ClosePopovers();
             HideHud();
@@ -1740,6 +1754,7 @@ namespace Annex.App
             if (disposing) {
                 hudTimer.Dispose();
                 darkTip.Dispose();
+                liftShadow.Dispose();
                 takeoverFrame.Dispose();
                 noticeToast.Dispose();
                 pillDock.Dispose();
