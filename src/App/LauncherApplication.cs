@@ -15,6 +15,7 @@ namespace Annex.App
     {
         readonly string root;
         readonly LauncherWindow window;
+        readonly ViewerCursor viewerCursor;
         readonly AgentClient client;
         readonly SessionRequestGate requests = new SessionRequestGate();
         readonly HostAutoStartPolicy autoStart = new HostAutoStartPolicy();
@@ -59,6 +60,7 @@ namespace Annex.App
         public LauncherApplication(string baseDirectory)
         {
             root = baseDirectory; client = new AgentClient(root); window = new LauncherWindow(false);
+            viewerCursor = new ViewerCursor(window, root, FocusedChild, () => rdp.RectangleToScreen(rdp.ClientRectangle));
             ownedIcon = Program.LoadAppIcon();
             ownedTrayIcon = Program.LoadSmallIcon(ownedIcon);
             Icon icon = ownedIcon ?? SystemIcons.Application;
@@ -216,6 +218,7 @@ namespace Annex.App
                         break;
                     }
                 }
+                viewerCursor.Poll(clock.ElapsedMilliseconds);
             };
             timer.Tick += delegate { long t = clock.ElapsedMilliseconds; Poll(); long took = clock.ElapsedMilliseconds - t; if (took > 300) AppLog.Write("slow poll: " + took + " ms"); };
             DisplaySettings initialDisplay = LoadDisplaySettings();
@@ -290,8 +293,17 @@ namespace Annex.App
             uint actual;
             return Win32.WTSGetChildSessionId(out actual) && actual == session && PeerIdentity.IsTarget(actual, (uint)NativeProcess.CurrentSession(), Win32.WTSGetActiveConsoleSessionId());
         }
+        uint FocusedChild()
+        {
+            return phase is SessionPhase.Connected live && live.ViewerShown && modalDepth == 0
+                && window.InputMode == ViewerInputMode.Takeover && !window.ParkedInTray
+                && rdp != null && rdp.Visible && rdp.ContainsFocus && Win32.GetForegroundWindow() == window.Handle
+                ? live.Child : 0;
+        }
+
         void DisposeRdp()
         {
+            viewerCursor.Stop();
             if (disconnectEvents != null) {
                 try { disconnectEvents.Disconnect(); } catch { }
                 disconnectEvents = null;
