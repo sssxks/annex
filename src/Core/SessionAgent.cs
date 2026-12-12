@@ -279,6 +279,7 @@ namespace Annex.Core
                     bool environmentApplied = NativeProcess.IsCurrentSessionChild()
                         && SessionEnvironment.TryApplyCurrentSession(session, msg => Log(baseDirectory, msg));
                     var security = CreatePipeSecurity(user);
+                    if (NativeProcess.IsCurrentSessionChild()) CursorChannel.Start(name, security, session, msg => Log(baseDirectory, msg));
                     using (ExecServer.Start(
                         PipeIdentity.ExecName(baseDirectory, user.Value, (uint)session),
                         security,

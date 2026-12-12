@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.IO.Pipes;
 using System.Security.AccessControl;
@@ -24,6 +25,28 @@ static class SessionAgentTests
     }
     public static void Run(Action<string, Action> check)
     {
+        check("camera handoff maps the guest release once and ignores ordinary hiding", delegate {
+            var tracker = new CursorTracker();
+            var desktop = new Size(1280, 720);
+            string Sample(bool visible, bool pinned) => tracker.Update(visible, pinned, new Point(639, 359), desktop);
+            Assert(Sample(false, false) == null && Sample(true, false) == null, "typing moved the pointer");
+            Assert(Sample(false, true) == "lock" && Sample(false, true) == null, "repeated camera lock");
+            Assert(Sample(false, false) == null, "release split over two samples lost its position");
+            string update = tracker.Update(true, false, new Point(1026, 518), desktop);
+            Assert(CursorTracker.Map(update, new Rectangle(-1280, 100, 640, 360)) == new Point(-767, 359), "off-center guest restore lost");
+            Assert(Sample(true, false) == null, "absolute movement forced another warp");
+            Assert(Sample(false, true) == "lock", "second camera lock missed");
+            Assert(CursorTracker.Map(Sample(true, true), new Rectangle(0, 0, 3840, 2160)) == new Point(1918, 1078), "fullscreen scale");
+            Assert(Refused(() => CursorTracker.Map("show 1280 359 1280 720", new Rectangle(0, 0, 640, 360))), "invalid position accepted");
+        });
+        check("hidden but unpinned guest releases confinement without warping", delegate {
+            var tracker = new CursorTracker();
+            string Sample(bool pinned) => tracker.Update(false, pinned, Point.Empty, new Size(800, 600));
+            Assert(Sample(true) == "lock", "initial lock missing");
+            for (int i = 0; i < 20; i++) Assert(Sample(true) == null, "held lock expired");
+            Assert(Sample(false) == null && Sample(false) == null && Sample(false) == "free", "unpin missed");
+            Assert(tracker.Update(true, false, Point.Empty, new Size(800, 600)) == null, "late warp");
+        });
         check("helper validates its bound session while child lookup belongs to the parent", delegate {
             Assert(PeerIdentity.MatchesChild(7, 7, true, 1, 1), "parent's actual child was rejected");
             Assert(PeerIdentity.IsAgentSession(7, 7, 1), "child helper incorrectly needs its own child session");
