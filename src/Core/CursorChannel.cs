@@ -27,8 +27,7 @@ namespace Annex.Core
             first = false;
             if (!visible && pinned && !locked) {
                 locked = true;
-                // RDP handles a live hide transition itself. Only a lock that
-                // predates this subscription can require host input repair.
+                // Preserve the initial lock distinction for older Cursor1 viewers.
                 return initial ? "resume" : "lock";
             }
             if (!locked) return null;

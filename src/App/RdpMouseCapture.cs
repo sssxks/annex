@@ -6,8 +6,8 @@ using Annex.Platform;
 
 namespace Annex.App
 {
-    // RDP normally registers its input window when the guest hides the mouse.
-    // If that happened in view-only mode, focus can return without a registration.
+    // Route relative movement to RDP's focused input window while the guest
+    // has a camera lock. The same registration handles live and resumed locks.
     sealed class RdpMouseCapture
     {
         const ushort GenericDesktop = 1, Mouse = 2;
@@ -53,7 +53,7 @@ namespace Annex.App
             return true;
         }
 
-        public void Resume()
+        public void Acquire()
         {
             IntPtr input = GetFocus();
             var name = new StringBuilder(64);

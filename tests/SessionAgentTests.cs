@@ -39,7 +39,15 @@ static class SessionAgentTests
             Assert(CursorTracker.Map(Sample(true, true), new Rectangle(0, 0, 3840, 2160)) == new Point(1918, 1078), "fullscreen scale");
             Assert(Refused(() => CursorTracker.Map("show 1280 359 1280 720", new Rectangle(0, 0, 640, 360))), "invalid position accepted");
         });
-        check("only takeover into an existing camera lock requests raw mouse recovery", delegate {
+        check("a visible guest pointer at startup never requests capture, even during a clip change", delegate {
+            var tracker = new CursorTracker();
+            string Sample(bool visible, bool pinned) => tracker.Update(visible, pinned, Point.Empty, new Size(1280, 720));
+            Assert(Sample(true, false) == null && Sample(true, true) == null && Sample(true, false) == null, "visible cursor captured");
+            Assert(Sample(false, false) == null && Sample(true, false) == null, "temporary hide captured");
+            Assert(Sample(false, true) == "lock", "actual camera lock missed");
+            Assert(Sample(true, false) == "show 0 0 1280 720", "return to desktop missed");
+        });
+        check("Cursor1 distinguishes an existing camera lock from later capture", delegate {
             var tracker = new CursorTracker();
             string Sample(bool visible) => tracker.Update(visible, !visible, new Point(640, 360), new Size(1280, 720));
             Assert(Sample(false) == "resume" && Sample(false) == null, "resume must be sent once");

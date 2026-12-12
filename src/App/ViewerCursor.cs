@@ -67,7 +67,7 @@ namespace Annex.App
             if (subscription != token) return;
             if (focusedChild() != child) { Stop(); return; }
             if (update == "lock" || update == "resume") {
-                if (update == "resume") mouse.Resume();
+                mouse.Acquire();
                 window.CameraLocked = true;
                 Confine();
             } else if (window.CameraLocked) {

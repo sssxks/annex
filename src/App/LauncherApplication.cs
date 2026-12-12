@@ -496,9 +496,11 @@ namespace Annex.App
                 // EnableZoom allows SmartSizing to scale UP beyond DesktopWidth x DesktopHeight (e.g. 1080p guest on 4K fullscreen)
                 // instead of capping at 1:1 with a grey border.
                 try { object valueZoom = true; ((IMsRdpExtendedSettings)ocx).put_Property("EnableZoom", ref valueZoom); } catch { }
-                // Allow automatic relative mouse capture on Win11 24H2+ when a game hides the cursor,
-                // while preserving seamless absolute pointer entry/exit on normal desktop UI.
-                try { object valueRelMouse = true; ((IMsRdpExtendedSettings)ocx).put_Property("AllowRelativeMouseMode", ref valueRelMouse); } catch { }
+                // A guest can draw a visible pointer into its framebuffer. Automatic RDP
+                // capture mistakes the missing host cursor for a game lock, even in Terminal.
+                // ViewerCursor registers raw input only for a confirmed guest lock.
+                try { object valueRelMouse = false; ((IMsRdpExtendedSettings)ocx).put_Property("AllowRelativeMouseMode", ref valueRelMouse); }
+                catch (Exception ex) { AppLog.Write("AllowRelativeMouseMode: " + ex.Message); }
                 window.SetSession("Connecting...", "Opening the second Windows desktop. Keep the viewer attached during your stream.", false, true);
                 window.ShowGuidance("Connecting...", "Opening your Annex desktop. This takes a few seconds.");
                 window.FlushStagePaint();
