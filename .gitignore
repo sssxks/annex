@@ -22,6 +22,7 @@ Sunshine/
 
 # per-machine files
 display.cfg
+resolutions.cfg
 stage-backdrop.png
 autostart.local.ps1
 setup-admin.log

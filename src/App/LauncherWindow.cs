@@ -81,6 +81,7 @@ namespace Annex.App
         int nudgeHitCount;
         double aspectRatio = 16.0 / 9.0;
         int desktopWidth = 1280, desktopHeight = 720;
+        ResolutionOption[] resolutionOptions = DefaultResolutionOptions();
         Rectangle parkedBounds, windowedBounds;
         IntPtr savedExStyle;
         string selectedHostId = HostSelection.NoneId;
@@ -91,6 +92,7 @@ namespace Annex.App
 
         public event EventHandler ConnectRequested, CancelConnectRequested, ReconnectRequested, StartHostRequested, StopHostRequested, SettingsRequested, EndSessionRequested, SetupRequested, MinimizeRequested;
         public event EventHandler RefreshHostsRequested, BrowseHostRequested, OpenAppRequested, QuickAppsRequested;
+        public event EventHandler ResolutionMenuOpening, CustomResolutionRequested, EditResolutionsRequested;
         public event Action<string> HostSelected, InstallRequested, QuickAppLaunchRequested;
         public event Action<int, int> ResolutionSelected;
         public event Action<bool> InputModeChanged;
@@ -132,8 +134,8 @@ namespace Annex.App
             BackColor = Color.FromArgb(11, 14, 20);
             FormBorderStyle = FormBorderStyle.None;
             float initScale = Theme.Scale(this);
-            MinimumSize = ScaledMinimumSize(initScale);
-            ClientSize = ScaledInitialSize(initScale);
+            MinimumSize = ScaledMinimumSize(initScale, aspectRatio);
+            ClientSize = ScaledInitialSize(initScale, aspectRatio);
             StartPosition = FormStartPosition.CenterScreen;
             KeyPreview = true;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
@@ -294,26 +296,84 @@ namespace Annex.App
             UpdateActions();
         }
 
-        static Size ScaledMinimumSize(float scale)
+        static ResolutionOption[] DefaultResolutionOptions()
         {
-            float s = scale > 0.25f ? scale : 1f;
-            return new Size(Math.Max(384, (int)Math.Round(384 * s)), Math.Max(216, (int)Math.Round(216 * s)));
+            ResolutionPreset[] defaults = ResolutionPresets.Defaults();
+            var list = new ResolutionOption[defaults.Length];
+            for (int i = 0; i < defaults.Length; i++) {
+                list[i] = new ResolutionOption {
+                    Width = defaults[i].Width,
+                    Height = defaults[i].Height,
+                    Label = defaults[i].Label,
+                    Meta = defaults[i].DisplayTag
+                };
+            }
+            return list;
         }
 
-        static Size ScaledInitialSize(float scale)
+        public void SetResolutionOptions(ResolutionOption[] options)
+        {
+            resolutionOptions = (options != null && options.Length > 0) ? options : DefaultResolutionOptions();
+        }
+
+        static Size ScaledMinimumSize(float scale, double ratio)
         {
             float s = scale > 0.25f ? scale : 1f;
-            int w = (int)Math.Round(832 * s);
-            int h = (int)Math.Round(468 * s);
+            double r = ratio > 0.1 ? ratio : (16.0 / 9.0);
+            int baseMinW = r < 1.0 ? Math.Max(260, (int)Math.Round(260 * s)) : Math.Max(384, (int)Math.Round(384 * s));
+            int baseMinH = Math.Max(216, (int)Math.Round(216 * s));
+            int w = baseMinW;
+            int h = (int)Math.Round(w / r);
+            if (h < baseMinH) {
+                h = baseMinH;
+                w = (int)Math.Round(h * r);
+            }
+            return new Size(Math.Max(baseMinW, w), Math.Max(baseMinH, h));
+        }
+
+        static Size ScaledInitialSize(float scale, double ratio)
+        {
+            float s = scale > 0.25f ? scale : 1f;
+            double r = ratio > 0.1 ? ratio : (16.0 / 9.0);
+            double area = 832.0 * 468.0 * s * s;
+            int w = (int)Math.Round(Math.Sqrt(area * r));
+            int h = (int)Math.Round(w / r);
             try {
                 Rectangle work = Screen.FromPoint(Cursor.Position).WorkingArea;
                 int maxW = (int)(work.Width * 0.85);
                 int maxH = (int)(work.Height * 0.85);
-                if (w > maxW) { w = maxW; h = (int)Math.Round(w * 9.0 / 16.0); }
-                if (h > maxH) { h = maxH; w = (int)Math.Round(h * 16.0 / 9.0); }
+                if (w > maxW) { w = maxW; h = (int)Math.Round(w / r); }
+                if (h > maxH) { h = maxH; w = (int)Math.Round(h * r); }
             } catch { }
-            Size min = ScaledMinimumSize(s);
+            Size min = ScaledMinimumSize(s, r);
+            if (w < min.Width) { w = min.Width; h = (int)Math.Round(w / r); }
+            if (h < min.Height) { h = min.Height; w = (int)Math.Round(h * r); }
             return new Size(Math.Max(min.Width, w), Math.Max(min.Height, h));
+        }
+
+        static Rectangle FitBoundsToAspect(Rectangle current, double ratio, Size minSize, Rectangle work)
+        {
+            double r = ratio > 0.1 ? ratio : (16.0 / 9.0);
+            double area = Math.Max((double)minSize.Width * minSize.Height, (double)current.Width * current.Height);
+            int w = (int)Math.Round(Math.Sqrt(area * r));
+            int h = (int)Math.Round(w / r);
+            int maxW = Math.Max(minSize.Width, (int)(work.Width * 0.90));
+            int maxH = Math.Max(minSize.Height, (int)(work.Height * 0.90));
+            if (w > maxW) { w = maxW; h = (int)Math.Round(w / r); }
+            if (h > maxH) { h = maxH; w = (int)Math.Round(h * r); }
+            if (w < minSize.Width) { w = minSize.Width; h = (int)Math.Round(w / r); }
+            if (h < minSize.Height) { h = minSize.Height; w = (int)Math.Round(h * r); }
+            w = Math.Max(minSize.Width, w);
+            h = Math.Max(minSize.Height, h);
+            int cx = current.Left + current.Width / 2;
+            int cy = current.Top + current.Height / 2;
+            int x = cx - w / 2;
+            int y = cy - h / 2;
+            if (work.Width > 0 && work.Height > 0) {
+                x = Math.Max(work.Left, Math.Min(work.Right - w, x));
+                y = Math.Max(work.Top, Math.Min(work.Bottom - h, y));
+            }
+            return new Rectangle(x, y, w, h);
         }
 
         static AnnexButton MakeProxy(string name, EventHandler click)
@@ -471,19 +531,29 @@ namespace Annex.App
                 return;
             }
             CloseDropdown();
-            int[,] presets = { { 1280, 720 }, { 1920, 1080 }, { 2560, 1440 } };
-            string[] labels = { "1280 × 720", "1920 × 1080", "2560 × 1440" };
-            string[] tags = { "720p", "1080p", "1440p" };
+            Raise(ResolutionMenuOpening);
+            ResolutionOption[] list = resolutionOptions ?? DefaultResolutionOptions();
             var items = new List<DropdownEntry>();
-            for (int i = 0; i < 3; i++) {
-                int pw = presets[i, 0], ph = presets[i, 1];
+            for (int i = 0; i < list.Length; i++) {
+                ResolutionOption opt = list[i];
+                if (opt == null || opt.Width < 200 || opt.Height < 200) continue;
+                int pw = opt.Width, ph = opt.Height;
                 items.Add(new DropdownEntry {
-                    Label = labels[i],
-                    Meta = tags[i],
+                    Label = string.IsNullOrEmpty(opt.Label) ? (pw + " \u00D7 " + ph) : opt.Label,
+                    Meta = opt.Meta ?? "",
                     Checked = desktopWidth == pw && desktopHeight == ph,
                     OnClick = delegate { ChooseResolution(pw, ph); }
                 });
             }
+            items.Add(new DropdownEntry {
+                Label = "Custom...",
+                SeparatorBefore = items.Count > 0,
+                OnClick = delegate { ClosePopovers(); Raise(CustomResolutionRequested); }
+            });
+            items.Add(new DropdownEntry {
+                Label = "Edit presets...",
+                OnClick = delegate { ClosePopovers(); Raise(EditResolutionsRequested); }
+            });
             dropdownOwner = DropdownOwner.Resolution;
             morePopover.ResolutionMenuOpen = true;
             floatingDropdown.Open(items, morePopover.ResolutionRowBoundsScreen(), true, 192f, Theme.Scale(this));
@@ -638,9 +708,27 @@ namespace Annex.App
         public void SetDisplayResolution(int width, int height)
         {
             if (width >= 200 && height >= 200) {
+                double prevRatio = aspectRatio;
                 desktopWidth = width;
                 desktopHeight = height;
                 aspectRatio = (double)width / height;
+                if (Math.Abs(aspectRatio - prevRatio) > 0.001) {
+                    float s = Theme.Scale(this);
+                    Size min = ScaledMinimumSize(s, aspectRatio);
+                    MinimumSize = min;
+                    if (!IsHandleCreated || !Visible) {
+                        ClientSize = ScaledInitialSize(s, aspectRatio);
+                    } else if (isFullscreen) {
+                        if (windowedBounds.Width > 0 && windowedBounds.Height > 0) {
+                            Rectangle work = Screen.FromRectangle(windowedBounds).WorkingArea;
+                            windowedBounds = FitBoundsToAspect(windowedBounds, aspectRatio, min, work);
+                        }
+                    } else if (!parkedInTray && WindowState == FormWindowState.Normal) {
+                        Rectangle work = Screen.FromControl(this).WorkingArea;
+                        Bounds = FitBoundsToAspect(Bounds, aspectRatio, min, work);
+                        SyncHud();
+                    }
+                }
             }
             if (stage.IsBooting) {
                 stage.StageSubtitle = desktopWidth + " × " + desktopHeight;
@@ -1624,7 +1712,7 @@ namespace Annex.App
                 int newDpi = (int)(m.WParam.ToInt64() & 0xFFFF);
                 if (newDpi >= 96) {
                     float s = newDpi / 96f;
-                    MinimumSize = ScaledMinimumSize(s);
+                    MinimumSize = ScaledMinimumSize(s, aspectRatio);
                     if (!isFullscreen && !parkedInTray && m.LParam != IntPtr.Zero) {
                         RECT suggested = (RECT)Marshal.PtrToStructure(m.LParam, typeof(RECT));
                         int w = Math.Max(MinimumSize.Width, suggested.Right - suggested.Left);

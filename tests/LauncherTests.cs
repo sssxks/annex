@@ -717,6 +717,80 @@ static class LauncherTests
                 Assert(dialog.AcceptButton != null && dialog.CancelButton != null, "BuildPairing missing accept/cancel Close button");
             }
         });
+        check("ResolutionPresets parses editable config, auto-tags aspect ratios, and appends without clobbering comments", delegate {
+            ResolutionPreset[] parsed = ResolutionPresets.Parse(
+                "# user header\n" +
+                "2560x1600\n" +
+                "2560 × 1080\n" +
+                "1600x1200 Retro\n" +
+                "1080x1920\n" +
+                "2560x1600 Duplicate\n" +
+                "99x99\n" +
+                "garbage line\n" +
+                "3840x2160\n");
+            Assert(parsed.Length == 5, "expected 5 valid unique presets, got " + parsed.Length);
+            Assert(parsed[0].Width == 2560 && parsed[0].Height == 1600 && parsed[0].DisplayTag == "16:10", "16:10 tag mismatch: " + parsed[0].DisplayTag);
+            Assert(parsed[1].Width == 2560 && parsed[1].Height == 1080 && parsed[1].DisplayTag == "21:9", "21:9 tag mismatch: " + parsed[1].DisplayTag);
+            Assert(parsed[2].Width == 1600 && parsed[2].Height == 1200 && parsed[2].DisplayTag == "Retro", "custom tag lost: " + parsed[2].DisplayTag);
+            Assert(parsed[3].Width == 1080 && parsed[3].Height == 1920 && parsed[3].DisplayTag == "9:16", "portrait tag mismatch: " + parsed[3].DisplayTag);
+            Assert(parsed[4].Width == 3840 && parsed[4].Height == 2160 && parsed[4].DisplayTag == "4K", "4K tag mismatch: " + parsed[4].DisplayTag);
+            Assert(ResolutionPresets.Parse("# empty only\nbad").Length == 3, "invalid presets did not fall back to defaults");
+
+            string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "annex-res-" + Guid.NewGuid().ToString("N") + ".cfg");
+            try {
+                System.IO.File.WriteAllText(tmp, "# keep this comment\r\n1920x1200\r\n");
+                Assert(ResolutionPresets.AppendIfMissing(tmp, 2560, 1600), "AppendIfMissing failed to add new entry");
+                Assert(!ResolutionPresets.AppendIfMissing(tmp, 2560, 1600), "AppendIfMissing added duplicate entry");
+                string text = System.IO.File.ReadAllText(tmp);
+                Assert(text.Contains("# keep this comment") && text.Contains("2560x1600"), "AppendIfMissing clobbered comments or missed entry");
+            } finally {
+                if (System.IO.File.Exists(tmp)) System.IO.File.Delete(tmp);
+            }
+        });
+        check("LauncherWindow shapes initial and live PiP bounds to non-16:9 aspect ratios", delegate {
+            using (var form = new LauncherWindow(false)) {
+                form.SetDisplayResolution(2560, 1600);
+                double r1610 = (double)form.ClientSize.Width / form.ClientSize.Height;
+                Assert(Math.Abs(r1610 - 1.6) < 0.03, "initial 16:10 window ratio was still 16:9: " + form.ClientSize + " (" + r1610 + ")");
+
+                form.SetDisplayResolution(2560, 1080);
+                double r219 = (double)form.ClientSize.Width / form.ClientSize.Height;
+                Assert(Math.Abs(r219 - (2560.0 / 1080.0)) < 0.05, "initial 21:9 window ratio mismatch: " + form.ClientSize + " (" + r219 + ")");
+
+                form.SetDisplayResolution(1080, 1920);
+                Assert(form.ClientSize.Height > form.ClientSize.Width, "initial portrait 9:16 window was not portrait: " + form.ClientSize);
+
+                form.ShowInTaskbar = false;
+                form.StartPosition = FormStartPosition.Manual;
+                form.Location = new System.Drawing.Point(80, 80);
+                form.Show();
+                Application.DoEvents();
+                form.SetDisplayResolution(1600, 1200);
+                double r43 = (double)form.ClientSize.Width / form.ClientSize.Height;
+                Assert(Math.Abs(r43 - (4.0 / 3.0)) < 0.03, "live switch to 4:3 did not reshape window: " + form.ClientSize + " (" + r43 + ")");
+                form.Close();
+            }
+        });
+        check("AnnexDialog.BuildCustomResolution validates input, splits WxH paste, and previews aspect ratio", delegate {
+            Func<CustomResolutionResult> read;
+            using (Form dialog = AnnexDialog.BuildCustomResolution(1920, 1080, ResolutionPresets.FormatAspectRatio, out read)) {
+                TextBox wBox = dialog.Controls.Find("CustomWidthBox", true)[0] as TextBox;
+                TextBox hBox = dialog.Controls.Find("CustomHeightBox", true)[0] as TextBox;
+                Label preview = dialog.Controls.Find("CustomRatioPreview", true)[0] as Label;
+                Control apply = dialog.Controls.Find("ApplyCustomButton", true)[0];
+                Assert(wBox != null && hBox != null && preview != null && apply != null, "Custom resolution controls missing");
+                Assert(apply.Enabled && preview.Text.Contains("16:9"), "initial custom resolution preview invalid: " + preview.Text);
+
+                wBox.Text = "2560x1600";
+                Assert(wBox.Text == "2560" && hBox.Text == "1600", "WxH paste did not split: " + wBox.Text + " / " + hBox.Text);
+                Assert(apply.Enabled && preview.Text.Contains("16:10"), "16:10 preview missing after paste: " + preview.Text);
+                CustomResolutionResult res = read();
+                Assert(res != null && res.Width == 2560 && res.Height == 1600 && res.SaveToPresets, "readResult did not return 2560x1600");
+
+                wBox.Text = "50";
+                Assert(!apply.Enabled && read() == null, "out-of-range width left Apply enabled");
+            }
+        });
     }
     public sealed class InputSettings { public int KeyboardHookMode { get; set; } }
     public sealed class InputClient {

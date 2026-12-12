@@ -499,6 +499,14 @@ namespace Annex.Hud
         }
     }
 
+    sealed class ResolutionOption
+    {
+        public int Width;
+        public int Height;
+        public string Label = "";
+        public string Meta = "";
+    }
+
     sealed class DropdownEntry
     {
         public string Label = "";

@@ -145,6 +145,9 @@ namespace Annex.App
                     DispatchAgent(AgentOperation.Host(new AgentRequest { Command = "SELECT_HOST", SelectionId = id }, false));
             };
             window.ResolutionSelected += (w, h) => ApplyDisplayPreset(w, h);
+            window.ResolutionMenuOpening += delegate { RefreshResolutionOptions(); };
+            window.CustomResolutionRequested += delegate { PromptCustomResolution(); };
+            window.EditResolutionsRequested += delegate { EditResolutionPresets(); };
             window.BrowseHostRequested += delegate { BrowseHost(); };
             window.OpenAppRequested += delegate { OpenApps(); };
             window.QuickAppsRequested += delegate { RefreshQuickApps(); };
@@ -215,6 +218,7 @@ namespace Annex.App
             };
             timer.Tick += delegate { long t = clock.ElapsedMilliseconds; Poll(); long took = clock.ElapsedMilliseconds - t; if (took > 300) AppLog.Write("slow poll: " + took + " ms"); };
             DisplaySettings initialDisplay = LoadDisplaySettings();
+            RefreshResolutionOptions();
             window.SetDisplayResolution(initialDisplay.Width, initialDisplay.Height);
             window.SetBackdropPath(BackdropPath());
             string rememberedHost = HostSelectionStore.Load(Path.Combine(root, "host-selection.txt"));
@@ -305,6 +309,51 @@ namespace Annex.App
             } catch (Exception ex) { AppLog.Write("display.cfg: " + ex.Message); }
             return display;
         }
+        string ResolutionsPath() { return Path.Combine(root, "resolutions.cfg"); }
+        void RefreshResolutionOptions()
+        {
+            ResolutionPreset[] presets = ResolutionPresets.Load(ResolutionsPath());
+            var options = new ResolutionOption[presets.Length];
+            for (int i = 0; i < presets.Length; i++) {
+                options[i] = new ResolutionOption {
+                    Width = presets[i].Width,
+                    Height = presets[i].Height,
+                    Label = presets[i].Label,
+                    Meta = presets[i].DisplayTag
+                };
+            }
+            window.SetResolutionOptions(options);
+        }
+        void PromptCustomResolution()
+        {
+            if (phase.IsEnding || window.IsDisposed) return;
+            DisplaySettings current = LoadDisplaySettings();
+            CustomResolutionResult chosen;
+            using (EnterModal())
+                chosen = AnnexDialog.PromptResolution(window, current.Width, current.Height, ResolutionPresets.FormatAspectRatio);
+            if (chosen == null || phase.IsEnding || window.IsDisposed) return;
+            if (chosen.SaveToPresets) {
+                try {
+                    ResolutionPresets.AppendIfMissing(ResolutionsPath(), chosen.Width, chosen.Height);
+                    RefreshResolutionOptions();
+                } catch (Exception ex) {
+                    AppLog.Write("resolutions.cfg save: " + ex.Message);
+                }
+            }
+            ApplyDisplayPreset(chosen.Width, chosen.Height);
+        }
+        void EditResolutionPresets()
+        {
+            string path = ResolutionsPath();
+            try {
+                ResolutionPresets.EnsureFile(path);
+                if (TryOpen(path))
+                    window.SetNotice("Edit resolutions.cfg and save — the resolution menu reloads automatically.");
+            } catch (Exception ex) {
+                AppLog.Write("resolutions.cfg open: " + ex.Message);
+                window.SetNotice("Could not open resolutions.cfg: " + ex.Message);
+            }
+        }
         string BackdropPath() { return Path.Combine(root, "stage-backdrop.png"); }
         void CaptureBackdropSnapshot()
         {
@@ -325,8 +374,10 @@ namespace Annex.App
                 if (State() == 1 && ocx != null) {
                     try {
                         uint desktopScale = updated.Scale > 0 ? (uint)updated.Scale : 100u;
-                        // Valid physical mm (338x190) required by IMsRdpClient9::UpdateSessionDisplaySettings.
-                        ocx.UpdateSessionDisplaySettings((uint)updated.Width, (uint)updated.Height, 338u, 190u, 0u, desktopScale, 100u);
+                        // Proportional 96-DPI physical mm required by IMsRdpClient9::UpdateSessionDisplaySettings.
+                        uint physW = (uint)Math.Max(10, Math.Min(10000, (int)Math.Round(updated.Width * 25.4 / 96.0)));
+                        uint physH = (uint)Math.Max(10, Math.Min(10000, (int)Math.Round(updated.Height * 25.4 / 96.0)));
+                        ocx.UpdateSessionDisplaySettings((uint)updated.Width, (uint)updated.Height, physW, physH, 0u, desktopScale, 100u);
                         if (rdp != null) rdp.RefreshSmartSizing();
                         window.SetNotice("Guest resolution updated to " + updated.Width + " × " + updated.Height + ".");
                         return;
