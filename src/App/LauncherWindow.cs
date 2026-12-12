@@ -1140,7 +1140,7 @@ namespace Annex.App
         {
             if (!IsHandleCreated || !Visible || parkedInTray || WindowState == FormWindowState.Minimized) return false;
             if (Left < -10000 || Top < -10000) return false;
-            if (stage.IsBooting) return true; // keep corner close/tray and Cancel dock accessible while attaching
+            if (pillDock.MovingWindow || stage.IsBooting) return true; // keep corner close/tray and Cancel dock accessible while attaching
             if (appsPopoverOpen || streamPopoverOpen || morePopoverOpen || floatingDropdown.IsOpen) return true;
             // Hidden relative movement can reach the top edge without a hover.
             if (CameraLocked) return false;
@@ -1172,6 +1172,7 @@ namespace Annex.App
                 stage.Invalidate();
             }
             PollGlobalInput();
+            pillDock.TickGrip(dt);
 
             bool needSync = false;
 

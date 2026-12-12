@@ -343,6 +343,24 @@ namespace Annex.Hud
         RectangleF bootCancelBounds, bootSetupBounds;
         bool isConnected, isBooting, canBootSetup = true;
         int hoverIndex = -1, downIndex = -1; // normal mode: slot index 0..4; boot mode: 0=Cancel, 1=Setup
+        const float GripWidth = 28f;
+        enum MoveGesture { Idle, Pressed, Grip, Dragging }
+        MoveGesture gesture;
+        bool splitRelease, hoverGrip;
+        Point cursorOrigin, windowOrigin;
+        float dragScale, nudgeRemaining, gripOffset;
+
+        public bool MovingWindow => gesture == MoveGesture.Grip || gesture == MoveGesture.Dragging;
+
+        public void TickGrip(float dt)
+        {
+            if (nudgeRemaining <= 0) return;
+            nudgeRemaining = Math.Max(0, nudgeRemaining - dt);
+            float t = 1f - nudgeRemaining / 340f;
+            gripOffset = (float)(-5 * Math.Sin(t * Math.PI * 3) * (1 - t));
+            RepaintLayered();
+        }
+
         TakeoverNudge nudge = TakeoverNudge.None;
 
         protected override Padding ShadowPad { get { return new Padding(28, 24, 28, 36); } }
@@ -376,7 +394,13 @@ namespace Annex.Hud
             bool hostRunning, bool appsPopoverOpen, bool hostPopoverOpen, bool sessionPopoverOpen, bool isFullscreen)
         {
             bool nextBooting = !connected && booting;
-            if (nextBooting != isBooting) {
+            bool split = connected && setupReady && !isFullscreen && inputMode == ViewerInputMode.Takeover;
+            if (nextBooting != isBooting || split != splitRelease || isConnected != connected) {
+                splitRelease = split;
+                gesture = MoveGesture.Idle;
+                hoverGrip = false;
+                nudgeRemaining = gripOffset = 0;
+                if (Capture) Capture = false;
                 hoverIndex = downIndex = -1;
                 Cursor = Cursors.Default;
                 tip.HideTip();
@@ -462,7 +486,7 @@ namespace Annex.Hud
                 if (any) x += gap;
                 if (s.IsPrimary) {
                     float tw = HudText.Measure(s.Label, HudFontStyle.Semibold, 12.5f).Width;
-                    float pw = 13f + 14f + 7f + tw + 13f;
+                    float pw = splitRelease ? 124f : !s.IsArmed ? 106f : 13f + 14f + 7f + tw + 13f;
                     s.Bounds = new RectangleF(x, top, pw, btnH);
                     x += pw;
                 } else {
@@ -497,7 +521,9 @@ namespace Annex.Hud
             HudShadow.DrawLayeredRounded(g, outer, outer.Height / 2f, 8f, 18f, 140);
             using (var path = Theme.Rounded(outer, outer.Height / 2f)) {
                 using (var fill = new SolidBrush(HudPalette.HudGlass)) g.FillPath(fill, path);
-                HudChrome.DrawGlassBorder(g, path, outer);
+                if (MovingWindow) {
+                    using (var rim = new Pen(Color.FromArgb(166, Theme.Accent), 1.5f)) g.DrawPath(rim, path);
+                } else HudChrome.DrawGlassBorder(g, path, outer);
             }
 
             if (isBooting) {
@@ -527,6 +553,7 @@ namespace Annex.Hud
                 bool dn = enabled && downIndex == i;
 
                 if (s.IsPrimary) {
+                    if (splitRelease) r.X += gripOffset;
                     bool nudging = !s.IsArmed && nudge.IsActive;
                     // Wiggle transform-origin: 50% 85% (rocks from its lower base while hopping & scaling).
                     PointF pivot = new PointF(r.X + r.Width * 0.5f, r.Y + r.Height * 0.85f);
@@ -543,21 +570,43 @@ namespace Annex.Hud
                             : s.IsArmed ? (hov ? Color.FromArgb(158, 196, 255) : Theme.Accent)
                             : (hov ? HudPalette.PureWhite : HudPalette.OffWhite);
                         if (dn && enabled) bg = s.IsArmed ? Theme.Accent2 : Color.FromArgb(215, 224, 245);
+                        if (MovingWindow) {
+                            bg = Color.FromArgb(168, 203, 255);
+                            using (var ring = new Pen(Color.FromArgb(72, Theme.Accent), 5f)) g.DrawPath(ring, ppath);
+                        }
                         using (var fill = new SolidBrush(bg)) g.FillPath(fill, ppath);
                     }
                     Color ink = enabled ? HudPalette.AppBg : Theme.Faint;
-                    var ib = new RectangleF(r.X + 12f, r.Y + (r.Height - 14f) / 2f, 14f, 14f);
+                    if (splitRelease) {
+                        using (var dot = new SolidBrush(ink)) {
+                            for (int col = 0; col < 2; col++)
+                                for (int row = 0; row < 3; row++)
+                                    g.FillEllipse(dot, r.X + 12f + col * 5f, r.Y + 9f + row * 5f, 2.5f, 2.5f);
+                        }
+                        using (var tick = new Pen(Color.FromArgb(56, ink)))
+                            g.DrawLine(tick, r.X + GripWidth, r.Y + 9f, r.X + GripWidth, r.Bottom - 9f);
+                        r.X += GripWidth;
+                        r.Width -= GripWidth;
+                        if (MovingWindow) {
+                            Point pos = Owner.Location;
+                            string value = FormattableString.Invariant($"{pos.X}, {pos.Y}");
+                            DrawText(value, HudFontStyle.Mono, Math.Min(11.5f, 140f / value.Length), ink, r, StringAlignment.Center);
+                            continue;
+                        }
+                    }
+                    var ib = new RectangleF(r.X + (splitRelease ? 15f : 13f), r.Y + (r.Height - 14f) / 2f, 14f, 14f);
                     HudIcons.Draw(g, s.Glyph, ib, ink, false);
                     if (saved != null) g.Restore(saved);
                     var tb = new RectangleF(ib.Right + 7f, r.Y, r.Right - ib.Right - 10f, r.Height);
                     DrawText(s.Label, HudFontStyle.Semibold, 12.5f, ink, tb, StringAlignment.Near, false, StringAlignment.Center,
                         false, nudging ? nudge.AngleDeg : 0f, pivot, nudging ? nudge.OffsetY : 0f, nudging ? nudge.Scale : 1f);
                 } else {
-                    if (s.IsActive || hov || dn) {
+                    if (!MovingWindow && (s.IsActive || hov || dn)) {
                         using (var fill = new SolidBrush(dn || s.IsActive ? HudPalette.IconActive : HudPalette.IconHover))
                             g.FillEllipse(fill, r);
                     }
                     Color ink = enabled ? Theme.Text : Theme.Faint;
+                    if (MovingWindow) ink = Color.FromArgb(61, ink);
                     var ib = new RectangleF(r.X + (r.Width - 15f) / 2f, r.Y + (r.Height - 15f) / 2f, 15f, 15f);
                     HudIcons.Draw(g, s.Glyph, ib, ink, s.IsActive);
 
@@ -570,7 +619,7 @@ namespace Annex.Hud
                             : Color.FromArgb(255, HudPalette.HudGlass.R, HudPalette.HudGlass.G, HudPalette.HudGlass.B);
                         using (var ko = new SolidBrush(koColor))
                             g.FillEllipse(ko, RectangleF.Inflate(dotRect, 1.5f, 1.5f));
-                        using (var df = new SolidBrush(Theme.Good))
+                        using (var df = new SolidBrush(MovingWindow ? Color.FromArgb(61, Theme.Good) : Theme.Good))
                             g.FillEllipse(df, dotRect);
                     }
                 }
@@ -589,11 +638,36 @@ namespace Annex.Hud
             return -1;
         }
 
+        bool IsGrip(int index, PointF pt) =>
+            splitRelease && index == 0 && pt.X < primarySlot.Bounds.Left + GripWidth;
+
+        void TrackMove()
+        {
+            Point cur = Cursor.Position;
+            int dx = cur.X - cursorOrigin.X, dy = cur.Y - cursorOrigin.Y;
+            float threshold = (gesture == MoveGesture.Grip ? 2f : 5f) * dragScale;
+            if (gesture != MoveGesture.Dragging && (double)dx * dx + (double)dy * dy <= threshold * threshold) return;
+            gesture = MoveGesture.Dragging;
+            Cursor = Cursors.SizeAll;
+            // The owner's Move handler commits the coordinates and dock position together.
+            Point target = new Point(windowOrigin.X + dx, windowOrigin.Y + dy);
+            if (Owner.Location == target) return;
+            InvalidateSurface();
+            Owner.Location = target;
+        }
+
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            int idx = HitSlot(PointToLogical(e.Location));
-            if (idx != hoverIndex) {
+            if (gesture != MoveGesture.Idle) {
+                TrackMove();
+                return;
+            }
+            PointF pt = PointToLogical(e.Location);
+            int idx = HitSlot(pt);
+            bool grip = IsGrip(idx, pt);
+            if (idx != hoverIndex || grip != hoverGrip) {
+                hoverGrip = grip;
                 hoverIndex = idx;
                 if (isBooting) {
                     bool active = idx == 0 || (idx == 1 && canBootSetup);
@@ -604,13 +678,16 @@ namespace Annex.Hud
                     else tip.HideTip();
                     return;
                 }
-                Cursor = idx >= 0 && slots[idx].Proxy.Enabled ? Cursors.Hand : Cursors.Default;
+                Cursor = grip ? Cursors.SizeAll : idx >= 0 && slots[idx].Proxy.Enabled ? Cursors.Hand : Cursors.Default;
                 RepaintLayered();
                 if (idx < 0 || !slots[idx].Proxy.Enabled || string.IsNullOrEmpty(slots[idx].Tip)) tip.HideTip();
                 else {
                     RectangleF r = slots[idx].Bounds;
                     Point anchor = LogicalToScreen(new PointF(r.X + r.Width / 2f, 44f));
-                    tip.ShowFor(anchor, slots[idx].Tip, slots[idx].Shortcut, true, false, OverlayScale);
+                    if (idx == 0 && splitRelease) {
+                        anchor = LogicalToScreen(new PointF(r.X + (grip ? 14f : 76f), 44f));
+                        tip.ShowFor(anchor, grip ? "Move window" : "Release input", grip ? "Drag" : "Drag to move", true, false, OverlayScale);
+                    } else tip.ShowFor(anchor, slots[idx].Tip, slots[idx].Shortcut, true, false, OverlayScale);
                 }
             }
         }
@@ -618,12 +695,15 @@ namespace Annex.Hud
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
+            if (gesture != MoveGesture.Idle) return;
             if (hoverIndex >= 0 || downIndex >= 0) { hoverIndex = downIndex = -1; RepaintLayered(); }
             tip.HideTip();
         }
 
         protected override void OnOverlayHidden()
         {
+            gesture = MoveGesture.Idle;
+            hoverGrip = false;
             if (hoverIndex >= 0 || downIndex >= 0) {
                 hoverIndex = downIndex = -1;
                 Cursor = Cursors.Default;
@@ -636,7 +716,16 @@ namespace Annex.Hud
         {
             base.OnMouseDown(e);
             if (e.Button == MouseButtons.Left) {
-                int idx = HitSlot(PointToLogical(e.Location));
+                PointF pt = PointToLogical(e.Location);
+                int idx = HitSlot(pt);
+                if (splitRelease && idx == 0) {
+                    nudgeRemaining = gripOffset = 0;
+                    gesture = IsGrip(idx, pt) ? MoveGesture.Grip : MoveGesture.Pressed;
+                    cursorOrigin = Cursor.Position;
+                    windowOrigin = Owner.Location;
+                    dragScale = OverlayScale;
+                    Capture = true;
+                }
                 downIndex = isBooting
                     ? ((idx == 0 || (idx == 1 && canBootSetup)) ? idx : -1)
                     : (idx >= 0 && slots[idx].Proxy.Enabled ? idx : -1);
@@ -648,6 +737,13 @@ namespace Annex.Hud
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left) return;
+            if (gesture != MoveGesture.Idle) {
+                TrackMove();
+                if (gesture == MoveGesture.Grip) nudgeRemaining = 340f;
+                if (MovingWindow || IsGrip(0, PointToLogical(e.Location))) downIndex = -1;
+                gesture = MoveGesture.Idle;
+            }
             int hit = HitSlot(PointToLogical(e.Location));
             bool valid = isBooting
                 ? (e.Button == MouseButtons.Left && downIndex >= 0 && hit == downIndex && (hit == 0 || canBootSetup))
