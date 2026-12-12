@@ -10,7 +10,7 @@ using Annex.Platform;
 
 namespace Annex.Core
 {
-    enum AppKind { Chrome, Edge, Steam, WallpaperEngine, Other }
+    enum AppKind { Chrome, Edge, VSCode, Steam, WallpaperEngine, Other }
     enum AppLaunchState { Dispatched, EarlyExit, OtherSession, InspectionDenied, Failed }
     sealed class AppLaunchResult
     {
@@ -24,8 +24,19 @@ namespace Annex.Core
         public App(string path, AppKind kind, string[] arguments) {
             if (arguments == null || arguments.Length != 0) throw new ArgumentException("Registered apps cannot supply command text or flags.");
             ExecutablePath = AppCatalog.ValidatePath(path); Kind = kind; Arguments = new string[0];
-            DisplayName = kind == AppKind.Other ? HostInstallation.Limit(Path.GetFileNameWithoutExtension(path), 80) : kind == AppKind.WallpaperEngine ? "Wallpaper Engine" : kind.ToString();
+            DisplayName = FormatName(ExecutablePath, kind);
             var info = new FileInfo(ExecutablePath); Id = HostProfiles.Digest(ExecutablePath.ToUpperInvariant() + "|" + kind + "|" + info.Length + "|" + info.LastWriteTimeUtc.Ticks);
+        }
+        static string FormatName(string path, AppKind kind) {
+            if (kind == AppKind.WallpaperEngine) return "Wallpaper Engine";
+            if (kind == AppKind.VSCode) {
+                string file = Path.GetFileName(path);
+                if (string.Equals(file, "Code - Insiders.exe", StringComparison.OrdinalIgnoreCase)) return "VS Code Insiders";
+                if (string.Equals(file, "VSCodium.exe", StringComparison.OrdinalIgnoreCase)) return "VSCodium";
+                return "VS Code";
+            }
+            if (kind == AppKind.Other) return HostInstallation.Limit(Path.GetFileNameWithoutExtension(path), 80);
+            return kind.ToString();
         }
     }
     interface IAppDiscoverySource { IEnumerable<App> Candidates(); }
@@ -53,23 +64,37 @@ namespace Annex.Core
     {
         public static AppKind Classify(string path) {
             var info = FileVersionInfo.GetVersionInfo(path); string branding = (info.ProductName ?? "") + " " + (info.FileDescription ?? "");
+            string file = Path.GetFileName(path);
             if (branding.IndexOf("Google Chrome", StringComparison.OrdinalIgnoreCase) >= 0) return AppKind.Chrome;
             if (branding.IndexOf("Microsoft Edge", StringComparison.OrdinalIgnoreCase) >= 0) return AppKind.Edge;
+            if ((string.Equals(file, "Code.exe", StringComparison.OrdinalIgnoreCase) || string.Equals(file, "Code - Insiders.exe", StringComparison.OrdinalIgnoreCase)) && branding.IndexOf("Visual Studio Code", StringComparison.OrdinalIgnoreCase) >= 0) return AppKind.VSCode;
+            if (string.Equals(file, "VSCodium.exe", StringComparison.OrdinalIgnoreCase) && branding.IndexOf("VSCodium", StringComparison.OrdinalIgnoreCase) >= 0) return AppKind.VSCode;
             if (branding.IndexOf("Wallpaper Engine", StringComparison.OrdinalIgnoreCase) >= 0) return AppKind.WallpaperEngine;
-            if (string.Equals(Path.GetFileName(path), "steam.exe", StringComparison.OrdinalIgnoreCase) && branding.IndexOf("Steam", StringComparison.OrdinalIgnoreCase) >= 0) return AppKind.Steam;
+            if (string.Equals(file, "steam.exe", StringComparison.OrdinalIgnoreCase) && branding.IndexOf("Steam", StringComparison.OrdinalIgnoreCase) >= 0) return AppKind.Steam;
             return AppKind.Other;
         }
         public IEnumerable<App> Candidates() {
             var paths = new List<string>();
-            foreach (string folder in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) }) {
+            string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            foreach (string folder in new[] { programFiles, programFilesX86, localAppData }) {
+                if (string.IsNullOrEmpty(folder)) continue;
                 paths.Add(Path.Combine(folder, "Google", "Chrome", "Application", "chrome.exe")); paths.Add(Path.Combine(folder, "Microsoft", "Edge", "Application", "msedge.exe"));
             }
-            string steam = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) + @"\Steam";
+            string localPrograms = string.IsNullOrEmpty(localAppData) ? null : Path.Combine(localAppData, "Programs");
+            foreach (string folder in new[] { localPrograms, programFiles, programFilesX86 }) {
+                if (string.IsNullOrEmpty(folder)) continue;
+                paths.Add(Path.Combine(folder, "Microsoft VS Code", "Code.exe"));
+                paths.Add(Path.Combine(folder, "Microsoft VS Code Insiders", "Code - Insiders.exe"));
+                paths.Add(Path.Combine(folder, "VSCodium", "VSCodium.exe"));
+            }
+            string steam = programFilesX86 + @"\Steam";
             try { using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")) if (key != null && key.GetValue("SteamPath") is string) steam = ((string)key.GetValue("SteamPath")).Replace('/', '\\'); } catch (System.Security.SecurityException) { } catch (UnauthorizedAccessException) { }
             paths.Add(Path.Combine(steam, "steam.exe")); var libraries = new List<string> { steam };
             try { string file = Path.Combine(steam, "steamapps", "libraryfolders.vdf"); if (File.Exists(file) && new FileInfo(file).Length < 1024 * 1024) foreach (Match match in Regex.Matches(File.ReadAllText(file), "\"path\"\\s*\"([^\"]+)\"")) libraries.Add(match.Groups[1].Value.Replace(@"\\", @"\")); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             foreach (string library in libraries) { paths.Add(Path.Combine(library, "steamapps", "common", "wallpaper_engine", "wallpaper64.exe")); paths.Add(Path.Combine(library, "steamapps", "common", "wallpaper_engine", "wallpaper32.exe")); }
-            foreach (string path in paths.Distinct(StringComparer.OrdinalIgnoreCase)) { App app = null; try { if (File.Exists(path)) app = AppCatalog.Register(path); } catch (IOException) { } catch (UnauthorizedAccessException) { } if (app != null) yield return app; }
+            foreach (string path in paths.Distinct(StringComparer.OrdinalIgnoreCase)) { App app = null; try { if (File.Exists(path)) app = AppCatalog.Register(path); } catch (ArgumentException) { } catch (IOException) { } catch (UnauthorizedAccessException) { } if (app != null) yield return app; }
         }
     }
     sealed class AppLaunchSpec
@@ -79,12 +104,24 @@ namespace Annex.Core
     }
     static class AppLauncher
     {
+        public static string VSCodeAppDataRoot(string localAppData) {
+            return Path.Combine(Path.GetFullPath(localAppData), "Annex", "VSCode-Child");
+        }
+        public static string VSCodeUserDataPath(string executablePath, string localAppData) {
+            string file = Path.GetFileName(executablePath);
+            string folder = string.Equals(file, "Code - Insiders.exe", StringComparison.OrdinalIgnoreCase) ? "Code - Insiders"
+                : string.Equals(file, "VSCodium.exe", StringComparison.OrdinalIgnoreCase) ? "VSCodium"
+                : "Code";
+            return Path.Combine(VSCodeAppDataRoot(localAppData), folder);
+        }
         public static AppLaunchSpec Build(App app, string localAppData) {
             AppCatalog.ValidatePath(app.ExecutablePath);
             if (new App(app.ExecutablePath, app.Kind).Id != app.Id) throw new IOException("The selected app changed. Refresh and choose it again.");
             string[] arguments = new string[0];
             if (app.Kind == AppKind.Chrome || app.Kind == AppKind.Edge) {
                 string profile = Path.Combine(Path.GetFullPath(localAppData), "Annex", app.Kind + "-Child"); Directory.CreateDirectory(profile); arguments = new[] { "--user-data-dir=" + profile };
+            } else if (app.Kind == AppKind.VSCode) {
+                string profile = VSCodeUserDataPath(app.ExecutablePath, localAppData); Directory.CreateDirectory(profile); arguments = new[] { "--user-data-dir=" + profile };
             }
             return new AppLaunchSpec(app.ExecutablePath, arguments, Path.GetDirectoryName(app.ExecutablePath), app.Kind);
         }

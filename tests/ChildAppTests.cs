@@ -21,14 +21,27 @@ static class ChildAppTests
             finally { if (memory != IntPtr.Zero) LocalFree(memory); }
         });
         string root = Path.Combine(Path.GetTempPath(), "annex-apps-" + Guid.NewGuid().ToString("N"));
-        check("child browsers use stable independent profiles without importing normal data", delegate {
+        check("child browsers and VS Code use stable independent profiles aligned with VSCODE_APPDATA", delegate {
             Directory.CreateDirectory(root);
-            try { foreach (AppKind kind in new[] { AppKind.Chrome, AppKind.Edge }) {
-                string exe = Path.Combine(root, kind + ".exe"); File.WriteAllText(exe, "fixture"); var app = new App(exe, kind);
-                var first = AppLauncher.Build(app, root); var second = AppLauncher.Build(app, root);
-                Assert(first.Arguments.SequenceEqual(second.Arguments) && first.Arguments.Length == 1 && first.Arguments[0] == "--user-data-dir=" + Path.Combine(root, "Annex", kind + "-Child"), "wrong or unstable child profile");
-                Assert(!Directory.Exists(Path.Combine(root, "Google")) && !first.Arguments.Any(a => a.Contains("no-sandbox")), "normal browser data or sandbox changed");
-            } } finally { Directory.Delete(root, true); }
+            try {
+                foreach (AppKind kind in new[] { AppKind.Chrome, AppKind.Edge }) {
+                    string exe = Path.Combine(root, kind + ".exe"); File.WriteAllText(exe, "fixture"); var app = new App(exe, kind);
+                    var first = AppLauncher.Build(app, root); var second = AppLauncher.Build(app, root);
+                    Assert(first.Arguments.SequenceEqual(second.Arguments) && first.Arguments.Length == 1 && first.Arguments[0] == "--user-data-dir=" + Path.Combine(root, "Annex", kind + "-Child"), "wrong or unstable child profile");
+                    Assert(!Directory.Exists(Path.Combine(root, "Google")) && !first.Arguments.Any(a => a.Contains("no-sandbox")), "normal browser data or sandbox changed");
+                }
+                string vscodeAppData = AppLauncher.VSCodeAppDataRoot(root);
+                foreach (var pair in new[] { Tuple.Create("Code.exe", "Code", "VS Code"), Tuple.Create("Code - Insiders.exe", "Code - Insiders", "VS Code Insiders"), Tuple.Create("VSCodium.exe", "VSCodium", "VSCodium") }) {
+                    string exe = Path.Combine(root, pair.Item1); File.WriteAllText(exe, "fixture");
+                    var app = new App(exe, AppKind.VSCode);
+                    Assert(app.DisplayName == pair.Item3, "unexpected VS Code display name: " + app.DisplayName);
+                    var spec = AppLauncher.Build(app, root);
+                    string expectedDir = Path.Combine(vscodeAppData, pair.Item2);
+                    Assert(spec.Arguments.Length == 1 && spec.Arguments[0] == "--user-data-dir=" + expectedDir && Directory.Exists(expectedDir), "VS Code --user-data-dir diverged from VSCODE_APPDATA/<nameShort>");
+                    Assert(AppLauncher.Ownership(spec, 7, new[] { new ProcessInfo(1, exe, false) }) == null, "isolated VS Code blocked by main desktop instance");
+                    Assert(NativeAppDiscovery.Classify(exe) == AppKind.Other, "unbranded executable basename classified as VS Code");
+                }
+            } finally { Directory.Delete(root, true); }
         });
         check("registered apps reject missing executables shortcuts scripts shells and external flags", delegate {
             Directory.CreateDirectory(root); try {

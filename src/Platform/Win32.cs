@@ -36,10 +36,14 @@ namespace Annex.Platform
         public const int BLACK_BRUSH = 4;
         public const int WM_PAINT = 0x000F;
         public const int WM_ERASEBKGND = 0x0014;
+        public const int WM_SETTINGCHANGE = 0x001A;
         public const int WM_MOUSEACTIVATE = 0x0021;
         public const int WM_PRINTCLIENT = 0x0318;
         public const int MA_NOACTIVATE = 3;
         public const int SW_SHOWNOACTIVATE = 4;
+        public const uint SMTO_ABORTIFHUNG = 0x0002;
+        public const int WTSWinStationName = 6;
+        public const int WTSClientProtocolType = 16;
         public const uint SWP_NOSIZE = 0x0001;
         public const uint SWP_NOMOVE = 0x0002;
         public const uint SWP_NOZORDER = 0x0004;
@@ -47,6 +51,7 @@ namespace Annex.Platform
         public const uint SWP_FRAMECHANGED = 0x0020;
         public static readonly IntPtr HWND_TOP = IntPtr.Zero;
         public static readonly IntPtr HWND_BOTTOM = new IntPtr(1);
+        public static readonly IntPtr HWND_BROADCAST = new IntPtr(0xFFFF);
 
         [StructLayout(LayoutKind.Sequential)]
         public struct POINT { public int X, Y; public POINT(int x, int y) { X = x; Y = y; } }
@@ -130,6 +135,8 @@ namespace Annex.Platform
         [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
         [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);
         [DllImport("gdi32.dll")] public static extern int GetDeviceCaps(IntPtr hdc, int nIndex);
         [DllImport("gdi32.dll")] public static extern IntPtr CreateSolidBrush(int crColor);
         [DllImport("gdi32.dll")] public static extern IntPtr GetStockObject(int fnObject);

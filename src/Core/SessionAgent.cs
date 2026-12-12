@@ -12,6 +12,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 using Annex.Platform;
 
@@ -32,6 +33,13 @@ namespace Annex.Core
         public static bool IsTarget(uint target, uint current, uint console) { return target > 0 && target <= int.MaxValue && target != current && target != console; }
         public static bool MatchesChild(uint target, uint reported, bool querySucceeded, uint current, uint console) { return querySucceeded && target == reported && IsTarget(target, current, console); }
         public static bool IsAgentSession(int current, int boundSession, uint console) { return current > 0 && current == boundSession && (uint)current != console; }
+        public static bool IsChildSession(int session, uint console, ushort protocolType, string winStation)
+        {
+            return session > 0 && (uint)session != console && protocolType == 2
+                && !string.IsNullOrEmpty(winStation)
+                && !string.Equals(winStation, "Console", StringComparison.OrdinalIgnoreCase)
+                && !winStation.StartsWith("RDP-Tcp", StringComparison.OrdinalIgnoreCase);
+        }
         public static bool IsServer(string path, int session, string expectedPath, uint expectedSession)
         {
             return expectedSession > 0 && expectedSession <= int.MaxValue && session == (int)expectedSession && HostController.SamePath(path, expectedPath);
@@ -93,6 +101,27 @@ namespace Annex.Core
     static class NativeProcess
     {
         public static int CurrentSession() { using (var process = Process.GetCurrentProcess()) return process.SessionId; }
+        public static bool IsCurrentSessionChild()
+        {
+            int session = CurrentSession();
+            if (session <= 0) return false;
+            uint console = Win32.WTSGetActiveConsoleSessionId();
+            if ((uint)session == console) return false;
+            IntPtr protoBuf = IntPtr.Zero, nameBuf = IntPtr.Zero;
+            uint bytes;
+            try {
+                if (!Win32.WTSQuerySessionInformation(IntPtr.Zero, (uint)session, Win32.WTSClientProtocolType, out protoBuf, out bytes) || protoBuf == IntPtr.Zero || bytes < 2)
+                    return false;
+                ushort protocol = (ushort)Marshal.ReadInt16(protoBuf);
+                if (!Win32.WTSQuerySessionInformation(IntPtr.Zero, (uint)session, Win32.WTSWinStationName, out nameBuf, out bytes) || nameBuf == IntPtr.Zero)
+                    return false;
+                return PeerIdentity.IsChildSession(session, console, protocol, Marshal.PtrToStringUni(nameBuf));
+            }
+            finally {
+                if (protoBuf != IntPtr.Zero) Win32.WTSFreeMemory(protoBuf);
+                if (nameBuf != IntPtr.Zero) Win32.WTSFreeMemory(nameBuf);
+            }
+        }
         public static string ProcessPath(uint pid)
         {
             IntPtr handle = Win32.OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
@@ -243,6 +272,8 @@ namespace Annex.Core
                     // its own: here validate the helper's bound, non-console session.
                     var service = new AgentService(baseDirectory, session, new NativeHostDiscovery(), NativeProcess.Processes, NativeProcess.StartHost,
                         () => PeerIdentity.IsAgentSession(NativeProcess.CurrentSession(), session, Win32.WTSGetActiveConsoleSessionId()));
+                    bool environmentApplied = NativeProcess.IsCurrentSessionChild()
+                        && SessionEnvironment.TryApplyCurrentSession(session, msg => Log(baseDirectory, msg));
                     var security = CreatePipeSecurity(user);
                     for (;;)
                     using (var pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, security)) {
@@ -252,6 +283,8 @@ namespace Annex.Core
                             if (!Win32.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out pid)) throw new Win32Exception(Marshal.GetLastWin32Error());
                             ProcessInfo peer = NativeProcess.Peer(pid);
                             if (!PeerIdentity.IsCaller(peer.ExecutablePath, peer.SessionId, System.Windows.Forms.Application.ExecutablePath, session)) throw new UnauthorizedAccessException("Only this install's launcher in a parent session may control its host.");
+                            if (!environmentApplied)
+                                environmentApplied = SessionEnvironment.TryApplyCurrentSession(session, msg => Log(baseDirectory, msg));
                             string command = PipeProtocol.ReadText(pipe, 2000);
                             AgentReply reply;
                             try { reply = service.Handle(AgentCodec.DecodeRequest(command)); }
@@ -274,9 +307,68 @@ namespace Annex.Core
         public static bool Disabled()
         {
             try {
-                var value = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder", "annex-helper.cmd", null) as byte[];
+                var value = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder", "annex-helper.cmd", null) as byte[];
                 return value != null && value.Length > 0 && (value[0] & 1) == 1; // 02/06 on, 03/07 off
             } catch (Exception) { return false; }
+        }
+    }
+
+    // Isolates single-instance tools (such as VS Code's `code` CLI and shell launches) inside a child session via
+    // HKCU\Volatile Environment\<session>, which Explorer and Windows Terminal read per session without affecting the main desktop.
+    static class SessionEnvironment
+    {
+        public const string VSCodeAppDataVariable = "VSCODE_APPDATA";
+        const string VolatileRoot = "Volatile Environment";
+
+        public static bool WriteSessionVariables(RegistryKey hive, string volatileRootSubKey, int session, string localAppData)
+        {
+            if (hive == null || string.IsNullOrEmpty(volatileRootSubKey) || session <= 0 || string.IsNullOrWhiteSpace(localAppData))
+                return false;
+            string vscodeAppData = AppLauncher.VSCodeAppDataRoot(localAppData);
+            Directory.CreateDirectory(vscodeAppData);
+            string subKey = volatileRootSubKey.TrimEnd('\\') + "\\" + session.ToString(CultureInfo.InvariantCulture);
+            // Open only winlogon's existing volatile session key so non-volatile keys are never created for ended sessions.
+            using (RegistryKey key = hive.OpenSubKey(subKey, true)) {
+                if (key == null) return false;
+                string existing = key.GetValue(VSCodeAppDataVariable, null) as string;
+                if (!string.Equals(existing, vscodeAppData, StringComparison.Ordinal))
+                    key.SetValue(VSCodeAppDataVariable, vscodeAppData, RegistryValueKind.String);
+                return true;
+            }
+        }
+
+        public static bool TryPrepareChildSession(int childSession)
+        {
+            if (childSession <= 0) return false;
+            try {
+                string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                return WriteSessionVariables(Registry.CurrentUser, VolatileRoot, childSession, localAppData);
+            }
+            catch (Exception ex) { AppLog.Write("child session environment prepare failed: " + ex.Message); return false; }
+        }
+
+        public static bool TryApplyCurrentSession(int session, Action<string> log)
+        {
+            if (session <= 0) return false;
+            try {
+                string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string vscodeAppData = AppLauncher.VSCodeAppDataRoot(localAppData);
+                Directory.CreateDirectory(vscodeAppData);
+                Environment.SetEnvironmentVariable(VSCodeAppDataVariable, vscodeAppData, EnvironmentVariableTarget.Process);
+                bool wrote = WriteSessionVariables(Registry.CurrentUser, VolatileRoot, session, localAppData);
+                ThreadPool.QueueUserWorkItem(delegate {
+                    try {
+                        UIntPtr ignored;
+                        Win32.SendMessageTimeout(Win32.HWND_BROADCAST, (uint)Win32.WM_SETTINGCHANGE, UIntPtr.Zero, "Environment", Win32.SMTO_ABORTIFHUNG, 1000, out ignored);
+                    }
+                    catch { }
+                });
+                return wrote;
+            }
+            catch (Exception ex) {
+                if (log != null) log("child environment setup failed: " + ex.Message);
+                return false;
+            }
         }
     }
 }

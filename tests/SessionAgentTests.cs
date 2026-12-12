@@ -7,6 +7,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32;
 using Annex.Platform;
 using Annex.Core;
 using Annex.Hud;
@@ -28,6 +29,33 @@ static class SessionAgentTests
             Assert(PeerIdentity.IsAgentSession(7, 7, 1), "child helper incorrectly needs its own child session");
             Assert(!PeerIdentity.IsAgentSession(1, 1, 1), "console helper can launch child apps");
             Assert(!PeerIdentity.IsAgentSession(7, 8, 1) && !PeerIdentity.IsAgentSession(0, 0, 1), "unbound/service helper accepted");
+            Assert(PeerIdentity.IsChildSession(49, 1, 2, "7A78855482A04FA781DC#0"), "child WinStation rejected");
+            Assert(!PeerIdentity.IsChildSession(1, 1, 0, "Console") && !PeerIdentity.IsChildSession(2, 1, 0, "Console"), "console WinStation accepted");
+            Assert(!PeerIdentity.IsChildSession(2, 1, 2, "RDP-Tcp#0") && !PeerIdentity.IsChildSession(0, 1, 2, "Services"), "remote RDP-Tcp or service session accepted as child");
+        });
+        check("child session environment isolates VSCODE_APPDATA without touching console or absent sessions", delegate {
+            string regRoot = @"Software\AnnexTests\" + Guid.NewGuid().ToString("N");
+            string appData = Path.Combine(Path.GetTempPath(), "annex-env-" + Guid.NewGuid().ToString("N"));
+            try {
+                using (RegistryKey s1 = Registry.CurrentUser.CreateSubKey(regRoot + @"\1"))
+                using (RegistryKey s49 = Registry.CurrentUser.CreateSubKey(regRoot + @"\49")) {
+                    s1.SetValue("SESSIONNAME", "Console");
+                    s49.SetValue("SESSIONNAME", "7A78855482A04FA781DC#0");
+                }
+                Assert(!SessionEnvironment.WriteSessionVariables(Registry.CurrentUser, regRoot, 99, appData), "absent session key should not be created");
+                using (RegistryKey absent = Registry.CurrentUser.OpenSubKey(regRoot + @"\99"))
+                    Assert(absent == null, "persistent key created for ended session");
+                Assert(SessionEnvironment.WriteSessionVariables(Registry.CurrentUser, regRoot, 49, appData), "active child volatile key rejected");
+                using (RegistryKey s1 = Registry.CurrentUser.OpenSubKey(regRoot + @"\1"))
+                using (RegistryKey s49 = Registry.CurrentUser.OpenSubKey(regRoot + @"\49")) {
+                    Assert(s1.GetValue(SessionEnvironment.VSCodeAppDataVariable) == null, "console session environment was polluted");
+                    Assert((s49.GetValue(SessionEnvironment.VSCodeAppDataVariable) as string) == AppLauncher.VSCodeAppDataRoot(appData), "child session VSCODE_APPDATA missing or mismatched");
+                }
+            }
+            finally {
+                Registry.CurrentUser.DeleteSubKeyTree(regRoot, false);
+                if (Directory.Exists(appData)) Directory.Delete(appData, true);
+            }
         });
         check("pipe frame round trips Unicode diagnostic text", delegate {
             using (var stream = new MemoryStream()) {
