@@ -358,15 +358,53 @@ namespace Annex.Hud
 
         public bool MovingWindow => gesture == MoveGesture.Grip || gesture == MoveGesture.Dragging;
 
-        public void TickGrip(float dt)
+        float primaryWidth = 106, startWidth, targetWidth = 106;
+        float gripAmount, startGrip, armedAmount, startArmed;
+        float resizeElapsed = 180f;
+
+        void BeginResize(bool animate)
         {
+            float width = splitRelease ? 124f : primarySlot.IsArmed ? 94f : 106f;
+            if (width == targetWidth) return;
+            startWidth = primaryWidth;
+            startGrip = gripAmount;
+            startArmed = armedAmount;
+            targetWidth = width;
+            resizeElapsed = 0;
+            if (!animate) FinishResize();
+        }
+
+        public void FinishResize()
+        {
+            primaryWidth = targetWidth;
+            gripAmount = splitRelease ? 1 : 0;
+            armedAmount = primarySlot.IsArmed ? 1 : 0;
+            resizeElapsed = 180f;
+            InvalidateSurface();
+        }
+
+        public bool TickMotion(float dt)
+        {
+            bool resizing = resizeElapsed < 180f;
+            if (resizing) {
+                resizeElapsed += dt;
+                if (resizeElapsed >= 180f) FinishResize();
+                else {
+                    float t = HudMotion.EaseOut(resizeElapsed / 180f);
+                    primaryWidth = startWidth + (targetWidth - startWidth) * t;
+                    gripAmount = startGrip + ((splitRelease ? 1 : 0) - startGrip) * t;
+                    armedAmount = startArmed + ((primarySlot.IsArmed ? 1 : 0) - startArmed) * t;
+                }
+            }
             float target = MovingWindow ? 1f : 0f;
-            if (nudgeRemaining <= 0 && moveProgress == target) return;
+            if (!resizing && nudgeRemaining <= 0 && moveProgress == target) return false;
             moveProgress = MovingWindow ? Math.Min(1f, moveProgress + dt / 120f) : Math.Max(0f, moveProgress - dt / 120f);
             nudgeRemaining = Math.Max(0, nudgeRemaining - dt);
-            float t = 1f - nudgeRemaining / 340f;
-            gripOffset = (float)(-5 * Math.Sin(t * Math.PI * 3) * (1 - t));
-            RepaintLayered();
+            float phase = 1f - nudgeRemaining / 340f;
+            gripOffset = (float)(-5 * Math.Sin(phase * Math.PI * 3) * (1 - phase));
+            // SyncHud commits both the new bounds and the new pixels in one update.
+            InvalidateSurface();
+            return true;
         }
 
         TakeoverNudge nudge = TakeoverNudge.None;
@@ -401,6 +439,7 @@ namespace Annex.Hud
         public void Configure(bool connected, bool setupReady, bool booting, bool busy, bool ending, ViewerInputMode inputMode,
             bool hostRunning, bool appsPopoverOpen, bool hostPopoverOpen, bool sessionPopoverOpen, bool isFullscreen)
         {
+            bool animate = Visible && isConnected && connected && !isBooting;
             bool nextBooting = !connected && booting;
             bool split = connected && setupReady && !isFullscreen && inputMode == ViewerInputMode.Takeover;
             if (nextBooting != isBooting || split != splitRelease || isConnected != connected) {
@@ -451,6 +490,7 @@ namespace Annex.Hud
                 primarySlot.Shortcut = "";
             }
 
+            BeginResize(animate);
             // Disconnected dock omits duplicate Attach & disabled App+ (single CTA lives on the Stage).
             primarySlot.Visible = connected && !isBooting;
             appSlot.Visible = connected && !isBooting;
@@ -493,9 +533,8 @@ namespace Annex.Hud
                 if (!s.Visible) { s.Bounds = RectangleF.Empty; continue; }
                 if (any) x += gap;
                 if (s.IsPrimary) {
-                    float pw = splitRelease ? 124f : s.IsArmed ? 94f : 106f;
-                    s.Bounds = new RectangleF(x, top, pw, btnH);
-                    x += pw;
+                    s.Bounds = new RectangleF(x, top, primaryWidth, btnH);
+                    x += primaryWidth;
                 } else {
                     s.Bounds = new RectangleF(x, top, btnH, btnH);
                     x += btnH;
@@ -520,6 +559,10 @@ namespace Annex.Hud
         {
             using (var transform = g.Transform) {
                 float scale = transform.Elements[0];
+                // The middle is straight. Crop it as the two rounded ends move apart.
+                int width = (int)Math.Round((outer.Width + 1) * scale);
+                if (HasVisiblePrimary) outer.Width = 277f;
+                int crop = (int)Math.Ceiling((outer.Width + 1) * scale) - width;
                 if (dockShadow == null || shadowSize != outer.Size || shadowScale != scale) {
                     dockShadow?.Dispose();
                     shadowSize = outer.Size;
@@ -533,7 +576,16 @@ namespace Annex.Hud
                     }
                 }
                 g.ResetTransform();
-                g.DrawImageUnscaled(dockShadow, 0, 0);
+                if (crop <= 0) g.DrawImageUnscaled(dockShadow, 0, 0);
+                else {
+                    int mid = (dockShadow.Width - crop) / 2;
+                    var state = g.Save();
+                    g.SetClip(new Rectangle(0, 0, mid, dockShadow.Height));
+                    g.DrawImageUnscaled(dockShadow, 0, 0);
+                    g.SetClip(new Rectangle(mid, 0, dockShadow.Width - mid, dockShadow.Height));
+                    g.DrawImageUnscaled(dockShadow, -crop, 0);
+                    g.Restore(state);
+                }
                 g.Transform = transform;
             }
         }
@@ -610,10 +662,10 @@ namespace Annex.Hud
                         g.TranslateTransform(-pivot.X, -pivot.Y);
                     }
                     using (var ppath = Theme.Rounded(r, r.Height / 2f)) {
-                        Color bg = !enabled ? HudPalette.Elevated
-                            : s.IsArmed ? (hov ? Theme.AccentHover : Theme.Accent)
-                            : (hov ? HudPalette.PureWhite : HudPalette.OffWhite);
-                        if (dn && enabled) bg = s.IsArmed ? Theme.AccentHover : HudPalette.PureWhite;
+                        Color idle = hov || dn ? HudPalette.PureWhite : HudPalette.OffWhite;
+                        Color armed = hov || dn ? Theme.AccentHover : Theme.Accent;
+                        Color bg = !enabled ? HudPalette.Elevated : armedAmount == 0 ? idle
+                            : BlendOverOpaque(idle, Color.FromArgb((int)(255 * armedAmount), armed));
                         if (MovingWindow) {
                             bg = Theme.AccentHeld;
                             using (var ring = new Pen(Color.FromArgb(72, Theme.Accent), 5f)) g.DrawPath(ring, ppath);
@@ -621,16 +673,17 @@ namespace Annex.Hud
                         using (var fill = new SolidBrush(bg)) g.FillPath(fill, ppath);
                     }
                     Color ink = enabled ? HudPalette.AppBg : Theme.Faint;
-                    if (splitRelease) {
-                        using (var dot = new SolidBrush(ink)) {
+                    if (gripAmount > 0) {
+                        float shift = (gripAmount - 1) * 8;
+                        using (var dot = new SolidBrush(Color.FromArgb((int)(255 * gripAmount), ink))) {
                             for (int col = 0; col < 2; col++)
                                 for (int row = 0; row < 3; row++)
-                                    g.FillEllipse(dot, r.X + 12f + col * 5f, r.Y + 9f + row * 5f, 2.5f, 2.5f);
+                                    g.FillEllipse(dot, r.X + shift + 12f + col * 5f, r.Y + 9f + row * 5f, 2.5f, 2.5f);
                         }
-                        using (var tick = new Pen(Color.FromArgb(56, ink)))
-                            g.DrawLine(tick, r.X + GripWidth, r.Y + 9f, r.X + GripWidth, r.Bottom - 9f);
-                        r.X += GripWidth;
-                        r.Width -= GripWidth;
+                        using (var tick = new Pen(Color.FromArgb((int)(56 * gripAmount), ink)))
+                            g.DrawLine(tick, r.X + GripWidth + shift, r.Y + 9f, r.X + GripWidth + shift, r.Bottom - 9f);
+                        r.X += GripWidth * gripAmount;
+                        r.Width -= GripWidth * gripAmount;
                         if (coordAlpha > 0) {
                             Point pos = Owner.Location;
                             string value = FormattableString.Invariant($"{pos.X}, {pos.Y}");
@@ -643,10 +696,10 @@ namespace Annex.Hud
                             ink = Color.FromArgb(255 - coordAlpha, ink);
                         }
                     }
-                    var ib = new RectangleF(r.X + (splitRelease ? 15f : 13f), r.Y + (r.Height - 14f) / 2f, 14f, 14f);
+                    var ib = new RectangleF(r.X + (r.Width - (s.IsArmed ? 66f : 80f)) / 2f, r.Y + (r.Height - 14f) / 2f, 14f, 14f);
                     HudIcons.Draw(g, s.Glyph, ib, ink, false);
                     if (saved != null) g.Restore(saved);
-                    var tb = new RectangleF(ib.Right + 7f, r.Y, r.Right - ib.Right - 10f, r.Height);
+                    var tb = new RectangleF(ib.Right + 7f, r.Y, r.Right - ib.Right - 7f, r.Height);
                     DrawText(s.Label, HudFontStyle.Semibold, 12.5f, ink, tb, StringAlignment.Near, false, StringAlignment.Center,
                         false, nudging ? nudge.AngleDeg : 0f, pivot, nudging ? nudge.OffsetY : 0f, nudging ? nudge.Scale : 1f);
                 } else {

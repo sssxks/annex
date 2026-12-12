@@ -1172,9 +1172,7 @@ namespace Annex.App
                 stage.Invalidate();
             }
             PollGlobalInput();
-            pillDock.TickGrip(dt);
-
-            bool needSync = false;
+            bool needSync = pillDock.TickMotion(dt);
 
             if (nudgeActive) {
                 if (!connected || inputMode != ViewerInputMode.ViewOnly) {
@@ -1459,6 +1457,7 @@ namespace Annex.App
         public Bitmap CaptureCompositeBitmap(bool showHud, bool showTakeover, float? overrideScale = null)
         {
             Application.DoEvents();
+            pillDock.FinishResize();
             float s = overrideScale.HasValue ? overrideScale.Value : Theme.Scale(this);
             var bmp = new Bitmap(ClientSize.Width, ClientSize.Height, PixelFormat.Format32bppArgb);
             float? prevStageScale = stage.OverrideScale;
