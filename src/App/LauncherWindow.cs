@@ -194,8 +194,7 @@ namespace Annex.App
             streamPopover.PrimaryActionClicked += delegate { OnHostPrimaryAction(); };
             streamPopover.OpenWebClicked += delegate { Raise(SettingsRequested); };
 
-            morePopover.ResolutionMenuRequested += delegate { ToggleResolutionDropdown(); };
-            morePopover.ResolutionHoverOpened += delegate { if (morePopoverOpen && dropdownOwner != DropdownOwner.Resolution) ToggleResolutionDropdown(); };
+            morePopover.ResolutionMenuRequested += delegate { OpenResolutionDropdown(); };
             morePopover.ReconnectClicked += delegate { ClosePopovers(); Raise(ReconnectRequested); };
             morePopover.SetupClicked += delegate { ClosePopovers(); Raise(SetupRequested); };
             morePopover.EndSessionClicked += delegate { ClosePopovers(); Raise(EndSessionRequested); };
@@ -524,12 +523,9 @@ namespace Annex.App
             floatingDropdown.Open(items, streamPopover.SelectorBoundsScreen(), false, 258f, Theme.Scale(this));
         }
 
-        void ToggleResolutionDropdown()
+        void OpenResolutionDropdown()
         {
-            if (dropdownOwner == DropdownOwner.Resolution && floatingDropdown.IsOpen) {
-                CloseDropdown();
-                return;
-            }
+            if (!morePopoverOpen || (dropdownOwner == DropdownOwner.Resolution && floatingDropdown.IsOpen)) return;
             CloseDropdown();
             Raise(ResolutionMenuOpening);
             ResolutionOption[] list = resolutionOptions ?? DefaultResolutionOptions();

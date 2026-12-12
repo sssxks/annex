@@ -475,6 +475,31 @@ public static class LauncherTests
                 form.Close();
             }
         });
+        check("clicking Guest resolution twice keeps the same submenu open", delegate {
+            using (var form = new LauncherWindow(false)) {
+                form.ShowInTaskbar = false;
+                form.SetSession("Connected", "", true, true);
+                form.Show();
+                FindButton(form, "Session").PerformClick();
+                Application.DoEvents();
+                var menu = (MorePopoverForm)Array.Find(form.OwnedForms, f => f is MorePopoverForm);
+                var dropdown = (DropdownForm)Array.Find(form.OwnedForms, f => f is DropdownForm);
+                int openings = 0, hides = 0;
+                form.ResolutionMenuOpening += delegate { openings++; };
+                dropdown.VisibleChanged += delegate { if (!dropdown.Visible) hides++; };
+                var row = menu.ResolutionRowBoundsScreen();
+                var point = menu.PointToClient(new System.Drawing.Point(row.Left + row.Width / 2, row.Top + row.Height / 2));
+                var coords = new IntPtr((point.Y << 16) | point.X);
+                Action click = delegate {
+                    Win32.SendMessage(menu.Handle, 0x0201, new IntPtr(1), coords); // WM_LBUTTONDOWN
+                    Win32.SendMessage(menu.Handle, 0x0202, IntPtr.Zero, coords); // WM_LBUTTONUP
+                };
+                click();
+                Assert(dropdown.IsOpen && openings == 1, "first click did not open the submenu");
+                click();
+                Assert(dropdown.IsOpen && hides == 0 && openings == 1, "click dismissed or rebuilt the open submenu");
+            }
+        });
         check("quick apps popover and shared floating dropdown configure and open cleanly", delegate {
             using (var form = new LauncherWindow(false)) {
                 form.SetSession("Connected", "", true, true);

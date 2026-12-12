@@ -262,14 +262,13 @@ namespace Annex.Hud
 
         protected override Padding ShadowPad { get { return new Padding(32, 22, 32, 42); } }
 
-        public event EventHandler ResolutionMenuRequested, ResolutionHoverOpened, ReconnectClicked, SetupClicked, EndSessionClicked;
+        public event EventHandler ResolutionMenuRequested, ReconnectClicked, SetupClicked, EndSessionClicked;
 
         public MorePopoverForm()
         {
             resHoverTimer.Tick += delegate {
                 resHoverTimer.Stop();
-                if (Visible && hoverRow == 0 && !resMenuOpen && ResolutionHoverOpened != null)
-                    ResolutionHoverOpened(this, EventArgs.Empty);
+                if (Visible && hoverRow == 0 && !resMenuOpen) ActivateRow(0);
             };
         }
 
@@ -419,8 +418,7 @@ namespace Annex.Hud
             }
             if (key == Keys.Right) {
                 if (hoverRow == 0 && IsRowEnabled(0)) {
-                    resHoverTimer.Stop();
-                    if (ResolutionMenuRequested != null) ResolutionMenuRequested(this, EventArgs.Empty);
+                    ActivateRow(0);
                     return true;
                 }
                 return false;
