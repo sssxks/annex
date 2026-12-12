@@ -100,8 +100,10 @@ namespace Annex.Core
         {
             var tracker = new CursorTracker();
             var heartbeat = Stopwatch.StartNew();
-            var info = new CursorInfo { Size = Marshal.SizeOf<CursorInfo>() };
+            int size = Marshal.SizeOf<CursorInfo>();
             while (true) {
+                // The returned structure can have cbSize cleared. Initialize every call.
+                var info = new CursorInfo { Size = size };
                 if (!GetCursorInfo(ref info) || !GetClipCursor(out Win32.RECT bounds))
                     throw new IOException("Cursor unavailable.");
                 bool visible = (info.Flags & 1) != 0;
