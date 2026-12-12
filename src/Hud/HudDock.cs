@@ -485,8 +485,7 @@ namespace Annex.Hud
                 if (!s.Visible) { s.Bounds = RectangleF.Empty; continue; }
                 if (any) x += gap;
                 if (s.IsPrimary) {
-                    float tw = HudText.Measure(s.Label, HudFontStyle.Semibold, 12.5f).Width;
-                    float pw = splitRelease ? 124f : !s.IsArmed ? 106f : 13f + 14f + 7f + tw + 13f;
+                    float pw = splitRelease ? 124f : s.IsArmed ? 94f : 106f;
                     s.Bounds = new RectangleF(x, top, pw, btnH);
                     x += pw;
                 } else {
@@ -504,6 +503,39 @@ namespace Annex.Hud
             return new Size((int)Math.Ceiling(logical.Width * scale), (int)Math.Round(logical.Height * scale));
         }
 
+        // The shadow only depends on dock geometry. Keep the two blur passes off the drag path.
+        Bitmap dockShadow;
+        SizeF shadowSize;
+        float shadowScale;
+
+        void DrawDockShadow(Graphics g, RectangleF outer)
+        {
+            using (var transform = g.Transform) {
+                float scale = transform.Elements[0];
+                if (dockShadow == null || shadowSize != outer.Size || shadowScale != scale) {
+                    dockShadow?.Dispose();
+                    shadowSize = outer.Size;
+                    shadowScale = scale;
+                    var pad = ShadowPad;
+                    dockShadow = new Bitmap((int)Math.Ceiling((outer.Width + 1 + pad.Horizontal) * scale),
+                        (int)Math.Ceiling((outer.Height + 1 + pad.Vertical) * scale), System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                    using (var layer = Graphics.FromImage(dockShadow)) {
+                        layer.Transform = transform;
+                        HudShadow.DrawLayeredRounded(layer, outer, outer.Height / 2f, 8f, 18f, 140);
+                    }
+                }
+                g.ResetTransform();
+                g.DrawImageUnscaled(dockShadow, 0, 0);
+                g.Transform = transform;
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) dockShadow?.Dispose();
+            base.Dispose(disposing);
+        }
+
         static Color BlendOverOpaque(Color baseRgb, Color overlay)
         {
             int a = overlay.A;
@@ -518,7 +550,7 @@ namespace Annex.Hud
         {
             LayoutLogical();
             var outer = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
-            HudShadow.DrawLayeredRounded(g, outer, outer.Height / 2f, 8f, 18f, 140);
+            DrawDockShadow(g, outer);
             using (var path = Theme.Rounded(outer, outer.Height / 2f)) {
                 using (var fill = new SolidBrush(HudPalette.HudGlass)) g.FillPath(fill, path);
                 if (MovingWindow) {
@@ -651,6 +683,12 @@ namespace Annex.Hud
             Cursor = Cursors.SizeAll;
             // The owner's Move handler commits the coordinates and dock position together.
             Point target = new Point(windowOrigin.X + dx, windowOrigin.Y + dy);
+            // Keep the handle reachable at desktop edges, including displays left of the primary.
+            int gripCenter = (Owner.Width - ContentBounds.Width) / 2 + (int)(21 * dragScale);
+            int margin = (int)(GripWidth / 2 * dragScale);
+            Rectangle area = Screen.FromPoint(new Point(target.X + gripCenter, cur.Y)).WorkingArea;
+            target.X = Math.Max(area.Left + margin - gripCenter, Math.Min(area.Right - margin - gripCenter, target.X));
+            target.Y = Math.Max(area.Top, Math.Min(area.Bottom - ContentBounds.Height - (int)(12 * dragScale), target.Y));
             if (Owner.Location == target) return;
             InvalidateSurface();
             Owner.Location = target;
@@ -745,9 +783,8 @@ namespace Annex.Hud
                 gesture = MoveGesture.Idle;
             }
             int hit = HitSlot(PointToLogical(e.Location));
-            bool valid = isBooting
-                ? (e.Button == MouseButtons.Left && downIndex >= 0 && hit == downIndex && (hit == 0 || canBootSetup))
-                : (e.Button == MouseButtons.Left && downIndex >= 0 && hit == downIndex && slots[hit].Proxy.Enabled);
+            bool valid = downIndex >= 0 && hit == downIndex &&
+                (isBooting ? hit == 0 || canBootSetup : slots[hit].Proxy.Enabled);
             int fire = valid ? hit : -1;
             downIndex = -1;
             RepaintLayered();
