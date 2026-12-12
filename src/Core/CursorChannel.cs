@@ -73,6 +73,30 @@ namespace Annex.Core
         [DllImport("user32.dll")] static extern bool GetClipCursor(out Win32.RECT bounds);
         [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern IntPtr CreateWindowEx(int exStyle, string className, string title, uint style,
+            int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+        [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, uint flags);
+        [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr hwnd);
+
+        // On takeover RDP can miss the hide transition that happened while input
+        // was disabled. Briefly give the guest cursor a non-activating owner so
+        // Windows reports the game's hidden cursor again when ownership returns.
+        static void RefreshCapture(Win32.POINT point)
+        {
+            const int noActivate = 0x08000000, toolWindow = 0x80, topmost = 8, layered = 0x80000;
+            const uint popup = 0x80000000, alpha = 2;
+            IntPtr hwnd = CreateWindowEx(noActivate | toolWindow | topmost | layered, "STATIC", "", popup,
+                point.X - 2, point.Y - 2, 5, 5, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            if (hwnd == IntPtr.Zero) return;
+            try {
+                if (!SetLayeredWindowAttributes(hwnd, 0, 1, alpha)) return;
+                Win32.ShowWindow(hwnd, 4); // SW_SHOWNOACTIVATE
+                Thread.Sleep(40);
+            }
+            finally { DestroyWindow(hwnd); }
+        }
+
         public static void Start(string name, PipeSecurity security, int session, Action<string> log)
         {
             var thread = new Thread(() => {
@@ -101,6 +125,7 @@ namespace Annex.Core
             var tracker = new CursorTracker();
             var heartbeat = Stopwatch.StartNew();
             int size = Marshal.SizeOf<CursorInfo>();
+            bool first = true;
             while (true) {
                 // The returned structure can have cbSize cleared. Initialize every call.
                 var info = new CursorInfo { Size = size };
@@ -114,6 +139,8 @@ namespace Annex.Core
                     PipeProtocol.WriteText(pipe, update ?? "alive", 500);
                     heartbeat.Restart();
                 }
+                if (first && update == "lock") RefreshCapture(info.Position);
+                first = false;
                 Thread.Sleep(8);
             }
         }
