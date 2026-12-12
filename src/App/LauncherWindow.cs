@@ -69,6 +69,7 @@ namespace Annex.App
         bool appsPopoverOpen, streamPopoverOpen, morePopoverOpen;
         DropdownOwner dropdownOwner = DropdownOwner.None;
         bool f11Latch, mouseLatch;
+        long releaseHeldSince = -1;
         bool stageDragging, stageMoved;
         Point dragCursorOrigin, dragFormOrigin;
         float hudProgress, takeoverGlowProgress, liftProgress;
@@ -1252,8 +1253,23 @@ namespace Annex.App
 
             if (!Visible || parkedInTray || !IsProcessForeground()) {
                 f11Latch = false;
+                releaseHeldSince = -1;
                 return;
             }
+            // RDP's keyboard hook consumes ordinary shortcuts even when the HUD
+            // is hidden. The host still sees the two Shift keys independently.
+            if (inputMode == ViewerInputMode.Takeover &&
+                (Win32.GetAsyncKeyState(0xA0) & 0x8000) != 0 &&
+                (Win32.GetAsyncKeyState(0xA1) & 0x8000) != 0) {
+                long now = hudClock.ElapsedMilliseconds;
+                if (releaseHeldSince < 0) releaseHeldSince = now;
+                if (now - releaseHeldSince >= 500) {
+                    releaseHeldSince = -1;
+                    ClosePopovers();
+                    SetInputMode(ViewerInputMode.ViewOnly);
+                    return;
+                }
+            } else releaseHeldSince = -1;
             bool ctrl = (Win32.GetAsyncKeyState(0x11) & 0x8000) != 0;
             bool alt = (Win32.GetAsyncKeyState(0x12) & 0x8000) != 0;
             bool shift = (Win32.GetAsyncKeyState(0x10) & 0x8000) != 0;

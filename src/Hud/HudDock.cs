@@ -519,7 +519,7 @@ namespace Annex.Hud
                 primarySlot.IsArmed = true;
                 primarySlot.Proxy.Enabled = true;
                 primarySlot.Tip = "Release input";
-                primarySlot.Shortcut = "";
+                primarySlot.Shortcut = "Hold both Shift keys";
             }
 
             BeginResize(animate);
@@ -827,7 +827,7 @@ namespace Annex.Hud
                     Point anchor = LogicalToScreen(new PointF(r.X + r.Width / 2f, 44f));
                     if (idx == 0 && splitRelease) {
                         anchor = LogicalToScreen(new PointF(r.X + (grip ? 14f : 76f), 44f));
-                        tip.ShowFor(anchor, grip ? "Move window" : "Release input", grip ? "Drag" : "Drag to move", true, false, OverlayScale);
+                        tip.ShowFor(anchor, grip ? "Move window" : "Release input", grip ? "Drag" : "Hold both Shift keys", true, false, OverlayScale);
                     } else tip.ShowFor(anchor, slots[idx].Tip, slots[idx].Shortcut, true, false, OverlayScale);
                 }
             }
