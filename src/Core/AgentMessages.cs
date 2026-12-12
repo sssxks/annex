@@ -28,6 +28,9 @@ namespace Annex.Core
             Status = new HostSnapshot(HostState.Waiting, failed ? "" : result.Message, 0);
             Diagnostic = failed ? result.Message : "";
         }
+        public string AppLaunchDetail {
+            get { return string.IsNullOrEmpty(AppDiagnostic) ? Status.Message : AppDiagnostic; }
+        }
         public string AppDiagnostic {
             get { return Status.State == HostState.Unavailable ? Status.Message : Diagnostic; }
         }

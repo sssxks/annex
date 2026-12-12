@@ -128,8 +128,8 @@ namespace Annex.Core
         public static AppLaunchResult Ownership(AppLaunchSpec spec, int session, ProcessInfo[] processes) {
             if (spec.Kind != AppKind.Steam) return null;
             foreach (var process in processes) {
-                if (process.InspectionDenied) return new AppLaunchResult(AppLaunchState.InspectionDenied, "Windows could not inspect an existing Steam process. Close Steam yourself if needed, then retry. No app was stopped.");
-                if (process.SessionId != session && HostController.SamePath(process.ExecutablePath, spec.Executable)) return new AppLaunchResult(AppLaunchState.OtherSession, "Steam is already running on another desktop. Exit Steam there yourself, then open it here. Games, account sign-in and anti-cheat support still depend on Steam and the game.");
+                if (process.InspectionDenied) return new AppLaunchResult(AppLaunchState.InspectionDenied, "Cannot verify which desktop is running Steam.");
+                if (process.SessionId != session && HostController.SamePath(process.ExecutablePath, spec.Executable)) return new AppLaunchResult(AppLaunchState.OtherSession, "Close Steam on the other desktop and try again.");
             }
             return null;
         }
@@ -141,10 +141,10 @@ namespace Annex.Core
             var ownership = Ownership(spec, NativeProcess.CurrentSession(), NativeProcess.Processes(spec.Executable)); if (ownership != null) return ownership;
             AppCatalog.ValidatePath(spec.Executable);
             using (var process = Process.Start(new ProcessStartInfo(spec.Executable, NativeArguments.Join(spec.Arguments)) { UseShellExecute = true, WorkingDirectory = spec.WorkingDirectory })) {
-                if (process == null) return new AppLaunchResult(AppLaunchState.Failed, "Windows returned no app process. Check the Annex desktop for an existing window.");
-                if (process.WaitForExit(600)) return new AppLaunchResult(AppLaunchState.EarlyExit, "The app launcher exited (code " + process.ExitCode + "). Check for an existing window in the Annex desktop. If none appears, the app may require its own launcher or may not support this session.");
+                if (process == null) return new AppLaunchResult(AppLaunchState.Failed, "No new process. Check for an existing app window.");
+                if (process.WaitForExit(600)) return new AppLaunchResult(AppLaunchState.EarlyExit, "Launch process returned " + process.ExitCode + ". Check for an existing app window.");
                 if (process.SessionId != NativeProcess.CurrentSession()) return new AppLaunchResult(AppLaunchState.Failed, "The app did not remain in the Annex desktop.");
-                return new AppLaunchResult(AppLaunchState.Dispatched, spec.Kind == AppKind.WallpaperEngine ? "Wallpaper Engine was launched in the Annex desktop. Check its UI and RDP monitor mapping; its settings may also affect the main desktop." : "The app was launched in the Annex desktop. Check its window there; a running process does not verify rendering, sign-in or game compatibility.");
+                return new AppLaunchResult(AppLaunchState.Dispatched, spec.Kind == AppKind.WallpaperEngine ? "Wallpaper Engine was launched in the Annex desktop. Check its UI and RDP monitor mapping; its settings may also affect the main desktop." : "App started in the Annex desktop.");
             }
         }
     }

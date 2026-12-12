@@ -21,7 +21,7 @@ static class ChildAppTests
                 var decoded = AgentCodec.DecodeReply(AgentCodec.Encode(reply));
                 bool blocked = state == AppLaunchState.OtherSession || state == AppLaunchState.InspectionDenied || state == AppLaunchState.Failed;
                 Assert(decoded.AppDiagnostic == (blocked ? "identical message" : ""), "wrong notification for " + state);
-                Assert(blocked || decoded.Status.Message == "identical message", "lost picker detail for " + state);
+                Assert(decoded.AppLaunchDetail == "identical message", "lost picker detail for " + state);
             }
         });
         check("native arguments round trip spaces Unicode quotes and final backslashes", delegate {

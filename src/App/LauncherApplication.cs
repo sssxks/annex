@@ -725,19 +725,16 @@ namespace Annex.App
                                 knownApps = reply.Apps;
                                 window.SetQuickApps(knownApps, "");
                             }
+                            AppLog.Write("App launch: " + reply.AppLaunchDetail);
                             if (!string.IsNullOrEmpty(reply.AppDiagnostic)) window.ShowToast(ToastKind.Error, reply.AppDiagnostic);
-                            else AppLog.Write("App launch: " + reply.Status.Message);
                             break;
                         case AgentOpKind.AppPicker:
                             if (reply.Apps != null && reply.Apps.Length > 0) {
                                 knownApps = reply.Apps;
                                 window.SetQuickApps(knownApps, "");
                             }
-                            if (picker != null && !picker.IsDisposed) {
-                                string detail = reply.AppDiagnostic;
-                                if (op.Request.Command == "LAUNCH_APP" && string.IsNullOrEmpty(detail)) detail = reply.Status.Message;
-                                picker.SetApps(reply.Apps, detail);
-                            }
+                            if (picker != null && !picker.IsDisposed)
+                                picker.SetApps(reply.Apps, op.Request.Command == "LAUNCH_APP" ? reply.AppLaunchDetail : reply.AppDiagnostic);
                             break;
                     }
                 }
