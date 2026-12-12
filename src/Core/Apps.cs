@@ -11,7 +11,7 @@ using Annex.Platform;
 namespace Annex.Core
 {
     enum AppKind { Chrome, Edge, VSCode, Steam, WallpaperEngine, Other }
-    enum AppLaunchState { Dispatched, EarlyExit, OtherSession, InspectionDenied, Failed }
+    enum AppLaunchState { Pending, Dispatched, EarlyExit, OtherSession, InspectionDenied, Failed }
     sealed class AppLaunchResult
     {
         public readonly AppLaunchState State; public readonly string Message;

@@ -21,6 +21,16 @@ namespace Annex.Core
         public string SelectionId = "", Diagnostic = "";
         public HostSnapshot Status = new HostSnapshot(HostState.Checking, "Checking the host...", 0);
         public AgentHost[] Hosts = Array.Empty<AgentHost>(); public AgentApp[] Apps = Array.Empty<AgentApp>();
+
+        // Keep the v2 wire format. The picker shows launch details, quick launch only reports failures.
+        public void SetLaunchResult(AppLaunchResult result) {
+            bool failed = result.State != AppLaunchState.Dispatched && result.State != AppLaunchState.EarlyExit && result.State != AppLaunchState.Pending;
+            Status = new HostSnapshot(HostState.Waiting, failed ? "" : result.Message, 0);
+            Diagnostic = failed ? result.Message : "";
+        }
+        public string AppDiagnostic {
+            get { return Status.State == HostState.Unavailable ? Status.Message : Diagnostic; }
+        }
     }
 
     static class AgentCodec
@@ -161,18 +171,18 @@ namespace Annex.Core
                 if (request.Command == "LAUNCH_APP") {
                     App app; if (!apps.TryGetValue(request.AppId, out app)) throw new IOException("The selected app changed or the helper restarted. Refresh and choose it again.");
                     AppLaunchSpec spec = AppLauncher.Build(app, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
-                    reply.Diagnostic = WithinReplyTime(() => AppLauncher.Launch(spec, (uint)session, () => isChild() ? (uint)session : 0, AppLauncher.NativeStart).Message, root);
+                    reply.SetLaunchResult(WithinReplyTime(() => AppLauncher.Launch(spec, (uint)session, () => isChild() ? (uint)session : 0, AppLauncher.NativeStart), root));
                 }
             } catch (Exception ex) { reply.Diagnostic = HostInstallation.Limit(ex.Message, 512); }
-            return Bounded(reply);
+            return Bounded(reply, request.Command == "LAUNCH_APP");
         }
         // Starting an app that needs administrator rights blocks until its Windows prompt is answered, and this
         // single pipe thread must answer the launcher within its read timeout. Finish in the background instead.
         public static int LaunchWaitMilliseconds = 1500;
-        internal static string WithinReplyTime(Func<string> launch, string logRoot) {
-            string result = null; var done = new System.Threading.ManualResetEvent(false);
+        internal static AppLaunchResult WithinReplyTime(Func<AppLaunchResult> launch, string logRoot) {
+            AppLaunchResult result = null; var done = new System.Threading.ManualResetEvent(false);
             var worker = new System.Threading.Thread(delegate() {
-                try { result = launch(); } catch (Exception ex) { result = "Could not open the app: " + ex.Message; }
+                try { result = launch(); } catch (Exception ex) { result = new AppLaunchResult(AppLaunchState.Failed, "Could not open the app: " + ex.Message); }
                 done.Set();
             }) { IsBackground = true };
             worker.SetApartmentState(System.Threading.ApartmentState.STA);
@@ -180,23 +190,23 @@ namespace Annex.Core
             if (done.WaitOne(LaunchWaitMilliseconds)) { done.Close(); return result; }
             System.Threading.RegisteredWaitHandle wait = null; object waitGate = new object(); bool fired = false;
             System.Threading.WaitOrTimerCallback finished = delegate {
-                try { File.AppendAllText(Path.Combine(logRoot, "autostart.log"), DateTime.Now.ToString("o") + " app launch finished: " + result + Environment.NewLine); } catch { }
+                try { File.AppendAllText(Path.Combine(logRoot, "autostart.log"), DateTime.Now.ToString("o") + " app launch finished: " + result.Message + Environment.NewLine); } catch { }
                 lock (waitGate) { fired = true; if (wait != null) { wait.Unregister(null); done.Close(); } }
             };
             lock (waitGate) {
                 wait = System.Threading.ThreadPool.RegisterWaitForSingleObject(done, finished, null, -1, true);
                 if (fired) { wait.Unregister(null); done.Close(); }
             }
-            return "Opening the app. If Windows asks for approval, answer it in the Annex desktop.";
+            return new AppLaunchResult(AppLaunchState.Pending, "Opening the app. If Windows asks for approval, answer it in the Annex desktop.");
         }
-        static AgentReply Bounded(AgentReply reply) {
+        static AgentReply Bounded(AgentReply reply, bool launching = false) {
             for (;;) {
                 try { AgentCodec.Encode(reply); return reply; }
                 catch (InvalidDataException) {
                     if (reply.Hosts.Length > 0) reply.Hosts = reply.Hosts.Take(reply.Hosts.Length - 1).ToArray();
                     else if (reply.Apps.Length > 0) reply.Apps = reply.Apps.Take(reply.Apps.Length - 1).ToArray();
                     else throw;
-                    reply.Diagnostic = "Some entries exceed this reply's size limit. Use Browse to choose an executable.";
+                    if (!launching && string.IsNullOrEmpty(reply.Diagnostic)) reply.Diagnostic = "Some entries exceed this reply's size limit. Use Browse to choose an executable.";
                 }
             }
         }

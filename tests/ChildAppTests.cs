@@ -14,6 +14,16 @@ static class ChildAppTests
     static void Assert(bool value, string message) { if (!value) throw new Exception(message); }
     static bool Refused(Action action) { try { action(); return false; } catch (ArgumentException) { return true; } catch (IOException) { return true; } }
     public static void Run(Action<string, Action> check) {
+        check("launch feedback survives the helper wire format without classifying text", delegate {
+            foreach (AppLaunchState state in Enum.GetValues(typeof(AppLaunchState))) {
+                var reply = new AgentReply();
+                reply.SetLaunchResult(new AppLaunchResult(state, "identical message"));
+                var decoded = AgentCodec.DecodeReply(AgentCodec.Encode(reply));
+                bool blocked = state == AppLaunchState.OtherSession || state == AppLaunchState.InspectionDenied || state == AppLaunchState.Failed;
+                Assert(decoded.AppDiagnostic == (blocked ? "identical message" : ""), "wrong notification for " + state);
+                Assert(blocked || decoded.Status.Message == "identical message", "lost picker detail for " + state);
+            }
+        });
         check("native arguments round trip spaces Unicode quotes and final backslashes", delegate {
             string[] expected = { "", "a b", "日本語 & %PATH%", "a\"b", @"C:\directory with spaces\", "back\\\\\"quote" };
             int count; IntPtr memory = CommandLineToArgvW("app.exe " + NativeArguments.Join(expected), out count);

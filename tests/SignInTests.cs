@@ -220,11 +220,11 @@ static class SignInTests
             var release = new ManualResetEvent(false);
             try {
                 var clock = Stopwatch.StartNew();
-                string message = AgentService.WithinReplyTime(() => { release.WaitOne(); return "launched late"; }, root);
-                Assert(clock.ElapsedMilliseconds < 1500 && message.Contains("approval"), "helper blocked on a pending launch");
+                var pending = AgentService.WithinReplyTime(() => { release.WaitOne(); return new AppLaunchResult(AppLaunchState.Dispatched, "launched late"); }, root);
+                Assert(clock.ElapsedMilliseconds < 1500 && pending.State == AppLaunchState.Pending && pending.Message.Contains("approval"), "helper blocked on a pending launch");
                 release.Set();
                 Assert(SpinWait.SpinUntil(() => { try { return File.ReadAllText(Path.Combine(root, "autostart.log")).Contains("launched late"); } catch (IOException) { return false; } }, 3000), "late result not logged");
-                Assert(AgentService.WithinReplyTime(() => "quick result", root) == "quick result", "fast launch result lost");
+                Assert(AgentService.WithinReplyTime(() => new AppLaunchResult(AppLaunchState.Dispatched, "quick result"), root).Message == "quick result", "fast launch result lost");
             } finally { AgentService.LaunchWaitMilliseconds = wait; release.Set(); Thread.Sleep(100); Directory.Delete(root, true); }
         });
     }

@@ -727,23 +727,26 @@ namespace Annex.App
                             break;
                         case AgentOpKind.QuickAppsRefresh:
                             knownApps = reply.Apps ?? Array.Empty<AgentApp>();
-                            window.SetQuickApps(knownApps, reply.Status.State == HostState.Unavailable ? reply.Status.Message : reply.Diagnostic);
+                            window.SetQuickApps(knownApps, reply.AppDiagnostic);
                             break;
                         case AgentOpKind.QuickAppLaunch:
                             if (reply.Apps != null && reply.Apps.Length > 0) {
                                 knownApps = reply.Apps;
                                 window.SetQuickApps(knownApps, "");
                             }
-                            if (reply.Status.State == HostState.Unavailable) window.SetNotice(reply.Status.Message);
-                            else if (!string.IsNullOrEmpty(reply.Diagnostic)) window.SetNotice(reply.Diagnostic);
+                            if (!string.IsNullOrEmpty(reply.AppDiagnostic)) window.SetNotice(reply.AppDiagnostic);
+                            else AppLog.Write("App launch: " + reply.Status.Message);
                             break;
                         case AgentOpKind.AppPicker:
                             if (reply.Apps != null && reply.Apps.Length > 0) {
                                 knownApps = reply.Apps;
                                 window.SetQuickApps(knownApps, "");
                             }
-                            if (picker != null && !picker.IsDisposed)
-                                picker.SetApps(reply.Apps, reply.Status.State == HostState.Unavailable ? reply.Status.Message : reply.Diagnostic);
+                            if (picker != null && !picker.IsDisposed) {
+                                string detail = reply.AppDiagnostic;
+                                if (op.Request.Command == "LAUNCH_APP" && string.IsNullOrEmpty(detail)) detail = reply.Status.Message;
+                                picker.SetApps(reply.Apps, detail);
+                            }
                             break;
                     }
                 }
