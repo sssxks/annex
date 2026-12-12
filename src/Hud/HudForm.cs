@@ -15,7 +15,7 @@ namespace Annex.Hud
         const int HoverDelayMs = 120;
         const int FadeDurationMs = 130;
 
-        readonly Timer anim = new Timer { Interval = 16 };
+        readonly Timer anim = new Timer { Interval = 10 };
         readonly Stopwatch hoverClock = Stopwatch.StartNew();
         string tipText = "", shortcutText = "";
         Point anchorScreen, anchorStart, anchorTarget;

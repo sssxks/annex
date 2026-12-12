@@ -389,7 +389,9 @@ namespace Annex.Hud
 
         float primaryWidth = 106, startWidth, targetWidth = 106;
         float gripAmount, startGrip, armedAmount, startArmed;
-        float resizeElapsed = 180f;
+        const float ResizeDuration = 180f;
+        readonly System.Diagnostics.Stopwatch resizeClock = new System.Diagnostics.Stopwatch();
+        public bool ResizingPill => resizeClock.IsRunning;
 
         void BeginResize(bool animate)
         {
@@ -399,7 +401,7 @@ namespace Annex.Hud
             startGrip = gripAmount;
             startArmed = armedAmount;
             targetWidth = width;
-            resizeElapsed = 0;
+            resizeClock.Restart();
             if (!animate) FinishResize();
         }
 
@@ -408,18 +410,19 @@ namespace Annex.Hud
             primaryWidth = targetWidth;
             gripAmount = splitRelease ? 1 : 0;
             armedAmount = primarySlot.IsArmed ? 1 : 0;
-            resizeElapsed = 180f;
+            resizeClock.Reset();
             InvalidateSurface();
         }
 
         public bool TickMotion(float dt)
         {
-            bool resizing = resizeElapsed < 180f;
+            bool resizing = ResizingPill;
             if (resizing) {
-                resizeElapsed += dt;
-                if (resizeElapsed >= 180f) FinishResize();
+                float elapsed = resizeClock.ElapsedMilliseconds;
+                if (elapsed >= ResizeDuration) FinishResize();
                 else {
-                    float t = HudMotion.EaseOut(resizeElapsed / 180f);
+                    // Let the first few native frames carry the width change evenly.
+                    float t = HudMotion.CubicBezier(elapsed / ResizeDuration, 0.32f, 0.1f, 0.22f, 1f);
                     primaryWidth = startWidth + (targetWidth - startWidth) * t;
                     gripAmount = startGrip + ((splitRelease ? 1 : 0) - startGrip) * t;
                     armedAmount = startArmed + ((primarySlot.IsArmed ? 1 : 0) - startArmed) * t;
@@ -576,7 +579,8 @@ namespace Annex.Hud
         public Size DesiredSize(float scale)
         {
             SizeF logical = LayoutLogical();
-            return new Size((int)Math.Ceiling(logical.Width * scale), (int)Math.Round(logical.Height * scale));
+            int width = ResizingPill ? (int)Math.Round(logical.Width * scale) : (int)Math.Ceiling(logical.Width * scale);
+            return new Size(width, (int)Math.Round(logical.Height * scale));
         }
 
         // The shadow only depends on dock geometry. Keep the two blur passes off the drag path.

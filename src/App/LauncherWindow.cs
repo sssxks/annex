@@ -1175,6 +1175,8 @@ namespace Annex.App
             }
             PollGlobalInput();
             bool needSync = pillDock.TickMotion(dt);
+            // A 16 ms WinForms timer can round up to two Windows clock ticks.
+            hudTimer.Interval = needSync || liftProgress > 0 && liftProgress < 1 ? 10 : 16;
 
             if (nudgeActive) {
                 if (!connected || inputMode != ViewerInputMode.ViewOnly) {
@@ -1405,6 +1407,7 @@ namespace Annex.App
 
             // 4. Unified Top Pill Dock (shared by windowed and fullscreen modes)
             if (alpha > 0) {
+                if (pillDock.ResizingPill) hudTimer.Interval = 10;
                 Size dsz = pillDock.DesiredSize(s);
                 int dockLeft = Left + (Width - dsz.Width) / 2;
                 if (showCorner) {
