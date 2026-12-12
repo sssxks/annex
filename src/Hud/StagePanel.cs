@@ -297,7 +297,7 @@ namespace Annex.Hud
                         }
 
                         using (var bpath = Theme.Rounded(drawBoundsPx, (bh * s) / 2f)) {
-                            Color bg = downAction ? Theme.Accent2 : hoverAction ? Color.FromArgb(158, 196, 255) : Theme.Accent;
+                            Color bg = downAction ? Theme.AccentHeld : hoverAction ? Theme.AccentHover : Theme.Accent;
                             using (var fill = new SolidBrush(bg)) g.FillPath(fill, bpath);
                         }
                         float contentW = iconSz + 7f + textW;

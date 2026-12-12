@@ -605,11 +605,11 @@ namespace Annex.Hud
                     }
                     using (var ppath = Theme.Rounded(r, r.Height / 2f)) {
                         Color bg = !enabled ? HudPalette.Elevated
-                            : s.IsArmed ? (hov ? Color.FromArgb(158, 196, 255) : Theme.Accent)
+                            : s.IsArmed ? (hov ? Theme.AccentHover : Theme.Accent)
                             : (hov ? HudPalette.PureWhite : HudPalette.OffWhite);
-                        if (dn && enabled) bg = s.IsArmed ? Theme.Accent2 : Color.FromArgb(215, 224, 245);
+                        if (dn && enabled) bg = s.IsArmed ? Theme.AccentHover : HudPalette.PureWhite;
                         if (MovingWindow) {
-                            bg = Color.FromArgb(168, 203, 255);
+                            bg = Theme.AccentHeld;
                             using (var ring = new Pen(Color.FromArgb(72, Theme.Accent), 5f)) g.DrawPath(ring, ppath);
                         }
                         using (var fill = new SolidBrush(bg)) g.FillPath(fill, ppath);

@@ -163,8 +163,8 @@ namespace Annex.Hud
                     aborder = stopHot ? (Theme.HighContrast ? SystemColors.WindowText : Color.FromArgb(115, 243, 139, 168)) : HudPalette.Hairline;
                     actionInk = stopHot ? (Theme.HighContrast ? SystemColors.HighlightText : Theme.Bad) : Theme.Text;
                 } else {
-                    abg = downPart == 2 ? Theme.Accent2
-                        : hoverPart == 2 ? Color.FromArgb(158, 196, 255)
+                    abg = downPart == 2 ? Theme.AccentHeld
+                        : hoverPart == 2 ? Theme.AccentHover
                         : Theme.Accent;
                     actionInk = HudPalette.AppBg;
                 }

@@ -22,6 +22,8 @@ namespace Annex.Hud
         public static readonly Color Muted = Pick(Color.FromArgb(157, 166, 193), SystemColors.WindowText);
         public static readonly Color Faint = Pick(Color.FromArgb(112, 121, 148), SystemColors.GrayText);
         public static readonly Color Accent = Pick(Color.FromArgb(137, 180, 250), SystemColors.Highlight);
+        public static readonly Color AccentHover = Pick(Color.FromArgb(158, 196, 255), SystemColors.Highlight);
+        public static readonly Color AccentHeld = Pick(Color.FromArgb(168, 203, 255), SystemColors.Highlight);
         public static readonly Color Accent2 = Pick(Color.FromArgb(125, 130, 217), SystemColors.Highlight);
         public static readonly Color OnAccent = Pick(Color.FromArgb(13, 15, 20), SystemColors.HighlightText);
         public static readonly Color Good = Pick(Color.FromArgb(166, 227, 161), SystemColors.WindowText);
@@ -218,7 +220,7 @@ namespace Annex.Hud
                     using (var fill = new SolidBrush(Color.FromArgb(24, 27, 36))) g.FillPath(fill, path);
                     border = Color.FromArgb(34, 38, 50); text = Theme.Faint;
                 } else if (kind == ButtonKind.Primary) {
-                    Color fillCol = down ? Theme.Accent2 : hover ? Color.FromArgb(158, 196, 255) : Theme.Accent;
+                    Color fillCol = down ? Theme.AccentHeld : hover ? Theme.AccentHover : Theme.Accent;
                     using (var fill = new SolidBrush(fillCol)) g.FillPath(fill, path);
                     border = Focused && ShowFocusCues ? Theme.Text : Color.Transparent;
                     text = Theme.OnAccent;
