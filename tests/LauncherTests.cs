@@ -79,9 +79,6 @@ public static class LauncherTests
             Assert(LauncherPolicy.DiscoverySnapshot(failed, false).State == HostState.Unknown, "failed scan appears absent");
             failed.Diagnostics = Array.Empty<string>(); Assert(LauncherPolicy.DiscoverySnapshot(failed, false).State == HostState.Missing, "clean empty scan not reported");
         });
-        check("web UI feedback names the host generically across provider selections", delegate {
-            foreach (bool copied in new[] { true, false }) { string text = LauncherPolicy.SettingsFeedback(copied); Assert(text.Contains("Host web UI") && !text.Contains("Sunshine"), "provider-specific feedback mislabeled another host"); }
-        });
         check("no host and discovery errors leave a configured desktop available", delegate {
             using (var form = new LauncherWindow(false)) {
                 form.SetSession("Ready", "", false, true);
@@ -530,7 +527,7 @@ public static class LauncherTests
                 Assert(!form.CornerShowsClose, "connected corner HUD showed Close button");
             }
             using (var toast = new NoticeToastForm()) {
-                toast.Configure("Position stability test", false);
+                toast.Configure("Position stability test", ToastKind.Confirmation);
                 var posA = new System.Drawing.Rectangle(-19500, -19500, 180, 32);
                 var posB = new System.Drawing.Rectangle(-19500, -19480, 180, 32);
                 toast.ShowOverlay(posA, 128, 1.5f);

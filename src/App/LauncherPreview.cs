@@ -153,11 +153,11 @@ namespace Annex.App
                     currentState = HostState.Running;
                 syncPreviewHost();
             };
-            form.QuickAppLaunchRequested += id => { form.SetNotice("Launch app is simulated."); };
-            form.ConnectRequested += delegate { form.SetNotice("The desktop action is simulated."); };
-            form.ReconnectRequested += delegate { form.SetNotice("Reconnect is simulated."); };
-            form.SettingsRequested += delegate { form.SetNotice("Settings would open on the validated loopback URL."); };
-            form.SetupRequested += delegate { form.SetNotice("Setup is separate and requires administrator rights."); };
+            form.QuickAppLaunchRequested += id => { form.ShowToast(ToastKind.Confirmation, "Launch app is simulated."); };
+            form.ConnectRequested += delegate { form.ShowToast(ToastKind.Confirmation, "The desktop action is simulated."); };
+            form.ReconnectRequested += delegate { form.ShowToast(ToastKind.Confirmation, "Reconnect is simulated."); };
+            form.SettingsRequested += delegate { form.ShowToast(ToastKind.Confirmation, "Settings would open on the validated loopback URL."); };
+            form.SetupRequested += delegate { form.ShowToast(ToastKind.Confirmation, "Setup is separate and requires administrator rights."); };
             form.MinimizeRequested += delegate { form.WindowState = FormWindowState.Minimized; };
             return form;
         }
@@ -173,7 +173,6 @@ namespace Annex.App
                 form.Text = "Annex"; form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Location = new Point(-20000, -20000);
                 form.MinimumSize = new Size(384, 216);
                 form.ClientSize = new Size(832, 468);
-                form.LabelPreview = false; form.SetNotice("Signed in.");
                 form.Show();
                 if (desktopImage != null && File.Exists(desktopImage)) {
                     var ws = form.Controls.Find("DesktopWorkspace", true);

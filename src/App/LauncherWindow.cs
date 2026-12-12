@@ -87,7 +87,6 @@ namespace Annex.App
         IntPtr savedExStyle;
         string selectedHostId = HostSelection.NoneId;
         string hostName = "host";
-        string currentNotice = "";
         string customStageSubtitle = "";
         Control viewer;
 
@@ -99,14 +98,12 @@ namespace Annex.App
         public event Action<bool> InputModeChanged;
 
         public bool Preview { get; private set; }
-        public bool LabelPreview = true;
         public ViewerInputMode InputMode { get { return inputMode; } }
         internal bool CameraLocked { get; set; }
         public bool IsFullscreen { get { return isFullscreen; } }
         public bool PinnedOnTop { get { return pinnedOnTop; } }
         public bool LocalOnlyHost { get { return localOnlyHost; } }
         public bool ParkedInTray { get { return parkedInTray; } }
-        public string NoticeText { get { return currentNotice; } }
         internal bool DockShowsPrimary { get { return pillDock.HasVisiblePrimary; } }
         internal bool DockInBootMode { get { return pillDock.InBootMode; } }
         internal bool CornerShowsClose { get { return cornerHud.ShowClose; } }
@@ -222,8 +219,8 @@ namespace Annex.App
             copySettings = MakeProxy("Copy settings URL", (s, e) => {
                 string url = LauncherPolicy.SettingsUrl(host);
                 if (!connected || url == null) return;
-                try { Clipboard.SetText(url); SetNotice(LauncherPolicy.SettingsFeedback(true)); }
-                catch (Exception) { SetNotice("Clipboard is busy. Select and copy the Host web UI URL manually."); }
+                try { Clipboard.SetText(url); ShowToast(ToastKind.Confirmation, "Host web UI URL copied."); }
+                catch (Exception) { ShowToast(ToastKind.Error, "Could not copy the host URL."); }
             });
             pairingHelp = new PairingSteps { Width = 500, Visible = false, Font = new Font("Segoe UI", 8.8f) };
             pairingToggle = MakeProxy("Show pairing steps", null);
@@ -586,9 +583,9 @@ namespace Annex.App
             try {
                 Clipboard.SetText(address.Text);
                 streamPopover.FlashCopied();
-                if (showSuccessToast) SetNotice("Pairing address copied.");
+                if (showSuccessToast) ShowToast(ToastKind.Confirmation, "Pairing address copied.");
             } catch (Exception) {
-                SetNotice("Clipboard is busy. Select and copy the address manually.");
+                ShowToast(ToastKind.Error, "Could not copy the pairing address.");
             }
         }
 
@@ -880,7 +877,7 @@ namespace Annex.App
                         || stage.StageTitle == "One-time desktop setup")
                         stage.StageTitle = "Annex desktop";
                     stage.StageSubtitle = string.IsNullOrEmpty(customStageSubtitle) ? DefaultStageMetadata() : customStageSubtitle;
-                    stage.ActionLabel = ending ? "" : "Attach desktop";
+                    stage.ActionLabel = ending ? "" : orphanedSession ? "Resume desktop" : "Attach desktop";
                 }
             }
             stage.Invalidate();
@@ -904,36 +901,14 @@ namespace Annex.App
             if (appsPopoverOpen && IsHandleCreated && Visible) SyncHud();
         }
 
-        static bool ShouldToastNotice(string message, out bool isError)
+        public void ShowToast(ToastKind kind, string message)
         {
-            isError = false;
-            if (string.IsNullOrWhiteSpace(message)) return false;
-            string trimmed = message.Trim();
-            if (trimmed == "Signed in." || trimmed == "Preview mode - Signed in." || trimmed == "Checking the host...")
-                return false;
-            string lower = trimmed.ToLowerInvariant();
-            isError = lower.Contains("failed") || lower.Contains("could not") || lower.Contains("busy")
-                || lower.Contains("unavailable") || lower.Contains("did not") || lower.Contains("locked")
-                || lower.Contains("error") || lower.Contains("refused") || lower.Contains("wedged");
-            return true;
-        }
-
-        public void SetNotice(string message)
-        {
-            currentNotice = Preview && LabelPreview && !string.IsNullOrEmpty(message) ? "Preview mode - " + message : (message ?? "");
-            bool err;
-            if (ShouldToastNotice(currentNotice, out err)) {
-                noticeToast.Configure(currentNotice, err);
-                long now = hudClock.ElapsedMilliseconds;
-                noticeShownAtMs = now;
-                noticeUntilMs = now + (err ? 3800 : 2600);
-                noticeEnterSettled = false;
-                if (IsHandleCreated && Visible) SyncHud();
-            } else if (noticeUntilMs != 0) {
-                noticeUntilMs = 0;
-                noticeEnterSettled = true;
-                if (IsHandleCreated && Visible) SyncHud();
-            }
+            if (string.IsNullOrWhiteSpace(message)) return;
+            noticeToast.Configure(Preview ? "Preview mode - " + message : message, kind);
+            noticeShownAtMs = hudClock.ElapsedMilliseconds;
+            noticeUntilMs = noticeShownAtMs + (kind == ToastKind.Confirmation ? 1800 : 3800);
+            noticeEnterSettled = false;
+            if (IsHandleCreated && Visible) SyncHud();
         }
 
         public void SetSession(string title, string detail, bool attached, bool ready)
@@ -1017,7 +992,6 @@ namespace Annex.App
             settings.Text = settings.AccessibleName = "Open " + targetName + " settings";
             settingsAddress.AccessibleName = targetName == "host" ? "Host web UI URL" : targetName + " web UI URL";
             SetHost(reply.Status);
-            if (!string.IsNullOrEmpty(reply.Diagnostic)) SetNotice(reply.Diagnostic);
         }
 
         public void ShowGuidance(string title, string body)

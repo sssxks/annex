@@ -37,7 +37,6 @@ namespace Annex.App
         int disconnectReason;
         int modalDepth;
         string password;
-        string graphicsNotice;
         string selection = "";
         AgentHost[] knownHosts = Array.Empty<AgentHost>();
         AgentApp[] knownApps = Array.Empty<AgentApp>();
@@ -118,8 +117,7 @@ namespace Annex.App
             };
             window.SettingsRequested += delegate {
                 string url = LauncherPolicy.SettingsUrl(host);
-                if (url != null && StillConnected(ActiveChild) && TryOpen(url))
-                    window.SetNotice(LauncherPolicy.SettingsFeedback(false));
+                if (url != null && StillConnected(ActiveChild)) TryOpen(url);
             };
             window.SetupRequested += delegate { SetupRepair(); };
             window.RefreshHostsRequested += delegate {
@@ -238,10 +236,9 @@ namespace Annex.App
             var account = SignInAccount.Current(); bool gpu = HardwareGraphics.Enabled();
             AppLog.Write("start: " + WindowsVersion() + ", child sessions " + (known ? enabled.ToString() : "unknown") + ", hardware graphics policy " + gpu + ", Microsoft account " + account.MicrosoftAccount + ", Hello-only sign-in " + account.PasswordlessOnly + ", helper startup disabled " + AgentStartup.Disabled());
             if (RdpGraphicsHealth.IsPoolRestricted()) AppLog.Write(RdpGraphicsHealth.WarningMessage);
-            if (setupReady && !gpu) { graphicsNotice = "The Annex desktop may be drawn without your graphics card (slow on Windows 10). Choose Setup / repair to fix it."; window.SetNotice(graphicsNotice); }
+            if (setupReady && !gpu) window.ShowToast(ToastKind.Warning, "GPU acceleration may be off. Run Setup / repair.");
             if (setupReady && Program.FindUserChildSessions().Length > 0) {
                 window.SetOrphanedSession(true);
-                window.SetNotice("An existing background desktop session was detected. Choose Start desktop to attach or End session to close it.");
             }
             if (!setupReady) {
                 window.SetSession("Setup required", known ? "Windows child sessions are not enabled yet." : "Windows could not report child-session support. Check launcher.log.", false, false);
@@ -277,10 +274,10 @@ namespace Annex.App
                 tray.ShowBalloonTip(1500, "Annex", "Still attached in the background. Double-click the tray icon to restore the viewer.", ToolTipIcon.Info);
             }
         }
-        bool TryOpen(string target)
+        void TryOpen(string target)
         {
-            try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); return true; }
-            catch (Exception ex) { AppLog.Write("open failed: " + ex.Message); window.SetNotice("Could not open it: " + ex.Message + ". Copy the displayed URL and open it manually."); return false; }
+            try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
+            catch (Exception ex) { AppLog.Write("open failed: " + ex.Message); window.ShowToast(ToastKind.Error, "Could not open the link or file. See launcher.log."); }
         }
         int State()
         {
@@ -360,11 +357,10 @@ namespace Annex.App
             string path = ResolutionsPath();
             try {
                 ResolutionPresets.EnsureFile(path);
-                if (TryOpen(path))
-                    window.SetNotice("Edit resolutions.cfg and save — the resolution menu reloads automatically.");
+                TryOpen(path);
             } catch (Exception ex) {
                 AppLog.Write("resolutions.cfg open: " + ex.Message);
-                window.SetNotice("Could not open resolutions.cfg: " + ex.Message);
+                window.ShowToast(ToastKind.Error, "Could not open resolutions.cfg: " + ex.Message);
             }
         }
         string BackdropPath() { return Path.Combine(root, "stage-backdrop.png"); }
@@ -392,21 +388,19 @@ namespace Annex.App
                         uint physH = (uint)Math.Max(10, Math.Min(10000, (int)Math.Round(updated.Height * 25.4 / 96.0)));
                         ocx.UpdateSessionDisplaySettings((uint)updated.Width, (uint)updated.Height, physW, physH, 0u, desktopScale, 100u);
                         if (rdp != null) rdp.RefreshSmartSizing();
-                        window.SetNotice("Guest resolution updated to " + updated.Width + " × " + updated.Height + ".");
                         return;
                     } catch (Exception ex) {
                         AppLog.Write("in-place display update failed, reconnecting: " + ex.Message);
                     }
                 }
-                window.SetNotice("Guest resolution set to " + updated.Width + " × " + updated.Height + ".");
                 if (State() != 0) Reconnect();
-            } catch (Exception ex) { window.SetNotice("Could not save display.cfg: " + ex.Message); }
+            } catch (Exception ex) { window.ShowToast(ToastKind.Error, "Could not save display.cfg: " + ex.Message); }
         }
         void CancelConnect()
         {
             if (phase.Kind != PhaseKind.Connecting && phase.Kind != PhaseKind.Reconnecting) return;
             try { if (State() != 0) ocx.Disconnect(); } catch { }
-            ResetToDisconnectedUi("");
+            ResetToDisconnectedUi();
             phase = State() == 0 ? SessionPhase.Idle : SessionPhase.Canceling;
         }
         void Connect()
@@ -433,7 +427,6 @@ namespace Annex.App
                 if (phase.Kind != PhaseKind.Prompting || window.IsDisposed) return;
                 if (entered == null) {
                     phase = SessionPhase.Idle;
-                    window.SetNotice("Connection canceled. No Annex desktop was opened.");
                     return;
                 }
                 password = entered;
@@ -510,7 +503,7 @@ namespace Annex.App
                 window.ShowGuidance("Connecting...", "Opening your Annex desktop. This takes a few seconds.");
                 window.FlushStagePaint();
                 long started = clock.ElapsedMilliseconds;
-                RdpInputSettings.Connect(ocx, new Action<string>(message => { AppLog.Write(message); window.SetNotice(message); }));
+                RdpInputSettings.Connect(ocx, new Action<string>(message => { AppLog.Write(message); window.ShowToast(ToastKind.Warning, message); }));
                 AppLog.Write("connect call took " + (clock.ElapsedMilliseconds - started) + " ms");
             }
             catch (Exception ex) {
@@ -518,7 +511,7 @@ namespace Annex.App
                 if (phase.Kind != PhaseKind.Exiting) {
                     phase = SessionPhase.Idle;
                     window.SetSession("Connection failed", ex.Message, false, true);
-                    window.SetNotice("Check your Windows password, session support, and launcher.log, then try again.");
+                    window.ShowToast(ToastKind.Error, "Check your Windows password, session support, and launcher.log, then try again.");
                 }
                 if (ocx == null && rdp != null) DisposeRdp();
             }
@@ -543,7 +536,7 @@ namespace Annex.App
                 }
             } catch (Exception ex) {
                 phase = SessionPhase.Idle;
-                window.SetNotice("Reconnect failed: " + ex.Message);
+                window.ShowToast(ToastKind.Error, "Reconnect failed: " + ex.Message);
             }
         }
         void Poll()
@@ -559,7 +552,7 @@ namespace Annex.App
                     var signing = (SessionPhase.SigningOut)phase;
                     // Wait for the viewer to drop the signed-out desktop (force it after 15 s), then offer a fresh start.
                     if (State() != 0 && now - signing.StartedAt > 15000) try { ocx.Disconnect(); } catch (Exception) { }
-                    if (State() == 0) ReturnToIdle("The Annex desktop was signed out. Start a new one when you're ready.");
+                    if (State() == 0) ReturnToIdle();
                     return;
                 }
 
@@ -595,14 +588,8 @@ namespace Annex.App
                     var connecting = (SessionPhase.Connecting)phase;
                     int st = State();
                     if (st == 1) {
-                        string notice;
-                        if (connecting.PasswordUnverified) {
-                            bool saved = Program.SavePassword(password);
-                            notice = saved ? "Signed in. Your password is saved for next time." : "Signed in, but could not save cred.bin (see launcher.log).";
-                        } else {
-                            notice = "Signed in.";
-                        }
-                        window.SetNotice(notice + (graphicsNotice != null ? " " + graphicsNotice : ""));
+                        if (connecting.PasswordUnverified && !Program.SavePassword(password))
+                            window.ShowToast(ToastKind.Warning, "Signed in, but the password could not be saved.");
                         var live = new SessionPhase.Connected(now);
                         phase = live;
                         PollConnected(live, now);
@@ -724,6 +711,10 @@ namespace Annex.App
                     switch (op.Kind) {
                         case AgentOpKind.Host:
                             ApplyHostReply(op.Request, reply, target);
+                            if (!op.Quiet && (host.State == HostState.Error || host.State == HostState.Unavailable))
+                                window.ShowToast(ToastKind.Error, host.Message);
+                            else if (!op.Quiet && !string.IsNullOrEmpty(reply.Diagnostic))
+                                window.ShowToast(ToastKind.Warning, reply.Diagnostic);
                             break;
                         case AgentOpKind.QuickAppsRefresh:
                             knownApps = reply.Apps ?? Array.Empty<AgentApp>();
@@ -734,7 +725,7 @@ namespace Annex.App
                                 knownApps = reply.Apps;
                                 window.SetQuickApps(knownApps, "");
                             }
-                            if (!string.IsNullOrEmpty(reply.AppDiagnostic)) window.SetNotice(reply.AppDiagnostic);
+                            if (!string.IsNullOrEmpty(reply.AppDiagnostic)) window.ShowToast(ToastKind.Error, reply.AppDiagnostic);
                             else AppLog.Write("App launch: " + reply.Status.Message);
                             break;
                         case AgentOpKind.AppPicker:
@@ -755,13 +746,17 @@ namespace Annex.App
                 if (!window.IsDisposed && !phase.IsEnding) {
                     switch (op.Kind) {
                         case AgentOpKind.Host:
-                            if (!AgentStarting) window.SetNotice("Host check failed: " + ex.Message);
+                            if (!op.Quiet) window.ShowToast(ToastKind.Error, "Host check failed: " + ex.Message);
+                            else if (!AgentStarting && requests.Accepts(token, target)) {
+                                host = new HostSnapshot(HostState.Unavailable, ex.Message, 0);
+                                window.SetHost(host);
+                            }
                             break;
                         case AgentOpKind.QuickAppsRefresh:
                             if (knownApps.Length == 0) window.SetQuickApps(Array.Empty<AgentApp>(), ex.Message);
                             break;
                         case AgentOpKind.QuickAppLaunch:
-                            window.SetNotice("Could not launch app: " + ex.Message);
+                            window.ShowToast(ToastKind.Error, "Could not launch app: " + ex.Message);
                             break;
                         case AgentOpKind.AppPicker:
                             if (picker != null && !picker.IsDisposed) picker.SetApps(Array.Empty<AgentApp>(), ex.Message);
@@ -839,8 +834,8 @@ namespace Annex.App
                     string preSel = choice.Selected != null ? HostProfiles.Digest("preconnect|" + choice.Selected.Id) : (knownHosts.Length == 0 ? HostSelection.NoneId : "");
                     window.SetDiscovery(new AgentReply { SelectionId = preSel, Hosts = knownHosts, Status = LauncherPolicy.DiscoverySnapshot(found, false), Diagnostic = diag });
                 }
-                string registered = InstallationIdentity.Load(); if (registered != null && !InstallationIdentity.SameRoot(registered, root)) window.SetNotice("The helper is registered for " + registered + ". Open that folder's EXE, or use Setup / repair to register this folder.");
-            } catch (Exception ex) { if (!window.IsDisposed) window.SetNotice("Host discovery did not finish: " + ex.Message); }
+                string registered = InstallationIdentity.Load(); if (registered != null && !InstallationIdentity.SameRoot(registered, root)) window.ShowToast(ToastKind.Error, "The helper is registered for " + registered + ". Open that folder's EXE, or use Setup / repair to register this folder.");
+            } catch (Exception ex) { if (!window.IsDisposed) window.ShowToast(ToastKind.Error, "Host discovery did not finish: " + ex.Message); }
         }
         // Downloads portable Sunshine via scripts\install-sunshine.ps1 in a visible window (the EXE itself
         // never downloads or runs downloaded programs), then refreshes the host card.
@@ -912,11 +907,10 @@ namespace Annex.App
                     }
                 }
                 if (window.IsDisposed || phase.IsEnding) return;
-                window.SetNotice("Checking the host...");
                 if (StillConnected(ActiveChild)) DispatchAgent(AgentOperation.Host(new AgentRequest { Command = "STATUS" }, false));
                 else DiscoverBeforeConnect();
             }
-            catch (Exception ex) { if (!window.IsDisposed) window.SetNotice("Could not start the Sunshine installer: " + ex.Message); }
+            catch (Exception ex) { if (!window.IsDisposed) window.ShowToast(ToastKind.Error, "Could not start the Sunshine installer: " + ex.Message); }
             finally { installing = false; progress.Dispose(); }
         }
         async void SetupRepair() {
@@ -925,12 +919,12 @@ namespace Annex.App
                 using (var process = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "-setup") { UseShellExecute = true, WorkingDirectory = root, WindowStyle = ProcessWindowStyle.Hidden })) {
                     if (process == null) throw new IOException("Windows did not start setup."); await Task.Run(() => process.WaitForExit());
                     if (phase.IsEnding || window.IsDisposed) return;
-                    bool enabled; bool ready = process.ExitCode == 0 && Win32.ChildSessionsEnabled(out enabled) && enabled; if (HardwareGraphics.Enabled()) graphicsNotice = null;
+                    bool enabled; bool ready = process.ExitCode == 0 && Win32.ChildSessionsEnabled(out enabled) && enabled;
                     if (ready && phase.Kind == PhaseKind.SetupRequired) phase = SessionPhase.Idle;
                     if (ready && State() == 0) { window.SetSession("Ready", "Windows desktop setup is ready. A streaming host is optional.", false, true); window.ShowGuidance("Ready for a second desktop", "Choose Start desktop. If a helper is already running from an older EXE, restart it inside the Annex desktop after saving your work."); }
-                    window.SetNotice(ready ? "Setup is ready. Existing Annex desktops may need their helper restarted; your apps were left open." : "Setup did not finish. Review the setup message and launcher.log, then retry.");
+                    if (!ready) window.ShowToast(ToastKind.Error, "Setup did not finish. See launcher.log.");
                 }
-            } catch (Exception ex) { if (!window.IsDisposed) window.SetNotice("Setup failed: " + ex.Message); }
+            } catch (Exception ex) { if (!window.IsDisposed) window.ShowToast(ToastKind.Error, "Setup failed: " + ex.Message); }
             finally { settingUp = false; }
         }
         void BrowseHost() {
@@ -942,7 +936,7 @@ namespace Annex.App
                 using (EnterModal()) result = picker.ShowDialog(window);
                 if (result != DialogResult.OK || !approval.CanProceed(ActiveChild) || !StillConnected(ActiveChild)) return;
                 try { var chosen = HostDiscovery.FromExecutable(picker.FileName, new NativeHostDiscovery()); HostSelectionStore.Save(Path.Combine(root, "host-selection.txt"), chosen.Id); requests.Select("browsed:" + chosen.Id); selection = ""; DispatchAgent(AgentOperation.Host(new AgentRequest { Command = "STATUS" }, false)); }
-                catch (Exception ex) { window.SetNotice(ex.Message); }
+                catch (Exception ex) { window.ShowToast(ToastKind.Error, ex.Message); }
             }
         }
         void OpenApps() {
@@ -988,14 +982,14 @@ namespace Annex.App
             AppLog.Write("viewer disconnected, extended reason " + reason);
             if (!wasConnected && !reclaimedOrphan && (reason == 12 || reason == 18 || reason == 5) && Program.FindUserChildSessions().Length > 0) {
                 AppLog.Write("reclaiming wedged child session after extended reason " + reason);
-                window.SetNotice("Reclaiming a wedged background session and opening a clean Annex desktop...");
+                window.ShowToast(ToastKind.Warning, "Restarting an unresponsive desktop.");
                 Program.LogoffAllUserChildSessions(true);
                 window.SetOrphanedSession(false);
                 phase = new SessionPhase.Reconnecting(false, clock.ElapsedMilliseconds, true);
                 return true;
             }
             if (reason != 2 && reason != 12) return false;
-            ReturnToIdle("The Annex desktop was signed out. Start a new one when you're ready.");
+            ReturnToIdle();
             return true;
         }
 
@@ -1012,10 +1006,10 @@ namespace Annex.App
             bool locked = reason == SignInFailure.AccountLockedOut;
             window.SetSession("Sign-in failed", locked ? "Windows locked this account for now." : "Windows didn't accept the sign-in. Choose Start desktop to try again.", false, true);
             window.ShowGuidance(locked ? "Account locked for now" : "That password didn't work", SignInAccount.Current().FailureHelp(Environment.MachineName + "\\" + Environment.UserName, reason));
-            window.SetNotice(cleared ? "Sign-in failed. The saved password was removed; Annex asks for it next time." : "Sign-in failed. Nothing was saved.");
+            window.ShowToast(ToastKind.Error, cleared ? "Sign-in failed. The saved password was removed; Annex asks for it next time." : "Sign-in failed. Nothing was saved.");
         }
 
-        void ResetToDisconnectedUi(string notice)
+        void ResetToDisconnectedUi()
         {
             disconnectReason = 0;
             loginComplete = false;
@@ -1028,15 +1022,14 @@ namespace Annex.App
             window.SetSession("Not connected", "Start a separate desktop for your stream. Keep this viewer attached while playing.", false, true);
             window.ShowGuidance("Annex desktop", "");
             if (appWindow != null && !appWindow.IsDisposed) appWindow.Close();
-            window.SetNotice(notice);
         }
 
         // Back to the "Start desktop" state after a sign-out; Annex stays open.
-        void ReturnToIdle(string notice)
+        void ReturnToIdle()
         {
             phase = SessionPhase.Idle;
             try { if (State() != 0) ocx.Disconnect(); } catch (Exception) { }
-            ResetToDisconnectedUi(notice);
+            ResetToDisconnectedUi();
         }
 
         void EndSession()
@@ -1053,12 +1046,12 @@ namespace Annex.App
                 answer = AnnexDialog.Ask(window, "End the Annex session?", "This signs out the Annex desktop. Games and apps running in it will close. Annex stays open so you can start a new one.", "Sign out", "Cancel", true);
             if (!answer || phase.IsEnding) return;
             if (liveChild != 0 && (!approval.CanProceed(ActiveChild) || !StillConnected(approval.Child))) {
-                window.SetNotice("The desktop connection changed. Review it and choose End session again."); return;
+                window.ShowToast(ToastKind.Warning, "The desktop connection changed. Review it and choose End session again."); return;
             }
             if (liveChild == 0) {
                 Program.LogoffAllUserChildSessions(true);
                 window.SetOrphanedSession(false);
-                ReturnToIdle("The Annex desktop was signed out. Start a new one when you're ready.");
+                ReturnToIdle();
                 return;
             }
             SessionPhase previousPhase = phase;
@@ -1069,7 +1062,6 @@ namespace Annex.App
             window.ShowGuidance("Signing out...", "Closing the Annex desktop and the apps running in it."); window.FlushStagePaint();
             try {
                 new ChildSessionController(Program.GetChildSessionId, Program.LogoffChildSession).EndConfirmedSession(approval.Child, (uint)NativeProcess.CurrentSession(), Win32.WTSGetActiveConsoleSessionId());
-                window.SetNotice("Signing out the Annex desktop...");
             }
             catch (Exception ex) {
                 phase = previousPhase;

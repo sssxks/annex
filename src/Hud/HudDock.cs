@@ -901,18 +901,19 @@ namespace Annex.Hud
         }
     }
 
-    // Selective click-through notice toast for errors and explicit user actions.
+    enum ToastKind { Confirmation, Warning, Error }
+
     sealed class NoticeToastForm : HudForm
     {
         string message = "";
-        bool isError;
+        ToastKind kind;
         protected override bool ClickThrough { get { return true; } }
         protected override Padding ShadowPad { get { return new Padding(22, 16, 22, 28); } }
 
-        public void Configure(string text, bool error)
+        public void Configure(string text, ToastKind kind)
         {
             message = text ?? "";
-            isError = error;
+            this.kind = kind;
             RepaintLayered();
         }
 
@@ -927,10 +928,10 @@ namespace Annex.Hud
         {
             var pill = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
             HudShadow.DrawLayeredRounded(g, pill, pill.Height / 2f, 6f, 14f, 132);
-            Color accent = isError ? Theme.Bad : Theme.Accent;
+            Color accent = kind == ToastKind.Error ? Theme.Bad : kind == ToastKind.Warning ? Theme.Warn : Theme.Accent;
             using (var path = Theme.Rounded(pill, pill.Height / 2f)) {
                 using (var fill = new SolidBrush(Color.FromArgb(236, 15, 18, 25))) g.FillPath(fill, path);
-                using (var pen = new Pen(Color.FromArgb(isError ? 130 : 90, accent), 1f)) g.DrawPath(pen, path);
+                using (var pen = new Pen(Color.FromArgb(kind == ToastKind.Confirmation ? 90 : 130, accent), 1f)) g.DrawPath(pen, path);
             }
             using (var dot = new SolidBrush(accent))
                 g.FillEllipse(dot, 13f, (size.Height - 6f) / 2f, 6f, 6f);
