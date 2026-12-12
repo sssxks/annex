@@ -53,8 +53,16 @@ try {
     Assert-True (Test-Path -LiteralPath (Join-Path $extracted 'Annex.com') -PathType Leaf) 'Extracted Annex-source.zip did not build Annex.com'
     $helpOut = (& (Join-Path $extracted 'Annex.com') --help) -join "`n"
     Assert-True ($LASTEXITCODE -eq 0 -and $helpOut -match 'Usage: Annex -exec') 'Annex.com --help did not stream usage with exit code 0'
-    $errOut = (& (Join-Path $extracted 'Annex.com') -exec --unknown-flag cmd 2>&1) -join "`n"
-    Assert-True ($LASTEXITCODE -eq 2 -and $errOut -match 'Unknown option') 'Annex.com -exec did not propagate error exit code 2'
+    $prevErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $errOut = (& (Join-Path $extracted 'Annex.com') -exec --unknown-flag cmd 2>&1 | ForEach-Object { $_.ToString() }) -join "`n"
+        $errCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $prevErrorAction
+    }
+    Assert-True ($errCode -eq 2 -and $errOut -match 'Unknown option') "Annex.com -exec did not propagate error exit code 2 (got code=$errCode out=$errOut)"
     $checks++; Write-Host 'PASS extracted Annex-source.zip builds Annex.exe and working Annex.com shim'
     $lines = [IO.File]::ReadAllLines((Join-Path $fixture 'dist\SHA256SUMS.txt'))
     Assert-True ($lines.Length -eq 3) 'Checksums must cover executable and both ZIPs'
