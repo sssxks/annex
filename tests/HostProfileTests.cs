@@ -20,7 +20,7 @@ static class HostProfileTests
             string path = Path.Combine(Root, "Installed host", "sunshine.exe"); Directory.CreateDirectory(Path.GetDirectoryName(path)); File.WriteAllText(path, "fixture");
             Host = new HostInstallation(path, HostKind.Sunshine, new HostFileMetadata("Sunshine", "Sunshine", "2026.914.233613", "fixture"), "registry");
         }
-        public HostProfile Prepare() { return HostProfiles.Prepare(Root, Host, new NetworkPort[0]); }
+        public HostProfile Prepare() { return HostProfiles.Prepare(Root, Host, Array.Empty<NetworkPort>()); }
         public void Dispose() { Directory.Delete(Root, true); }
     }
     public static void Run(Action<string, Action> check)
@@ -123,7 +123,7 @@ static class HostProfileTests
             }
         });
         check("owned launch receipt survives helper restart but rejects PID reuse and edited config", delegate {
-            using (var f = new Fixture()) { var p = f.Prepare(); ProcessInfo[] processes = new ProcessInfo[0];
+            using (var f = new Fixture()) { var p = f.Prepare(); ProcessInfo[] processes = Array.Empty<ProcessInfo>();
                 var host = new HostController(p, 7, () => processes, () => { processes = new[] { new ProcessInfo(7, p.Installation.ExecutablePath, false, 42, 123, null) }; return new HostLaunchReceipt(42, 123, p.Identity); });
                 host.RequestStart(); Assert(SpinWait.SpinUntil(() => host.GetStatus().State == HostState.Running, 3000), "owned launch not verified");
                 host = new HostController(f.Prepare(), 7, () => processes, () => { throw new Exception("unused"); }); Assert(host.GetStatus().State == HostState.Running, "receipt lost across restart");
@@ -133,7 +133,7 @@ static class HostProfileTests
             }
         });
         check("bind failure after preflight remains retryable and never running", delegate {
-            using (var f = new Fixture()) { var p = f.Prepare(); var host = new HostController(p, 7, () => new ProcessInfo[0], () => { throw new IOException("address already in use"); }); host.RequestStart(); Assert(SpinWait.SpinUntil(() => host.GetStatus().State == HostState.Error, 3000), "bind failure hidden"); Assert(host.GetStatus().Message.Contains("address already in use"), "failure reason lost"); }
+            using (var f = new Fixture()) { var p = f.Prepare(); var host = new HostController(p, 7, () => Array.Empty<ProcessInfo>(), () => { throw new IOException("address already in use"); }); host.RequestStart(); Assert(SpinWait.SpinUntil(() => host.GetStatus().State == HostState.Error, 3000), "bind failure hidden"); Assert(host.GetStatus().Message.Contains("address already in use"), "failure reason lost"); }
         });
     }
 }

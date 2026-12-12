@@ -298,6 +298,7 @@ namespace Annex.Hud
             RepaintLayered();
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Uniform HUD overlay sizing API")]
         public Size DesiredSize(float scale)
         {
             // 8 top + 3 rows*32 + 2 gaps*2 + 9 divider + 1 row*32 + 8 bottom = 157px logical

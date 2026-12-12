@@ -20,10 +20,10 @@ namespace Annex.Core
     sealed class App
     {
         public readonly string Id, DisplayName, ExecutablePath; public readonly AppKind Kind; public readonly string[] Arguments;
-        public App(string path, AppKind kind) : this(path, kind, new string[0]) { }
+        public App(string path, AppKind kind) : this(path, kind, Array.Empty<string>()) { }
         public App(string path, AppKind kind, string[] arguments) {
-            if (arguments == null || arguments.Length != 0) throw new ArgumentException("Registered apps cannot supply command text or flags.");
-            ExecutablePath = AppCatalog.ValidatePath(path); Kind = kind; Arguments = new string[0];
+            if (arguments == null || arguments.Length != 0) throw new ArgumentException("Registered apps cannot supply command text or flags.", nameof(arguments));
+            ExecutablePath = AppCatalog.ValidatePath(path); Kind = kind; Arguments = Array.Empty<string>();
             DisplayName = FormatName(ExecutablePath, kind);
             var info = new FileInfo(ExecutablePath); Id = HostProfiles.Digest(ExecutablePath.ToUpperInvariant() + "|" + kind + "|" + info.Length + "|" + info.LastWriteTimeUtc.Ticks);
         }
@@ -43,11 +43,11 @@ namespace Annex.Core
     static class AppCatalog
     {
         public static string ValidatePath(string path) {
-            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path) || !string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Choose an installed .exe file. Shortcuts and scripts are not supported.");
+            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path) || !string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Choose an installed .exe file. Shortcuts and scripts are not supported.", nameof(path));
             path = Path.GetFullPath(path);
-            if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.Substring(2).Contains(":")) throw new ArgumentException("Choose an executable on a local drive.");
+            if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.Substring(2).Contains(":")) throw new ArgumentException("Choose an executable on a local drive.", nameof(path));
             string name = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
-            if (new[] { "cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "wsl", "bash", "rundll32", "regsvr32" }.Contains(name)) throw new ArgumentException("Choose the app itself, rather than a shell or script runner.");
+            if (new[] { "cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "wsl", "bash", "rundll32", "regsvr32" }.Contains(name, StringComparer.Ordinal)) throw new ArgumentException("Choose the app itself, rather than a shell or script runner.", nameof(path));
             if (!File.Exists(path)) throw new FileNotFoundException("The selected app is no longer installed."); return path;
         }
         public static App Register(string path) { path = ValidatePath(path); return new App(path, NativeAppDiscovery.Classify(path)); }
@@ -55,8 +55,8 @@ namespace Annex.Core
             var result = new List<App>(); foreach (App app in source.Candidates()) if (app != null && !result.Any(a => HostController.SamePath(a.ExecutablePath, app.ExecutablePath)) && result.Count < 16) result.Add(app); return result.ToArray();
         }
         public static string[] LoadRegistered(string path) {
-            try { if (!File.Exists(path) || new FileInfo(path).Length > 65536) return new string[0]; return File.ReadAllLines(path).Take(16).Select(line => Encoding.UTF8.GetString(Convert.FromBase64String(line))).Where(p => p.Length <= 2048).ToArray(); }
-            catch (Exception) { return new string[0]; }
+            try { if (!File.Exists(path) || new FileInfo(path).Length > 65536) return Array.Empty<string>(); return File.ReadAllLines(path).Take(16).Select(line => Encoding.UTF8.GetString(Convert.FromBase64String(line))).Where(p => p.Length <= 2048).ToArray(); }
+            catch (Exception) { return Array.Empty<string>(); }
         }
         public static void SaveRegistered(string path, IEnumerable<string> paths) { File.WriteAllLines(path, paths.Distinct(StringComparer.OrdinalIgnoreCase).Take(16).Select(p => Convert.ToBase64String(Encoding.UTF8.GetBytes(p))), new UTF8Encoding(false)); }
     }
@@ -92,7 +92,7 @@ namespace Annex.Core
             string steam = programFilesX86 + @"\Steam";
             try { using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")) if (key != null && key.GetValue("SteamPath") is string) steam = ((string)key.GetValue("SteamPath")).Replace('/', '\\'); } catch (System.Security.SecurityException) { } catch (UnauthorizedAccessException) { }
             paths.Add(Path.Combine(steam, "steam.exe")); var libraries = new List<string> { steam };
-            try { string file = Path.Combine(steam, "steamapps", "libraryfolders.vdf"); if (File.Exists(file) && new FileInfo(file).Length < 1024 * 1024) foreach (Match match in Regex.Matches(File.ReadAllText(file), "\"path\"\\s*\"([^\"]+)\"")) libraries.Add(match.Groups[1].Value.Replace(@"\\", @"\")); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { string file = Path.Combine(steam, "steamapps", "libraryfolders.vdf"); if (File.Exists(file) && new FileInfo(file).Length < 1024 * 1024) foreach (Match match in Regex.Matches(File.ReadAllText(file), "\"path\"\\s*\"([^\"]+)\"", RegexOptions.None, TimeSpan.FromSeconds(1))) libraries.Add(match.Groups[1].Value.Replace(@"\\", @"\")); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             foreach (string library in libraries) { paths.Add(Path.Combine(library, "steamapps", "common", "wallpaper_engine", "wallpaper64.exe")); paths.Add(Path.Combine(library, "steamapps", "common", "wallpaper_engine", "wallpaper32.exe")); }
             foreach (string path in paths.Distinct(StringComparer.OrdinalIgnoreCase)) { App app = null; try { if (File.Exists(path)) app = AppCatalog.Register(path); } catch (ArgumentException) { } catch (IOException) { } catch (UnauthorizedAccessException) { } if (app != null) yield return app; }
         }
@@ -117,7 +117,7 @@ namespace Annex.Core
         public static AppLaunchSpec Build(App app, string localAppData) {
             AppCatalog.ValidatePath(app.ExecutablePath);
             if (new App(app.ExecutablePath, app.Kind).Id != app.Id) throw new IOException("The selected app changed. Refresh and choose it again.");
-            string[] arguments = new string[0];
+            string[] arguments = Array.Empty<string>();
             if (app.Kind == AppKind.Chrome || app.Kind == AppKind.Edge) {
                 string profile = Path.Combine(Path.GetFullPath(localAppData), "Annex", app.Kind + "-Child"); Directory.CreateDirectory(profile); arguments = new[] { "--user-data-dir=" + profile };
             } else if (app.Kind == AppKind.VSCode) {

@@ -22,9 +22,9 @@ namespace Annex.Core
         static HostKind? RegistryKind(string name)
         {
             if (string.IsNullOrWhiteSpace(name)) return null;
-            if (Regex.IsMatch(name, @"^Vibepollo(?:\s|$)", RegexOptions.IgnoreCase)) return HostKind.VibePollo;
-            if (Regex.IsMatch(name, @"^Apollo(?:\s|$)", RegexOptions.IgnoreCase)) return HostKind.Apollo;
-            if (Regex.IsMatch(name, @"^Sunshine(?:\s|$)", RegexOptions.IgnoreCase)) return HostKind.Sunshine;
+            if (Regex.IsMatch(name, @"^Vibepollo(?:\s|$)", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1))) return HostKind.VibePollo;
+            if (Regex.IsMatch(name, @"^Apollo(?:\s|$)", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1))) return HostKind.Apollo;
+            if (Regex.IsMatch(name, @"^Sunshine(?:\s|$)", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1))) return HostKind.Sunshine;
             return null;
         }
         static void RegistryCandidates(List<HostCandidate> list, RegistryHive hive, RegistryView view)
@@ -40,7 +40,7 @@ namespace Annex.Core
                                 AddDirectory(list, entry.GetValue("InstallLocation") as string, kind.Value, "registry");
                                 string icon = entry.GetValue("DisplayIcon") as string;
                                 if (!string.IsNullOrWhiteSpace(icon)) {
-                                    Match match = Regex.Match(icon.Trim(), "^(?:\"([^\"]+\\.exe)\"|(.+\\.exe))(?:,\\s*-?\\d+)?$", RegexOptions.IgnoreCase);
+                                    Match match = Regex.Match(icon.Trim(), "^(?:\"([^\"]+\\.exe)\"|(.+\\.exe))(?:,\\s*-?\\d+)?$", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
                                     if (match.Success) list.Add(new HostCandidate(match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value, kind.Value, "registry"));
                                 }
                             }
@@ -77,7 +77,7 @@ namespace Annex.Core
         }
         public bool Exists(string path)
         {
-            try { return (File.GetAttributes(path) & FileAttributes.Directory) == 0; }
+            try { return (File.GetAttributes(path) & FileAttributes.Directory) != FileAttributes.Directory; }
             catch (FileNotFoundException) { return false; }
             catch (DirectoryNotFoundException) { return false; }
         }

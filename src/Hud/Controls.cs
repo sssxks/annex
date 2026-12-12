@@ -10,7 +10,7 @@ namespace Annex.Hud
     sealed class PairingSteps : Control
     {
         static readonly string[] Titles = { "Open host settings", "Create a login", "Add this PC", "Enter the PIN" };
-        string[] steps = new string[0];
+        string[] steps = Array.Empty<string>();
         Font bold;
         bool sizing;
 
@@ -83,7 +83,7 @@ namespace Annex.Hud
                 if (Numbered) {
                     var dot = new RectangleF(cell.X + Pad, cell.Y + Pad, Circle, Circle);
                     using (Brush fill = Theme.HighContrast ? (Brush)new SolidBrush(SystemColors.Highlight) : new LinearGradientBrush(dot, Theme.Accent, Theme.Accent2, LinearGradientMode.ForwardDiagonal)) g.FillEllipse(fill, dot);
-                    TextRenderer.DrawText(g, (i + 1).ToString(), Bold, Rectangle.Round(dot), Theme.OnAccent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                    TextRenderer.DrawText(g, (i + 1).ToString(CultureInfo.InvariantCulture), Bold, Rectangle.Round(dot), Theme.OnAccent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                     int titleLeft = cell.X + Pad + Circle + (int)(10 * S);
                     TextRenderer.DrawText(g, Titles[i], Bold, new Rectangle(titleLeft, cell.Y + Pad, cell.Right - Pad - titleLeft, Circle), Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                     textTop += Circle + (int)(8 * S);

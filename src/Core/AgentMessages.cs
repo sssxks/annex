@@ -20,7 +20,7 @@ namespace Annex.Core
         public int Version = 2;
         public string SelectionId = "", Diagnostic = "";
         public HostSnapshot Status = new HostSnapshot(HostState.Checking, "Checking the host...", 0);
-        public AgentHost[] Hosts = new AgentHost[0]; public AgentApp[] Apps = new AgentApp[0];
+        public AgentHost[] Hosts = Array.Empty<AgentHost>(); public AgentApp[] Apps = Array.Empty<AgentApp>();
     }
 
     static class AgentCodec
@@ -28,7 +28,7 @@ namespace Annex.Core
         static JavaScriptSerializer Serializer() { return new JavaScriptSerializer { MaxJsonLength = 4096, RecursionLimit = 8 }; }
         static IDictionary<string, object> Object(object value, params string[] allowed) {
             var data = value as IDictionary<string, object>;
-            if (data == null || data.Keys.Any(k => !allowed.Contains(k))) throw new InvalidDataException("Unknown or malformed helper fields.");
+            if (data == null || data.Keys.Any(k => !allowed.Contains(k, StringComparer.Ordinal))) throw new InvalidDataException("Unknown or malformed helper fields.");
             return data;
         }
         static IDictionary<string, object> Parse(string text, params string[] fields) {
@@ -45,7 +45,7 @@ namespace Annex.Core
         internal static bool IsSelectionId(string id) { return id == HostSelection.NoneId || IsId(id); }
         static void Validate(AgentRequest request) {
             if (request == null || request.Version != 2) throw new InvalidDataException("Helper upgrade/repair required: expected protocol version 2.");
-            if (!new[] { "HELLO", "STATUS", "SELECT_HOST", "START_HOST", "STOP_HOST", "LIST_APPS", "REGISTER_APP", "LAUNCH_APP" }.Contains(request.Command)) throw new InvalidDataException("Unknown helper command.");
+            if (!new[] { "HELLO", "STATUS", "SELECT_HOST", "START_HOST", "STOP_HOST", "LIST_APPS", "REGISTER_APP", "LAUNCH_APP" }.Contains(request.Command, StringComparer.Ordinal)) throw new InvalidDataException("Unknown helper command.");
             if (!IsSelectionId(request.SelectionId) || !IsId(request.AppId) || request.ExecutablePath == null || request.ExecutablePath.Length > 2048 || request.ExecutablePath.IndexOf('\0') >= 0) throw new InvalidDataException("Invalid helper payload.");
             if (request.Command == "SELECT_HOST" && request.SelectionId.Length == 0) throw new InvalidDataException("Host selection is required.");
             if ((request.Command == "START_HOST" || request.Command == "STOP_HOST") && (request.SelectionId.Length == 0 || request.SelectionId == HostSelection.NoneId)) throw new InvalidDataException("Host selection is required.");
@@ -65,7 +65,7 @@ namespace Annex.Core
             string text = Serialize(new { Version = 2, reply.SelectionId, reply.Diagnostic, State = reply.Status.State.ToString(), Message = reply.Status.Message, Port = reply.Status.BasePort, reply.Hosts, reply.Apps });
             DecodeReply(text); return text;
         }
-        static object[] Array(IDictionary<string, object> data, string key) { object value; if (!data.TryGetValue(key, out value)) return new object[0]; var array = value as object[]; if (array == null || array.Length > 16) throw new InvalidDataException("Invalid helper list."); return array; }
+        static object[] Array(IDictionary<string, object> data, string key) { object value; if (!data.TryGetValue(key, out value)) return System.Array.Empty<object>(); var array = value as object[]; if (array == null || array.Length > 16) throw new InvalidDataException("Invalid helper list."); return array; }
         public static AgentReply DecodeReply(string text) {
             var data = Parse(text, "Version", "SelectionId", "Diagnostic", "State", "Message", "Port", "Hosts", "Apps");
             if (Number(data, "Version") != 2) throw new InvalidDataException("Helper upgrade/repair required: expected protocol version 2.");
@@ -73,7 +73,7 @@ namespace Annex.Core
             if (!Enum.TryParse(stateText, out state) || state.ToString() != stateText || !Enum.IsDefined(typeof(HostState), state) || (port != 0 && !HostConfiguration.IsValidPort(port)) || ((state == HostState.Running || state == HostState.Stopped || state == HostState.Starting) && port == 0)) throw new InvalidDataException("Invalid helper host state.");
             var reply = new AgentReply { SelectionId = String(data, "SelectionId", 64), Diagnostic = String(data, "Diagnostic", 512), Status = new HostSnapshot(state, String(data, "Message", 512), port) };
             if (!IsSelectionId(reply.SelectionId)) throw new InvalidDataException("Invalid selected host identity.");
-            reply.Hosts = Array(data, "Hosts").Select(value => { var h = Object(value, "Id", "Name", "Path", "Version"); var host = new AgentHost { Id = String(h, "Id", 64), Name = String(h, "Name", 40), Path = String(h, "Path", 1024), Version = String(h, "Version", 80) }; if (!IsId(host.Id) || host.Id.Length == 0 || !new[] { "Sunshine", "Apollo", "VibePollo" }.Contains(host.Name)) throw new InvalidDataException("Invalid discovered host."); return host; }).ToArray();
+            reply.Hosts = Array(data, "Hosts").Select(value => { var h = Object(value, "Id", "Name", "Path", "Version"); var host = new AgentHost { Id = String(h, "Id", 64), Name = String(h, "Name", 40), Path = String(h, "Path", 1024), Version = String(h, "Version", 80) }; if (!IsId(host.Id) || host.Id.Length == 0 || !new[] { "Sunshine", "Apollo", "VibePollo" }.Contains(host.Name, StringComparer.Ordinal)) throw new InvalidDataException("Invalid discovered host."); return host; }).ToArray();
             reply.Apps = Array(data, "Apps").Select(value => { var a = Object(value, "Id", "Name", "Path"); var app = new AgentApp { Id = String(a, "Id", 64), Name = String(a, "Name", 80), Path = String(a, "Path", 1024) }; if (!IsId(app.Id) || app.Id.Length == 0) throw new InvalidDataException("Invalid app."); return app; }).ToArray();
             return reply;
         }
@@ -152,7 +152,7 @@ namespace Annex.Core
             var reply = new AgentReply { Status = new HostSnapshot(HostState.Waiting, "Apps do not require a streaming host.", 0) };
             try {
                 if (!isChild()) throw new IOException("Reconnect the actual Annex desktop before opening apps.");
-                var apps = new Dictionary<string, App>();
+                var apps = new Dictionary<string, App>(StringComparer.Ordinal);
                 var candidates = AppCatalog.Find(new NativeAppDiscovery()).ToList(); string record = Path.Combine(root, "child-apps.txt"); var registered = AppCatalog.LoadRegistered(record).ToList();
                 foreach (string path in registered) { try { var app = AppCatalog.Register(path); if (!candidates.Any(a => HostController.SamePath(a.ExecutablePath, path))) candidates.Add(app); } catch (IOException) { } catch (ArgumentException) { } }
                 if (request.Command == "REGISTER_APP") { var app = AppCatalog.Register(request.ExecutablePath); if (registered.Count >= 16 && !registered.Contains(app.ExecutablePath, StringComparer.OrdinalIgnoreCase)) throw new IOException("The child app list is full (16). Remove an entry from child-apps.txt before adding another."); registered.Add(app.ExecutablePath); AppCatalog.SaveRegistered(record, registered); if (!candidates.Any(a => HostController.SamePath(a.ExecutablePath, app.ExecutablePath))) candidates.Add(app); }

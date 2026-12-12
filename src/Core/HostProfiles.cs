@@ -18,16 +18,16 @@ namespace Annex.Core
     static class HostPorts
     {
         public static NetworkPort[] Family(int port) {
-            if (port < 1029 || port > 65514) throw new ArgumentOutOfRangeException("port", "The complete host port family must fit from 1029 to 65514.");
+            if (port < 1029 || port > 65514) throw new ArgumentOutOfRangeException(nameof(port), "The complete host port family must fit from 1029 to 65514.");
             return new[] { new NetworkPort(true, port - 5), new NetworkPort(true, port), new NetworkPort(true, port + 1), new NetworkPort(true, port + 21),
                 new NetworkPort(false, port + 9), new NetworkPort(false, port + 10), new NetworkPort(false, port + 11) };
         }
         public static int FindAvailable(NetworkPort[] occupied, int first, int last) {
-            Family(first); Family(last); if (last < first) throw new ArgumentOutOfRangeException("last");
+            Family(first); Family(last); if (last < first) throw new ArgumentOutOfRangeException(nameof(last));
             for (int candidate = first; candidate <= last; candidate++) if (!Collides(candidate, occupied)) return candidate;
             throw new IOException("No free Annex host port family is available. Close the conflicting listener or choose another configuration.");
         }
-        public static bool Collides(int port, NetworkPort[] occupied) { return Family(port).Any(p => (occupied ?? new NetworkPort[0]).Any(o => p.Tcp == o.Tcp && p.Port == o.Port)); }
+        public static bool Collides(int port, NetworkPort[] occupied) { return Family(port).Any(p => (occupied ?? Array.Empty<NetworkPort>()).Any(o => p.Tcp == o.Tcp && p.Port == o.Port)); }
         // Both IPv4 and IPv6 endpoints are deliberately reduced to protocol/port: binding either can block a wildcard host listener.
         public static NetworkPort[] Occupied() {
             var properties = IPGlobalProperties.GetIPGlobalProperties();
@@ -46,7 +46,7 @@ namespace Annex.Core
     {
         // CommandLineToArgvW/CRT quoting: backslashes preceding a quote or final delimiter must be doubled.
         public static string Quote(string argument) {
-            if (argument == null || argument.IndexOf('\0') >= 0) throw new ArgumentException("Invalid native argument.");
+            if (argument == null || argument.IndexOf('\0') >= 0) throw new ArgumentException("Invalid native argument.", nameof(argument));
             var result = new StringBuilder("\""); int slashes = 0;
             foreach (char character in argument) {
                 if (character == '\\') { slashes++; continue; }
@@ -113,7 +113,7 @@ namespace Annex.Core
         internal static string ReadConfiguration(string path) { if (new FileInfo(path).Length > 1024 * 1024) throw new InvalidDataException("The host configuration exceeds 1 MiB."); return File.ReadAllText(path); }
         public static IHostAdapter Adapter(HostInstallation host) { return new SunshineFamilyAdapter(host.Kind); }
         public static HostProfile Prepare(string installRoot, HostInstallation host, NetworkPort[] occupied) {
-            if (host == null) throw new ArgumentNullException("host");
+            if (host == null) throw new ArgumentNullException(nameof(host));
             string error = Adapter(host).Validate(host); if (error != null) throw new NotSupportedException(error);
             if (!File.Exists(host.ExecutablePath)) throw new FileNotFoundException("The selected host executable is no longer installed.");
             var legacy = HostConfiguration.Load(installRoot);

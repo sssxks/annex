@@ -85,7 +85,7 @@ static class SignInTests
             string root = Path.Combine(Path.GetTempPath(), "annex-gpu-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
             try {
                 File.WriteAllText(Path.Combine(root, "Annex.exe"), "not executed");
-                var written = new Dictionary<string, int>();
+                var written = new Dictionary<string, int>(StringComparer.Ordinal);
                 var result = DesktopSetup.Apply(DesktopSetup.Create(root), new RecordingActions(written));
                 Assert(result.Success && written[HardwareGraphics.PolicyKey + "\\" + HardwareGraphics.ValueName] == 1, "hardware graphics policy not applied");
             } finally { Directory.Delete(root, true); }
@@ -95,14 +95,14 @@ static class SignInTests
             string path = Path.Combine(root, "setup-state.json");
             try {
                 File.WriteAllText(path, "{\"fDenyTSConnections\":1,\"RemoteDesktopRulesEnabled\":[\"RemoteDesktop-UserMode-In-TCP\"]}");
-                SetupState.RecordMissing(path, new Dictionary<string, Func<object>> {
+                SetupState.RecordMissing(path, new Dictionary<string, Func<object>>(StringComparer.Ordinal) {
                     { "fDenyTSConnections", () => 0 }, { "bEnumerateHWBeforeSW", () => null }, { "ChildSessions", () => false } });
                 var state = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(File.ReadAllText(path));
                 Assert((int)state["fDenyTSConnections"] == 1, "original value overwritten by Annex's value");
                 Assert(state.ContainsKey("bEnumerateHWBeforeSW") && state["bEnumerateHWBeforeSW"] == null, "absent original not recorded as absent");
                 Assert((bool)state["ChildSessions"] == false && state.ContainsKey("RemoteDesktopRulesEnabled"), "values lost");
                 File.Delete(path);
-                SetupState.RecordMissing(path, new Dictionary<string, Func<object>> { { "DWMFRAMEINTERVAL", () => 15 } });
+                SetupState.RecordMissing(path, new Dictionary<string, Func<object>>(StringComparer.Ordinal) { { "DWMFRAMEINTERVAL", () => 15 } });
                 Assert(File.ReadAllText(path).Contains("\"DWMFRAMEINTERVAL\":15"), "first Setup / repair recorded nothing");
             } finally { Directory.Delete(root, true); }
         });
@@ -113,13 +113,13 @@ static class SignInTests
             var listener = HostController.ListenerProcess;
             try {
                 var hostInstall = new HostInstallation(exe, HostKind.Sunshine, new HostFileMetadata("Sunshine", "Sunshine", "2026.914.233613", "fixture"), "registry");
-                var p = HostProfiles.Prepare(root, hostInstall, new NetworkPort[0]);
-                ProcessInfo[] processes = new ProcessInfo[0];
+                var p = HostProfiles.Prepare(root, hostInstall, Array.Empty<NetworkPort>());
+                ProcessInfo[] processes = Array.Empty<ProcessInfo>();
                 HostController.ListenerProcess = port => 0;
                 var host = new HostController(p, 7, () => processes, () => { processes = new[] { new ProcessInfo(7, exe, false, 42, 123, null) }; return new HostLaunchReceipt(42, 123, p.Identity); });
                 host.RequestStart(); Assert(SpinWait.SpinUntil(() => host.GetStatus().State == HostState.Running, 3000), "launch not verified");
                 File.AppendAllText(p.ConfigPath, "\nmin_log_level = info\n"); // the web page saved a setting
-                var rebuilt = new HostController(HostProfiles.Prepare(root, hostInstall, new NetworkPort[0]), 7, () => processes, () => { throw new Exception("must not launch"); });
+                var rebuilt = new HostController(HostProfiles.Prepare(root, hostInstall, Array.Empty<NetworkPort>()), 7, () => processes, () => { throw new Exception("must not launch"); });
                 Assert(rebuilt.GetStatus().State == HostState.Running, "saved settings made the running host unknown");
                 processes = new[] { new ProcessInfo(7, exe, false, 77, 999, null) }; // Apply restarted it
                 Assert(rebuilt.GetStatus().State == HostState.Unknown, "unrelated process accepted without proof");
@@ -137,10 +137,10 @@ static class SignInTests
             var ended = new List<int>(); HostController.EndStalled = old => ended.Add(old.ProcessId);
             try {
                 var hostInstall = new HostInstallation(exe, HostKind.Sunshine, new HostFileMetadata("Sunshine", "Sunshine", "2026.914.233613", "fixture"), "registry");
-                var p = HostProfiles.Prepare(root, hostInstall, new NetworkPort[0]);
+                var p = HostProfiles.Prepare(root, hostInstall, Array.Empty<NetworkPort>());
                 DateTime clock = new DateTime(2026, 11, 24, 10, 0, 0, DateTimeKind.Utc); HostController.UtcNow = () => clock;
                 bool ready = false; HostController.WebReady = port => ready; HostController.ListenerProcess = port => 0;
-                ProcessInfo[] processes = new ProcessInfo[0]; int launches = 0;
+                ProcessInfo[] processes = Array.Empty<ProcessInfo>(); int launches = 0;
                 var release = new ManualResetEvent(true);
                 var host = new HostController(p, 7, () => processes, () => {
                     launches++; int pid = 40 + launches; long ticks = clock.Ticks + launches;
@@ -168,7 +168,7 @@ static class SignInTests
                 var rebuilt = new HostController(p, 7, () => processes, () => { throw new Exception("must not launch"); });
                 var left = rebuilt.GetStatus();
                 Assert(left.State == HostState.Error && LauncherPolicy.CanStartHost(left, true), "leftover stalled host made the status unknown: " + left.State);
-                processes = new ProcessInfo[0]; ready = false;
+                processes = Array.Empty<ProcessInfo>(); ready = false;
                 Assert(host.GetStatus().State == HostState.Stopped, "host that exited not reported as off");
                 // A host that never opens its web page also stops blocking Start eventually.
                 processes = new[] { new ProcessInfo(7, exe, false, 90, clock.Ticks, null) };

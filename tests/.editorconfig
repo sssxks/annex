@@ -1,0 +1,6 @@
+[*.cs]
+# Test suite lives in the global namespace, uses Exception in its Assert helper, and defines COM/dynamic test doubles.
+dotnet_diagnostic.CA1050.severity = none
+dotnet_diagnostic.CA1822.severity = none
+dotnet_diagnostic.CA2201.severity = none
+dotnet_diagnostic.MA0047.severity = none

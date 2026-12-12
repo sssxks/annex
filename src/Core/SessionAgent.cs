@@ -53,13 +53,13 @@ namespace Annex.Core
     static class PipeProtocol
     {
         const int MaxFrame = 4096;
-        static readonly Encoding utf8 = new UTF8Encoding(false, true);
+        static readonly UTF8Encoding utf8 = new UTF8Encoding(false, true);
         static void Wait(Task operation, Stream stream, int remaining)
         {
             try {
                 if (remaining <= 0 || !operation.Wait(remaining)) {
                     stream.Dispose();
-                    operation.ContinueWith(t => GC.KeepAlive(t.Exception), TaskContinuationOptions.OnlyOnFaulted);
+                    _ = operation.ContinueWith(t => GC.KeepAlive(t.Exception), TaskContinuationOptions.OnlyOnFaulted);
                     throw new TimeoutException("The Annex helper did not respond in time.");
                 }
             }

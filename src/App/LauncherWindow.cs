@@ -980,7 +980,7 @@ namespace Annex.App
         public void SetDiscovery(AgentReply reply)
         {
             hostEntries.Clear();
-            foreach (AgentHost item in reply.Hosts ?? new AgentHost[0]) {
+            foreach (AgentHost item in reply.Hosts ?? Array.Empty<AgentHost>()) {
                 if (item.Name == "VibePollo" && item.Id != reply.SelectionId) continue;
                 hostEntries.Add(new HostEntry {
                     Id = item.Id,
@@ -1284,7 +1284,7 @@ namespace Annex.App
             }
         }
 
-        bool IsProcessForeground()
+        static bool IsProcessForeground()
         {
             IntPtr fg = Win32.GetForegroundWindow();
             if (fg == IntPtr.Zero) return false;
@@ -1609,7 +1609,7 @@ namespace Annex.App
         void ApplyAspectSizing(ref Message m)
         {
             if (isFullscreen || parkedInTray || aspectRatio <= 0.1) return;
-            RECT rc = (RECT)Marshal.PtrToStructure(m.LParam, typeof(RECT));
+            RECT rc = Marshal.PtrToStructure<RECT>(m.LParam);
             int edge = (int)(m.WParam.ToInt64() & 0xFFFF);
             int w = Math.Max(MinimumSize.Width, rc.Right - rc.Left);
             int h = Math.Max(MinimumSize.Height, rc.Bottom - rc.Top);
@@ -1714,7 +1714,7 @@ namespace Annex.App
                     float s = newDpi / 96f;
                     MinimumSize = ScaledMinimumSize(s, aspectRatio);
                     if (!isFullscreen && !parkedInTray && m.LParam != IntPtr.Zero) {
-                        RECT suggested = (RECT)Marshal.PtrToStructure(m.LParam, typeof(RECT));
+                        RECT suggested = Marshal.PtrToStructure<RECT>(m.LParam);
                         int w = Math.Max(MinimumSize.Width, suggested.Right - suggested.Left);
                         int h = Math.Max(MinimumSize.Height, (int)Math.Round(w / aspectRatio));
                         Bounds = new Rectangle(suggested.Left, suggested.Top, w, h);

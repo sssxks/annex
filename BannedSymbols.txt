@@ -1,0 +1,3 @@
+M:System.IntPtr.ToInt32;IntPtr.ToInt32() throws OverflowException on x64 for negative coordinates or high-bit handles; use ToInt64() or Win32.PointFromLParam.
+M:System.UIntPtr.ToUInt32;UIntPtr.ToUInt32() throws OverflowException on x64; use ToUInt64().
+P:System.Environment.TickCount;Environment.TickCount wraps after 49.7 days; use System.Diagnostics.Stopwatch.

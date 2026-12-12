@@ -13,7 +13,7 @@ static class AgentMessageTests
     static bool Refused(Action action) { try { action(); return false; } catch (InvalidDataException) { return true; } }
     sealed class Source : IHostDiscoverySource {
         public HostCandidate Candidate; public string Version = "2026.914.233613"; public bool Fail;
-        public System.Collections.Generic.IEnumerable<HostCandidate> Candidates(string root) { if (Fail) throw new IOException("fixture discovery failed"); return Candidate == null ? new HostCandidate[0] : new[] { Candidate }; }
+        public System.Collections.Generic.IEnumerable<HostCandidate> Candidates(string root) { if (Fail) throw new IOException("fixture discovery failed"); return Candidate == null ? Array.Empty<HostCandidate>() : new[] { Candidate }; }
         public bool Exists(string path) { return Candidate != null && File.Exists(path); }
         public HostFileMetadata Inspect(string path) { return new HostFileMetadata("Sunshine", "Sunshine", Version, Version); }
     }
@@ -38,11 +38,11 @@ static class AgentMessageTests
             string root = Path.Combine(Path.GetTempPath(), "annex-agent-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
             try {
                 var source = new Source(); int launches = 0;
-                var service = new AgentService(root, 7, source, path => new ProcessInfo[0], profile => { launches++; throw new IOException("fixture"); }, () => true);
+                var service = new AgentService(root, 7, source, path => Array.Empty<ProcessInfo>(), profile => { launches++; throw new IOException("fixture"); }, () => true);
                 Assert(service.Handle(new AgentRequest { Command = "STATUS" }).Status.State == HostState.Missing, "missing host became missing helper");
                 string exe = Path.Combine(root, "sunshine.exe"); File.WriteAllText(exe, "fixture"); source.Candidate = new HostCandidate(exe, HostKind.Sunshine, "registry");
                 var reply = service.Handle(new AgentRequest { Command = "STATUS" }); Assert(reply.Status.State == HostState.Stopped && reply.SelectionId.Length == 64, "newly installed host ignored");
-                var restarted = new AgentService(root, 7, source, path => new ProcessInfo[0], profile => { launches++; throw new IOException("fixture"); }, () => true);
+                var restarted = new AgentService(root, 7, source, path => Array.Empty<ProcessInfo>(), profile => { launches++; throw new IOException("fixture"); }, () => true);
                 Assert(restarted.Handle(new AgentRequest { Command = "START_HOST", SelectionId = reply.SelectionId }).Diagnostic.Contains("changed"), "old helper selection accepted");
                 source.Version = "2027.1"; var replaced = service.Handle(new AgentRequest { Command = "START_HOST", SelectionId = reply.SelectionId });
                 Assert(launches == 0 && replaced.Diagnostic.Contains("changed"), "replacement launched under old approval");
@@ -54,7 +54,7 @@ static class AgentMessageTests
             try {
                 string exe = Path.Combine(root, "sunshine.exe"); File.WriteAllText(exe, "fixture");
                 var source = new Source { Candidate = new HostCandidate(exe, HostKind.VibePollo, "known") };
-                var service = new AgentService(root, 7, source, path => new ProcessInfo[0], profile => { throw new Exception("must not launch"); }, () => true);
+                var service = new AgentService(root, 7, source, path => Array.Empty<ProcessInfo>(), profile => { throw new Exception("must not launch"); }, () => true);
                 var reply = service.Handle(new AgentRequest { Command = "STATUS" });
                 var decoded = AgentCodec.DecodeReply(AgentCodec.Encode(reply));
                 Assert(decoded.Status.State == HostState.Missing, "lone VibePollo not reported as no usable host: " + decoded.Status.State);
@@ -63,7 +63,7 @@ static class AgentMessageTests
         check("helper launch boundary refuses a non-child context", delegate {
             string root = Path.Combine(Path.GetTempPath(), "annex-agent-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
             try { string exe = Path.Combine(root, "sunshine.exe"); File.WriteAllText(exe, "fixture"); var source = new Source { Candidate = new HostCandidate(exe, HostKind.Sunshine, "registry") }; int launches = 0;
-                var service = new AgentService(root, 7, source, path => new ProcessInfo[0], profile => { launches++; throw new Exception("must not launch"); }, () => false);
+                var service = new AgentService(root, 7, source, path => Array.Empty<ProcessInfo>(), profile => { launches++; throw new Exception("must not launch"); }, () => false);
                 var status = service.Handle(new AgentRequest { Command = "STATUS" }); var result = service.Handle(new AgentRequest { Command = "START_HOST", SelectionId = status.SelectionId }); Assert(result.Status.State == HostState.Unavailable && launches == 0, "non-child start authorized");
             } finally { Directory.Delete(root, true); }
         });
@@ -71,7 +71,7 @@ static class AgentMessageTests
             string root = Path.Combine(Path.GetTempPath(), "annex-review-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
             try {
                 string exe = Path.Combine(root, "sunshine.exe"); File.WriteAllText(exe, "fixture"); var source = new Source { Candidate = new HostCandidate(exe, HostKind.Sunshine, "registry") }; int starts = 0;
-                var service = new AgentService(root, 7, source, path => new ProcessInfo[0], profile => { Interlocked.Increment(ref starts); throw new IOException("fixture launch"); }, () => true);
+                var service = new AgentService(root, 7, source, path => Array.Empty<ProcessInfo>(), profile => { Interlocked.Increment(ref starts); throw new IOException("fixture launch"); }, () => true);
                 var before = service.Handle(new AgentRequest { Command = "STATUS" }); string config = Directory.GetFiles(Path.Combine(root, "Hosts"), "sunshine.conf", SearchOption.AllDirectories).Single();
                 File.WriteAllText(config, "port = 49099\ncapture = wgc\n");
                 var after = service.Handle(new AgentRequest { Command = "START_HOST", SelectionId = before.SelectionId });
@@ -84,7 +84,7 @@ static class AgentMessageTests
                 AgentService service = null;
                 try {
                     string exe = Path.Combine(root, "sunshine.exe"); File.WriteAllText(exe, "fixture"); var source = new Source { Candidate = new HostCandidate(exe, HostKind.Sunshine, "registry") }; int starts = 0;
-                    service = new AgentService(root, 7, source, path => new ProcessInfo[0], profile => { Interlocked.Increment(ref starts); entered.Set(); release.WaitOne(); return new HostLaunchReceipt(42, 123, profile.Identity); }, () => true);
+                    service = new AgentService(root, 7, source, path => Array.Empty<ProcessInfo>(), profile => { Interlocked.Increment(ref starts); entered.Set(); release.WaitOne(); return new HostLaunchReceipt(42, 123, profile.Identity); }, () => true);
                     var before = service.Handle(new AgentRequest { Command = "STATUS" }); service.Handle(new AgentRequest { Command = "START_HOST", SelectionId = before.SelectionId }); Assert(entered.WaitOne(3000), "fixture launch not entered");
                     string config = Directory.GetFiles(Path.Combine(root, "Hosts"), "sunshine.conf", SearchOption.AllDirectories).Single(); File.WriteAllText(config, "port = 49199\ncapture = wgc\n");
                     var refresh = service.Handle(new AgentRequest { Command = "STATUS" }); Assert(refresh.Status.State == HostState.Starting, "refresh lost pending launch ownership");
@@ -94,7 +94,7 @@ static class AgentMessageTests
             }
         });
         check("helper discovery failure remains unknown rather than confirmed host absence", delegate {
-            var service = new AgentService(Path.GetTempPath(), 7, new Source { Fail = true }, path => new ProcessInfo[0], profile => { throw new Exception("must not launch"); }, () => true);
+            var service = new AgentService(Path.GetTempPath(), 7, new Source { Fail = true }, path => Array.Empty<ProcessInfo>(), profile => { throw new Exception("must not launch"); }, () => true);
             var reply = service.Handle(new AgentRequest { Command = "STATUS" }); Assert(reply.Status.State == HostState.Unknown && reply.Diagnostic.Contains("fixture discovery failed"), "failed inspection labeled no host");
         });
         check("helper persists none host selection and refuses START_HOST for none", delegate {
@@ -102,7 +102,7 @@ static class AgentMessageTests
             try {
                 string exe = Path.Combine(root, "sunshine.exe"); File.WriteAllText(exe, "fixture");
                 var source = new Source { Candidate = new HostCandidate(exe, HostKind.Sunshine, "registry") };
-                var service = new AgentService(root, 7, source, path => new ProcessInfo[0], profile => { throw new Exception("must not launch"); }, () => true);
+                var service = new AgentService(root, 7, source, path => Array.Empty<ProcessInfo>(), profile => { throw new Exception("must not launch"); }, () => true);
                 var selected = service.Handle(new AgentRequest { Command = "SELECT_HOST", SelectionId = HostSelection.NoneId });
                 var decoded = AgentCodec.DecodeReply(AgentCodec.Encode(selected));
                 Assert(decoded.SelectionId == HostSelection.NoneId && decoded.Hosts.Length == 1, "none selection did not round-trip");

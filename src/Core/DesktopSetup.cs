@@ -158,7 +158,7 @@ namespace Annex.Core
             var serializer = new System.Web.Script.Serialization.JavaScriptSerializer();
             Dictionary<string, object> state = null;
             if (File.Exists(path)) state = serializer.DeserializeObject(File.ReadAllText(path)) as Dictionary<string, object>;
-            if (state == null) state = new Dictionary<string, object>();
+            if (state == null) state = new Dictionary<string, object>(StringComparer.Ordinal);
             bool changed = false;
             foreach (var original in originals) if (!state.ContainsKey(original.Key)) { state[original.Key] = original.Value(); changed = true; }
             if (changed) File.WriteAllText(path, serializer.Serialize(state), new UTF8Encoding(false));
@@ -166,7 +166,7 @@ namespace Annex.Core
         public static IDictionary<string, Func<object>> NativeOriginals()
         {
             const string ts = @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Terminal Server";
-            return new Dictionary<string, Func<object>> {
+            return new Dictionary<string, Func<object>>(StringComparer.Ordinal) {
                 { "fDenyTSConnections", () => Registry.GetValue(ts, "fDenyTSConnections", null) },
                 { "DWMFRAMEINTERVAL", () => Registry.GetValue(ts + @"\WinStations", "DWMFRAMEINTERVAL", null) },
                 { "SuppressWhenMinimized", () => Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Terminal Server Client", "RemoteDesktop_SuppressWhenMinimized", null) },

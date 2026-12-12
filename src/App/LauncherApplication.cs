@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -18,7 +19,7 @@ namespace Annex.App
         readonly SessionRequestGate requests = new SessionRequestGate();
         readonly HostAutoStartPolicy autoStart = new HostAutoStartPolicy();
         readonly AgentRpcQueue rpc = new AgentRpcQueue();
-        readonly System.Collections.Generic.Dictionary<string, string> preconnectHostIds = new System.Collections.Generic.Dictionary<string, string>();
+        readonly System.Collections.Generic.Dictionary<string, string> preconnectHostIds = new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal);
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly Timer timer = new Timer { Interval = 2000 };
         // Cheap 250 ms check of the viewer state only, so a dropped desktop is covered before the RDP control paints white.
@@ -37,8 +38,8 @@ namespace Annex.App
         string password;
         string graphicsNotice;
         string selection = "";
-        AgentHost[] knownHosts = new AgentHost[0];
-        AgentApp[] knownApps = new AgentApp[0];
+        AgentHost[] knownHosts = Array.Empty<AgentHost>();
+        AgentApp[] knownApps = Array.Empty<AgentApp>();
         AppWindow appWindow;
         bool explicitExit, settingUp, installing, loginComplete, trayBalloonShown;
         HostSnapshot host = new HostSnapshot(HostState.Waiting, "Start the Annex desktop to check its Sunshine instance.", 0);
@@ -53,7 +54,7 @@ namespace Annex.App
             public ModalScope(LauncherApplication app) { this.app = app; app.modalDepth++; }
             public void Dispose() { if (!disposed) { disposed = true; app.modalDepth--; } }
         }
-        IDisposable EnterModal() { return new ModalScope(this); }
+        ModalScope EnterModal() { return new ModalScope(this); }
 
         public LauncherApplication(string baseDirectory)
         {
@@ -252,7 +253,7 @@ namespace Annex.App
             try {
                 const string key = @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion";
                 string build = Microsoft.Win32.Registry.GetValue(key, "CurrentBuild", "") as string ?? "";
-                int number; int.TryParse(build, out number);
+                int number; int.TryParse(build, NumberStyles.Integer, CultureInfo.InvariantCulture, out number);
                 return "Windows " + (number >= 22000 ? "11" : "10") + " " + Microsoft.Win32.Registry.GetValue(key, "EditionID", "") + " " + Microsoft.Win32.Registry.GetValue(key, "DisplayVersion", "") + " build " + build + "." + Microsoft.Win32.Registry.GetValue(key, "UBR", "");
             } catch (Exception) { return Environment.OSVersion.VersionString; }
         }
@@ -713,7 +714,7 @@ namespace Annex.App
                             ApplyHostReply(op.Request, reply, target);
                             break;
                         case AgentOpKind.QuickAppsRefresh:
-                            knownApps = reply.Apps ?? new AgentApp[0];
+                            knownApps = reply.Apps ?? Array.Empty<AgentApp>();
                             window.SetQuickApps(knownApps, reply.Status.State == HostState.Unavailable ? reply.Status.Message : reply.Diagnostic);
                             break;
                         case AgentOpKind.QuickAppLaunch:
@@ -742,13 +743,13 @@ namespace Annex.App
                             if (!AgentStarting) window.SetNotice("Host check failed: " + ex.Message);
                             break;
                         case AgentOpKind.QuickAppsRefresh:
-                            if (knownApps.Length == 0) window.SetQuickApps(new AgentApp[0], ex.Message);
+                            if (knownApps.Length == 0) window.SetQuickApps(Array.Empty<AgentApp>(), ex.Message);
                             break;
                         case AgentOpKind.QuickAppLaunch:
                             window.SetNotice("Could not launch app: " + ex.Message);
                             break;
                         case AgentOpKind.AppPicker:
-                            if (picker != null && !picker.IsDisposed) picker.SetApps(new AgentApp[0], ex.Message);
+                            if (picker != null && !picker.IsDisposed) picker.SetApps(Array.Empty<AgentApp>(), ex.Message);
                             break;
                     }
                 }
@@ -770,7 +771,7 @@ namespace Annex.App
             if (agentDown && string.IsNullOrEmpty(result.SelectionId) && !string.IsNullOrEmpty(selection))
                 result.SelectionId = selection;
             selection = result.SelectionId; requests.Select(selection);
-            knownHosts = result.Hosts ?? new AgentHost[0];
+            knownHosts = result.Hosts ?? Array.Empty<AgentHost>();
             var live = phase as SessionPhase.Connected;
             if (live != null && selection == HostSelection.NoneId && result.Status.State != HostState.Unavailable)
                 live.SyncedNoneChild = requestedChild;
@@ -867,7 +868,7 @@ namespace Annex.App
                         try { process.Start(); started = true; process.BeginOutputReadLine(); process.BeginErrorReadLine(); }
                         catch (Exception ex) { progress.Finish(false, "Could not start PowerShell: " + ex.Message); return; }
                         finished = Task.Run(() => { process.WaitForExit(); return process.ExitCode; });
-                        finished.ContinueWith(t => {
+                        _ = finished.ContinueWith(t => {
                             bool faulted = t.IsFaulted;
                             bool taskCanceled = t.IsCanceled;
                             int exitCode = (!faulted && !taskCanceled) ? t.Result : -1;
@@ -952,7 +953,7 @@ namespace Annex.App
         {
             if (phase.IsEnding || !StillConnected(ActiveChild)) return;
             if (knownApps.Length > 0) window.SetQuickApps(knownApps, "");
-            else window.SetQuickApps(new AgentApp[0], "Loading apps...");
+            else window.SetQuickApps(Array.Empty<AgentApp>(), "Loading apps...");
             DispatchAgent(AgentOperation.QuickAppsRefresh());
         }
         void LaunchQuickApp(string appId)
@@ -1027,7 +1028,7 @@ namespace Annex.App
         {
             if (phase.IsEnding || phase.Kind == PhaseKind.Prompting || modalDepth > 0) return;
             uint liveChild = StillConnected(ActiveChild) ? ActiveChild : 0;
-            UserChildSession[] orphans = liveChild != 0 ? new UserChildSession[0] : Program.FindUserChildSessions();
+            UserChildSession[] orphans = liveChild != 0 ? Array.Empty<UserChildSession>() : Program.FindUserChildSessions();
             if (liveChild == 0 && orphans.Length == 0) return;
             var approval = liveChild != 0 ? new SessionConfirmation(requests, liveChild) : null;
             if (liveChild != 0 && !approval.CanProceed(liveChild)) return;

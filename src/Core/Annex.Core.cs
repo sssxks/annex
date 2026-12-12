@@ -23,7 +23,7 @@ namespace Annex.Core
         public DisplaySettings WithResolution(int width, int height)
         {
             if (width < 200 || width > 8192 || height < 200 || height > 8192)
-                throw new ArgumentOutOfRangeException("width");
+                throw new ArgumentOutOfRangeException(nameof(width));
             return new DisplaySettings(width, height, Scale);
         }
 
@@ -227,7 +227,7 @@ namespace Annex.Core
         public static bool AppendIfMissing(string path, int width, int height, string tag = "")
         {
             if (width < MinDimension || width > MaxDimension || height < MinDimension || height > MaxDimension)
-                throw new ArgumentOutOfRangeException("width");
+                throw new ArgumentOutOfRangeException(nameof(width));
             EnsureFile(path);
             string existing = File.ReadAllText(path, Encoding.UTF8);
             ResolutionPreset[] current = Parse(existing);

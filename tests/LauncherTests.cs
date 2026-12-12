@@ -5,7 +5,7 @@ using Annex.Core;
 using Annex.Hud;
 using Annex.App;
 
-static class LauncherTests
+public static class LauncherTests
 {
     static Button FindButton(Control parent, string name)
     {
@@ -75,9 +75,9 @@ static class LauncherTests
             Assert(LauncherPolicy.ForSession(new HostSnapshot(HostState.Running, "old child", 48989), 7, 0).State == HostState.Waiting, "disconnect kept stale child state");
         });
         check("preconnect discovery distinguishes failed scan and clean host absence", delegate {
-            var failed = new HostDiscoveryResult { Installations = new HostInstallation[0], Diagnostics = new[] { "inspection denied" } };
+            var failed = new HostDiscoveryResult { Installations = Array.Empty<HostInstallation>(), Diagnostics = new[] { "inspection denied" } };
             Assert(LauncherPolicy.DiscoverySnapshot(failed, false).State == HostState.Unknown, "failed scan appears absent");
-            failed.Diagnostics = new string[0]; Assert(LauncherPolicy.DiscoverySnapshot(failed, false).State == HostState.Missing, "clean empty scan not reported");
+            failed.Diagnostics = Array.Empty<string>(); Assert(LauncherPolicy.DiscoverySnapshot(failed, false).State == HostState.Missing, "clean empty scan not reported");
         });
         check("web UI feedback names the host generically across provider selections", delegate {
             foreach (bool copied in new[] { true, false }) { string text = LauncherPolicy.SettingsFeedback(copied); Assert(text.Contains("Host web UI") && !text.Contains("Sunshine"), "provider-specific feedback mislabeled another host"); }
@@ -287,7 +287,7 @@ static class LauncherTests
             using (var form = LauncherPreview.Create(HostState.Running)) {
                 var steps = FindSteps(form);
                 Assert(steps.Text.Contains("\r\n\r\n2.") && steps.Text.Contains("\r\n\r\n4.") && steps.AccessibleDescription == steps.Text, "accessible pairing text merges the numbered steps");
-                Assert(steps.Steps.Length == 4 && !steps.Steps[1].StartsWith("2."), "steps were not split into numbered cards");
+                Assert(steps.Steps.Length == 4 && !steps.Steps[1].StartsWith("2.", StringComparison.Ordinal), "steps were not split into numbered cards");
             }
         });
         check("RdpBox EnsureOcx creates non-null ActiveX instance and fills workspace on reveal without manual resize", delegate {
@@ -687,7 +687,7 @@ static class LauncherTests
                     "subsequent UpdateActions overwrote custom guidance title or subtitle");
 
                 form.ShowGuidance("Account locked for now", new string('x', 350));
-                Assert(form.StageTitleText == "Account locked for now" && form.StageSubtitleText.Length <= 280 && form.StageSubtitleText.EndsWith("..."),
+                Assert(form.StageTitleText == "Account locked for now" && form.StageSubtitleText.Length <= 280 && form.StageSubtitleText.EndsWith("...", StringComparison.Ordinal),
                     "oversized guidance text was not capped cleanly: len=" + form.StageSubtitleText.Length);
             }
         });

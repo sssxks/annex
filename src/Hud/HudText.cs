@@ -33,7 +33,7 @@ namespace Annex.Hud
     // StringFormat.GenericTypographic so HUD text matches CSS 1:1.
     static class HudFonts
     {
-        static readonly Dictionary<string, Font> cache = new Dictionary<string, Font>();
+        static readonly Dictionary<string, Font> cache = new Dictionary<string, Font>(StringComparer.Ordinal);
         public static readonly string UiFamily = PickInstalled("Segoe UI Variable Text", "Segoe UI");
         public static readonly string DisplayFamily = PickInstalled("Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI");
         static readonly string semiboldFamily = PickInstalled("Segoe UI Variable Text Semibold", "Segoe UI Semibold", "Segoe UI");
@@ -149,7 +149,7 @@ namespace Annex.Hud
                 hdc = CreateCompatibleDC(IntPtr.Zero);
                 if (hdc == IntPtr.Zero) throw new InvalidOperationException("CreateCompatibleDC failed.");
                 var bmi = new BITMAPINFOHEADER {
-                    biSize = (uint)Marshal.SizeOf(typeof(BITMAPINFOHEADER)),
+                    biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>(),
                     biWidth = Width,
                     biHeight = -Height, // top-down matching GDI+ Format32bppPArgb scanline order
                     biPlanes = 1,
@@ -357,7 +357,7 @@ namespace Annex.Hud
         static ID2D1Factory d2dFactory;
         static IDWriteFactory dwFactory;
         static ID2D1DCRenderTarget dcTarget;
-        static readonly Dictionary<string, IntPtr> formatCache = new Dictionary<string, IntPtr>();
+        static readonly Dictionary<string, IntPtr> formatCache = new Dictionary<string, IntPtr>(StringComparer.Ordinal);
         static readonly Dictionary<int, IntPtr> brushCache = new Dictionary<int, IntPtr>();
 
         static void ReleaseCom<T>(ref T rcw) where T : class

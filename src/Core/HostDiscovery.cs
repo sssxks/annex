@@ -129,7 +129,7 @@ namespace Annex.Core
             if (rememberedId == NoneId)
                 return new HostSelectionChoice { Selected = null, RequiresChoice = false, IsNone = true };
             // VibePollo can't run a second instance inside Annex (it is usually the main host), so it is never chosen.
-            candidates = (candidates ?? new HostInstallation[0]).Where(Usable).ToArray();
+            candidates = (candidates ?? Array.Empty<HostInstallation>()).Where(Usable).ToArray();
             HostInstallation selected = candidates.FirstOrDefault(h => h.Id == rememberedId) ?? candidates.FirstOrDefault(h => h.Id == runningChildId) ?? candidates.FirstOrDefault(h => h.IsManaged);
             if (selected == null && candidates.Length == 1) selected = candidates[0];
             return new HostSelectionChoice { Selected = selected, RequiresChoice = selected == null && candidates.Length > 1 };

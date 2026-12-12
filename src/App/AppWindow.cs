@@ -25,7 +25,7 @@ namespace Annex.App
         readonly Label detail;
         readonly TextBox search;
         readonly Dictionary<string, Bitmap> icons = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
-        AgentApp[] apps = new AgentApp[0];
+        AgentApp[] apps = Array.Empty<AgentApp>();
         int hover = -1;
         bool available = true, appsLoaded, fontsDisposed;
         public event Action<string> LaunchRequested; public event EventHandler BrowseRequested, RefreshRequested;
@@ -143,7 +143,7 @@ namespace Annex.App
             Shown += delegate { search.Focus(); };
         }
 
-        AnnexButton MakeButton(string text, ButtonKind kind, float scale, EventHandler click)
+        static AnnexButton MakeButton(string text, ButtonKind kind, float scale, EventHandler click)
         {
             var button = new AnnexButton {
                 Text = text, AccessibleName = text, Kind = kind, AutoSize = true,
@@ -173,7 +173,7 @@ namespace Annex.App
                     float newScale = newDpi / 96f;
                     MinimumSize = new Size(S(480, newScale), S(440, newScale));
                     if (m.LParam != IntPtr.Zero) {
-                        var suggested = (Win32.RECT)Marshal.PtrToStructure(m.LParam, typeof(Win32.RECT));
+                        var suggested = Marshal.PtrToStructure<Win32.RECT>(m.LParam);
                         int w = Math.Max(MinimumSize.Width, suggested.Right - suggested.Left);
                         int h = Math.Max(MinimumSize.Height, suggested.Bottom - suggested.Top);
                         Bounds = new Rectangle(suggested.Left, suggested.Top, w, h);
@@ -255,7 +255,7 @@ namespace Annex.App
             if (e.Index < 0 || e.Index >= list.Items.Count) return;
             var app = (AgentApp)list.Items[e.Index];
             float s = Theme.Scale(this);
-            bool selected = (e.State & DrawItemState.Selected) != 0;
+            bool selected = (e.State & DrawItemState.Selected) != DrawItemState.None;
             var card = new RectangleF(e.Bounds.X + 0.5f, e.Bounds.Y + 2.5f, e.Bounds.Width - 2f, e.Bounds.Height - 5f);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             if (selected || e.Index == hover)
@@ -298,7 +298,7 @@ namespace Annex.App
         public void SetApps(AgentApp[] value, string message)
         {
             appsLoaded = true;
-            apps = (value ?? new AgentApp[0]).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+            apps = (value ?? Array.Empty<AgentApp>()).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
             Filter();
             if (!string.IsNullOrEmpty(message)) detail.Text = message;
             else if (apps.Length == 0) detail.Text = "No apps found. Browse to an installed app or game EXE.";

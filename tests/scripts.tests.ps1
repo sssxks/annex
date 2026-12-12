@@ -91,6 +91,10 @@ try {
         $copy = Join-Path $fixture 'broken project'
         New-Item -ItemType Directory -Path (Join-Path $copy 'scripts'), (Join-Path $copy 'src') | Out-Null
         Copy-Item -LiteralPath $build -Destination (Join-Path $copy 'scripts\build.ps1')
+        foreach ($projFile in @('Annex.csproj', 'Directory.Build.props', '.editorconfig')) {
+            $srcFile = Join-Path $root $projFile
+            if (Test-Path -LiteralPath $srcFile -PathType Leaf) { Copy-Item -LiteralPath $srcFile -Destination (Join-Path $copy $projFile) }
+        }
         Set-Content -LiteralPath (Join-Path $copy 'src\Broken.cs') -Value 'this is not valid C#;'
         $output = Join-Path $copy 'Annex.exe'
         [IO.File]::WriteAllText($output, 'previous working launcher')

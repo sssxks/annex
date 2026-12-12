@@ -1,4 +1,6 @@
 # build artifacts / local runtime state
+bin/
+obj/
 *.exe
 *.log
 *.marker

@@ -13,7 +13,7 @@ static class DesktopSetupTests
     {
         public bool Enabled = true, FailRegistry;
         public string Registered;
-        public readonly Dictionary<string, int> Registry = new Dictionary<string, int>();
+        public readonly Dictionary<string, int> Registry = new Dictionary<string, int>(StringComparer.Ordinal);
         public bool EnableChildSessions() { return Enabled; }
         public void WriteRegistryDword(string path, string name, int value) {
             if (FailRegistry) throw new IOException("fixture registry failure");

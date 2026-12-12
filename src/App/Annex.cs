@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -15,6 +16,7 @@ using Annex.Hud;
 [assembly: AssemblyTitle("Annex")]
 [assembly: AssemblyProduct("Annex")]
 [assembly: AssemblyDescription("Annex")]
+[assembly: InternalsVisibleTo("Annex.Tests")]
 
 namespace Annex.App
 {
@@ -398,9 +400,9 @@ namespace Annex.App
                 uint current = (uint)NativeProcess.CurrentSession();
                 uint console = Win32.WTSGetActiveConsoleSessionId();
                 string expectedUser = Environment.UserName;
-                int stride = Marshal.SizeOf(typeof(Win32.WTS_SESSION_INFO));
+                int stride = Marshal.SizeOf<Win32.WTS_SESSION_INFO>();
                 for (int i = 0; i < count; i++) {
-                    var info = (Win32.WTS_SESSION_INFO)Marshal.PtrToStructure(IntPtr.Add(sessions, i * stride), typeof(Win32.WTS_SESSION_INFO));
+                    var info = Marshal.PtrToStructure<Win32.WTS_SESSION_INFO>(IntPtr.Add(sessions, i * stride));
                     if (!PeerIdentity.IsTarget(info.SessionId, current, console)) continue;
                     IntPtr buffer; uint bytes;
                     if (!Win32.WTSQuerySessionInformation(IntPtr.Zero, info.SessionId, 5 /* WTSUserName */, out buffer, out bytes)) continue;
@@ -646,7 +648,7 @@ namespace Annex.App
             try {
                 IntPtr buffer;
                 if (NetUserGetInfo(null, Environment.UserName, 24, out buffer) == 0) {
-                    try { var info = (USER_INFO_24)Marshal.PtrToStructure(buffer, typeof(USER_INFO_24)); microsoft = info.InternetIdentity; principal = info.Principal; }
+                    try { var info = Marshal.PtrToStructure<USER_INFO_24>(buffer); microsoft = info.InternetIdentity; principal = info.Principal; }
                     finally { NetApiBufferFree(buffer); }
                 }
             } catch (Exception ex) { AppLog.Write("account type: " + ex.Message); }

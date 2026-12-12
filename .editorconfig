@@ -8,14 +8,14 @@ indent_size = 4
 insert_final_newline = true
 trim_trailing_whitespace = true
 
-[*.{yml,yaml,json}]
+[*.{yml,yaml,json,csproj,props,targets,xml}]
 indent_size = 2
 
 [*.md]
 trim_trailing_whitespace = false
 
 [*.cs]
-# Formatting & style aligned with .NET Framework 4.x (C# 5) codebase
+# Formatting & style
 csharp_new_line_before_open_brace = types, methods, properties, accessors
 csharp_indent_case_contents = true
 csharp_indent_switch_labels = true
@@ -24,3 +24,17 @@ dotnet_sort_system_directives_first = true
 csharp_style_var_for_built_in_types = false:suggestion
 csharp_style_var_when_type_is_apparent = true:suggestion
 csharp_style_var_elsewhere = false:suggestion
+
+# Roslyn & Meziantou analyzer tuning for Annex (WinForms + Win32 desktop app on net48)
+dotnet_diagnostic.CA1016.severity = none  # AssemblyVersion is not tracked in source
+dotnet_diagnostic.CA1806.severity = none  # Best-effort Win32/DWM P/Invoke return codes
+dotnet_diagnostic.CA1838.severity = none  # StringBuilder is standard for net48 P/Invokes
+dotnet_diagnostic.CA1861.severity = none  # Cold-path constant array arguments
+dotnet_diagnostic.MA0004.severity = none  # WinForms app relies on SynchronizationContext (not ConfigureAwait(false))
+dotnet_diagnostic.MA0006.severity = none  # C# string == is already ordinal
+dotnet_diagnostic.MA0008.severity = none  # Plain managed value types do not need explicit StructLayout
+dotnet_diagnostic.MA0023.severity = none  # RegexOptions.ExplicitCapture style preference
+dotnet_diagnostic.MA0046.severity = none  # Action / Action<T> events are idiomatic in this codebase
+dotnet_diagnostic.MA0048.severity = none  # Related types are grouped in module files
+dotnet_diagnostic.MA0051.severity = none  # Arbitrary 60-line method length limit
+dotnet_diagnostic.MA0055.severity = none  # Finalizers are required for native GDI handle cleanup (HudCanvas)

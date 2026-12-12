@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.Windows.Forms;
 using Annex.Hud;
 
@@ -134,7 +135,7 @@ namespace Annex.App
                 case "PROGRESS": {
                     int split = text.IndexOf(' ');
                     int pct;
-                    if (split > 0 && int.TryParse(text.Substring(0, split), out pct)) {
+                    if (split > 0 && int.TryParse(text.Substring(0, split), NumberStyles.Integer, CultureInfo.InvariantCulture, out pct)) {
                         bar.Value = pct;
                         detail.Text = pct + "%   " + text.Substring(split + 1);
                     }

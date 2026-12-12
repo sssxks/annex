@@ -248,7 +248,7 @@ namespace Annex.Core
 
         public bool TryBegin(AgentOperation op)
         {
-            if (op == null) throw new ArgumentNullException("op");
+            if (op == null) throw new ArgumentNullException(nameof(op));
             if (active == null) { active = op; return true; }
             // Never overwrite an already-queued explicit user action with a quiet poll/refresh.
             if (!op.Quiet || (queued == null && op.Kind == AgentOpKind.QuickAppsRefresh))

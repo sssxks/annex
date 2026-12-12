@@ -122,7 +122,7 @@ static class RegressionTests
             }
         });
         Check("clearing custom scale restores original RDP settings on reconnect", delegate {
-            var properties = new Dictionary<string, object> {
+            var properties = new Dictionary<string, object>(StringComparer.Ordinal) {
                 { "DesktopScaleFactor", (uint)150 }, { "DeviceScaleFactor", (uint)140 }
             };
             Type type = RequiredType("RdpScaleSettings");
@@ -139,7 +139,7 @@ static class RegressionTests
                 "previous scale override leaked into the next connection");
         });
         Check("partly failed scale override can be restored", delegate {
-            var properties = new Dictionary<string, object> {
+            var properties = new Dictionary<string, object>(StringComparer.Ordinal) {
                 { "DesktopScaleFactor", (uint)100 }, { "DeviceScaleFactor", (uint)100 }
             };
             bool failOnce = true;

@@ -100,7 +100,7 @@ namespace Annex.Core
         public static Func<DateTime> UtcNow = () => DateTime.UtcNow;
         const string StalledMessage = "Sunshine stopped answering. This happens after Apply or Restart on its web page: Sunshine only comes back by itself when it runs as a Windows service. Choose Start to run it again.";
         // Shared by every controller in this helper, so a rebuilt controller (after a settings save) still knows them.
-        static readonly Dictionary<string, ProcessInfo> stalled = new Dictionary<string, ProcessInfo>();
+        static readonly Dictionary<string, ProcessInfo> stalled = new Dictionary<string, ProcessInfo>(StringComparer.Ordinal);
         public static Action<ProcessInfo> EndStalled = NativeProcess.EndStalledHost;
         int webSeenProcess;
         readonly object gate = new object();
@@ -116,7 +116,7 @@ namespace Annex.Core
 
         public HostController(HostConfiguration config, int sessionId, Func<ProcessInfo[]> processes, Action launch)
         {
-            if (sessionId <= 0) throw new ArgumentOutOfRangeException("sessionId");
+            if (sessionId <= 0) throw new ArgumentOutOfRangeException(nameof(sessionId));
             this.config = config; this.sessionId = sessionId; this.processes = processes; this.launch = launch;
         }
 

@@ -19,7 +19,7 @@ static class StreamingHostTests
     {
         public readonly string Root = Path.Combine(Path.GetTempPath(), "annex-host-" + Guid.NewGuid().ToString("N"));
         public readonly HostConfiguration Config;
-        public ProcessInfo[] Processes = new ProcessInfo[0];
+        public ProcessInfo[] Processes = Array.Empty<ProcessInfo>();
         public int Starts;
         public Action Launch;
         public Fixture()

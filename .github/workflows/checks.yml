@@ -10,15 +10,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - name: Install PSScriptAnalyzer
+      - name: Lint C# (Roslyn analyzers)
+        shell: pwsh
+        run: dotnet build Annex.sln -c Release --no-incremental --nologo
+      - name: Lint PowerShell (PSScriptAnalyzer)
         shell: pwsh
         run: |
           if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
             Install-Module -Name PSScriptAnalyzer -Scope CurrentUser -Force -SkipPublisherCheck
           }
-      - name: Run lint checks
+          $base = Import-PowerShellDataFile -LiteralPath .\PSScriptAnalyzerSettings.psd1
+          $test = @{
+            Severity     = $base.Severity
+            ExcludeRules = @($base.ExcludeRules) + @('PSAvoidOverwritingBuiltInCmdlets', 'PSReviewUnusedParameter', 'PSAvoidUsingComputerNameHardcoded')
+            Rules        = $base.Rules
+          }
+          $findings = @(Invoke-ScriptAnalyzer -Path .\scripts -Recurse -Settings $base) +
+                      @(Invoke-ScriptAnalyzer -Path .\tests -Recurse -Settings $test)
+          if ($findings.Count) {
+            $findings | Format-Table ScriptName, Line, Severity, RuleName, Message -AutoSize
+            throw "$($findings.Count) PSScriptAnalyzer violation(s) found."
+          }
+      - name: Lint Python (Ruff)
         shell: pwsh
-        run: pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\lint.ps1 -Strict
+        run: uvx ruff check --config ruff.toml assets installer
   check:
     runs-on: windows-latest
     strategy:
