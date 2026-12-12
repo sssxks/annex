@@ -7,6 +7,10 @@ Annex enables it, signs it in through the built-in RDP control over loopback, an
 A small helper starts with that session and runs Sunshine there when you click **Start Sunshine**.
 The child session only has a display while Annex is attached, which is why Annex has to stay open.
 
+## Release input without the mouse
+
+While Annex has focus, hold **both Shift keys together for half a second** to switch to view-only mode. This works in PiP and fullscreen, including when a game hides the pointer and the toolbar. Click **Takeover** to resume.
+
 ## What setup changes
 
 - Enables child sessions, allows RDP over loopback only (the Remote Desktop firewall rules stay off),
