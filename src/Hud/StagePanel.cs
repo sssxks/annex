@@ -17,7 +17,6 @@ namespace Annex.Hud
         readonly Func<Point, int> hitResizeGrip;
 
         public bool IsBooting, SetupRequired;
-        public float? OverrideScale;
         public string StageTitle = "Annex desktop";
         public string StageSubtitle = "1920 × 1080  ·  Local desktop";
         public string ActionLabel = "";
@@ -68,7 +67,7 @@ namespace Annex.Hud
         protected override void OnPaint(PaintEventArgs e)
         {
             if (Width <= 0 || Height <= 0) return;
-            float s = OverrideScale ?? Theme.Scale(scaleTarget ?? (Control)this);
+            float s = Theme.Scale(scaleTarget ?? (Control)this);
             if (stageSurface == null || stageSurface.Width != Width || stageSurface.Height != Height) {
                 stageSurface?.Dispose();
                 stageSurface = new HudCanvas(Width, Height);

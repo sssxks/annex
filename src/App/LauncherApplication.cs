@@ -58,7 +58,7 @@ namespace Annex.App
 
         public LauncherApplication(string baseDirectory)
         {
-            root = baseDirectory; client = new AgentClient(root); window = new LauncherWindow(false);
+            root = baseDirectory; client = new AgentClient(root); window = new LauncherWindow();
             viewerCursor = new ViewerCursor(window, root, FocusedChild, () => rdp.RectangleToScreen(rdp.ClientRectangle));
             ownedIcon = Program.LoadAppIcon();
             ownedTrayIcon = Program.LoadSmallIcon(ownedIcon);

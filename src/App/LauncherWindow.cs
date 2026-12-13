@@ -2,9 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
-using System.Drawing.Text;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -98,7 +95,6 @@ namespace Annex.App
         public event Action<int, int> ResolutionSelected;
         public event Action<bool> InputModeChanged;
 
-        public bool Preview { get; private set; }
         public ViewerInputMode InputMode { get { return inputMode; } }
         internal bool CameraLocked { get; set; }
         public bool IsFullscreen { get { return isFullscreen; } }
@@ -119,15 +115,9 @@ namespace Annex.App
         internal string StageTitleText { get { return stage.StageTitle; } }
         internal string StageSubtitleText { get { return stage.StageSubtitle; } }
 
-        public LauncherWindow(bool preview)
+        public LauncherWindow()
         {
-            Preview = preview;
-            localOnlyHost = !preview;
-            hasSelection = preview;
-            selectedHostId = preview ? "preview-sunshine" : HostSelection.NoneId;
-            hostName = preview ? "Sunshine" : "host";
-
-            Text = preview ? "Annex - Preview" : "Annex";
+            Text = "Annex";
             AutoScaleMode = AutoScaleMode.None;
             Font = new Font("Segoe UI", 9.5f);
             ForeColor = Theme.Text;
@@ -287,10 +277,6 @@ namespace Annex.App
             };
             hudTimer.Tick += OnHudTimerTick;
 
-            if (preview) {
-                hostEntries.Add(new HostEntry { Id = "preview-sunshine", Label = "Sunshine Portable", ShortName = "Sunshine" });
-                hostEntries.Add(new HostEntry { Id = "preview-apollo", Label = @"Apollo (C:\Program Files\Apollo)", ShortName = "Apollo" });
-            }
             SetDisplayResolution(1280, 720);
             SetHost(host);
             UpdateActions();
@@ -790,7 +776,7 @@ namespace Annex.App
             }
 
             bool validPort = HostConfiguration.IsValidPort(host.BasePort);
-            string machine = (Preview ? "gaming-pc" : Environment.MachineName.ToLowerInvariant());
+            string machine = Environment.MachineName.ToLowerInvariant();
             string addrDisplay = validPort ? (machine + ":" + host.BasePort) : "Port assigned on start";
             bool copyOk = connected && !ending && host.State == HostState.Running && validPort;
             bool webOk = connected && !busy && !ending && LauncherPolicy.SettingsUrl(host) != null;
@@ -831,7 +817,7 @@ namespace Annex.App
             desktop.Enabled = setupReady && !ending;
             desktop.Text = desktop.AccessibleName = connected ? "Show desktop" : "Start desktop";
             reconnect.Enabled = connected && !ending;
-            endSession.Enabled = (connected || orphanedSession) && !ending && !Preview;
+            endSession.Enabled = (connected || orphanedSession) && !ending;
 
             bool showHost = !localOnlyHost;
             startHost.Visible = showHost && hasSelection && host.State != HostState.Running && host.State != HostState.Waiting && host.State != HostState.Checking;
@@ -849,7 +835,7 @@ namespace Annex.App
             cornerHud.ShowClose = !connected && !isBooting;
             pillDock.Configure(connected, setupReady, isBooting, busy, ending, inputMode,
                 hostRunning, appsPopoverOpen, streamPopoverOpen, morePopoverOpen, isFullscreen);
-            morePopover.Configure(desktopWidth, desktopHeight, connected && !ending, (connected || orphanedSession) && !ending && !Preview);
+            morePopover.Configure(desktopWidth, desktopHeight, connected && !ending, (connected || orphanedSession) && !ending);
             SyncStreamPopoverState();
 
             stage.IsBooting = isBooting;
@@ -901,7 +887,7 @@ namespace Annex.App
         public void ShowToast(ToastKind kind, string message)
         {
             if (string.IsNullOrWhiteSpace(message)) return;
-            noticeToast.Configure(Preview ? "Preview mode - " + message : message, kind);
+            noticeToast.Configure(message, kind);
             noticeShownAtMs = hudClock.ElapsedMilliseconds;
             noticeUntilMs = noticeShownAtMs + (kind == ToastKind.Confirmation ? 1800 : 3800);
             noticeEnterSettled = false;
@@ -945,10 +931,10 @@ namespace Annex.App
                     : "Waiting for desktop";
             }
             address.Text = value.State == HostState.Running && HostConfiguration.IsValidPort(value.BasePort)
-                ? (Preview ? "gaming-pc" : Environment.MachineName) + ":" + value.BasePort
+                ? Environment.MachineName + ":" + value.BasePort
                 : "Available when host is running";
             settingsAddress.Text = LauncherPolicy.SettingsUrl(value) ?? "Available when host is running";
-            pairingHelp.Text = LauncherPolicy.PairingInstructions(Preview ? "gaming-pc" : Environment.MachineName, value, hostName == "No host" ? "Sunshine" : hostName);
+            pairingHelp.Text = LauncherPolicy.PairingInstructions(Environment.MachineName, value, hostName == "No host" ? "Sunshine" : hostName);
             UpdateActions();
         }
 
@@ -1454,62 +1440,6 @@ namespace Annex.App
             }
         }
 
-        public Bitmap CaptureCompositeBitmap(bool showHud, bool showTakeover, float? overrideScale = null)
-        {
-            Application.DoEvents();
-            pillDock.FinishResize();
-            float s = overrideScale.HasValue ? overrideScale.Value : Theme.Scale(this);
-            var bmp = new Bitmap(ClientSize.Width, ClientSize.Height, PixelFormat.Format32bppArgb);
-            float? prevStageScale = stage.OverrideScale;
-            stage.OverrideScale = overrideScale;
-            try {
-                DrawToBitmap(bmp, new Rectangle(Point.Empty, ClientSize));
-            } finally {
-                stage.OverrideScale = prevStageScale;
-            }
-            using (var g = Graphics.FromImage(bmp)) {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                if (showTakeover) {
-                    using (var pen = new Pen(Theme.Accent, Math.Max(1f, s)))
-                        g.DrawRectangle(pen, 0.5f, 0.5f, ClientSize.Width - 1f, ClientSize.Height - 1f);
-                }
-                if (showHud) {
-                    bool showCorner = !isFullscreen && !showTakeover && inputMode != ViewerInputMode.Takeover;
-                    Size csz = showCorner ? cornerHud.DesiredSize(s) : Size.Empty;
-                    int cornerLeft = ClientSize.Width - csz.Width - (int)Math.Round(10 * s);
-                    if (showCorner) {
-                        cornerHud.PaintComposite(g, new Point(cornerLeft, (int)Math.Round(10 * s)), csz, s);
-                    }
-                    Size dsz = pillDock.DesiredSize(s);
-                    int dockLeft = (ClientSize.Width - dsz.Width) / 2;
-                    if (showCorner) {
-                        int maxDockRight = cornerLeft - (int)Math.Round(6 * s);
-                        if (dockLeft + dsz.Width > maxDockRight)
-                            dockLeft = Math.Max((int)Math.Round(8 * s), maxDockRight - dsz.Width);
-                    }
-                    Point dockOrigin = new Point(dockLeft, (int)Math.Round(12 * s));
-                    pillDock.PaintComposite(g, dockOrigin, dsz, s);
-                    int dockCenterX = dockOrigin.X + dsz.Width / 2;
-                    int popTop = dockOrigin.Y + dsz.Height + (int)Math.Round(8 * s);
-                    if (!stage.IsBooting) {
-                        if (appsPopoverOpen) {
-                            Size asz = appsPopover.DesiredSize(s);
-                            appsPopover.PaintComposite(g, new Point(dockCenterX - asz.Width / 2, popTop), asz, s);
-                        }
-                        if (streamPopoverOpen) {
-                            Size psz = streamPopover.DesiredSize(s);
-                            streamPopover.PaintComposite(g, new Point(dockCenterX - psz.Width / 2, popTop), psz, s);
-                        }
-                        if (morePopoverOpen) {
-                            Size msz = morePopover.DesiredSize(s);
-                            morePopover.PaintComposite(g, new Point(dockCenterX - msz.Width / 2, popTop), msz, s);
-                        }
-                    }
-                }
-            }
-            return bmp;
-        }
-
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if (keyData == Keys.Escape) {
@@ -1700,7 +1630,7 @@ namespace Annex.App
 
         protected override void WndProc(ref Message m)
         {
-            if (!Preview && m.Msg == 0x0112 && (m.WParam.ToInt64() & 0xFFF0) == 0xF020) {
+            if (m.Msg == 0x0112 && (m.WParam.ToInt64() & 0xFFF0) == 0xF020) {
                 Raise(MinimizeRequested);
                 return;
             }

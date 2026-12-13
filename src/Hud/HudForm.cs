@@ -325,18 +325,6 @@ namespace Annex.Hud
             Win32.CommitLayeredHdc(Handle, outer.Location, cachedSurface.Hdc, cachedSurface.Size, currentAlpha);
         }
 
-        public void PaintComposite(Graphics target, Point contentOriginPx, Size contentSizePx, float scale)
-        {
-            if (contentSizePx.Width <= 0 || contentSizePx.Height <= 0) return;
-            float s = scale > 0.25f ? scale : 1f;
-            Padding pad = ShadowPad;
-            int padL = Theme.Px(pad.Left, s), padT = Theme.Px(pad.Top, s), padR = Theme.Px(pad.Right, s), padB = Theme.Px(pad.Bottom, s);
-            using (var dib = new HudCanvas(contentSizePx.Width + padL + padR, contentSizePx.Height + padT + padB)) {
-                RenderIntoSurface(dib, contentSizePx.Width / s, contentSizePx.Height / s, s, pad);
-                target.DrawImageUnscaled(dib.Bitmap, contentOriginPx.X - padL, contentOriginPx.Y - padT);
-            }
-        }
-
         protected abstract void PaintSurface(Graphics g, SizeF size);
 
         protected override void Dispose(bool disposing)

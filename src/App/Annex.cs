@@ -591,15 +591,6 @@ namespace Annex.App
             };
             try
             {
-                if (command == "-capture-preview" && args.Length == 2) return LauncherPreview.Capture(args[1]);
-                if (command == "-capture-screens" && args.Length >= 2) return LauncherPreview.CaptureScreens(args[1], args.Length > 2 ? args[2] : null);
-                if (command == "-preview")
-                {
-                    HostState state = HostState.Stopped;
-                    if (args.Length > 1) Enum.TryParse(args[1], true, out state);
-                    using (var preview = LauncherPreview.Create(state)) Application.Run(preview);
-                    return 0;
-                }
                 if (command.Length != 0) { AppLog.Write("Unknown command: " + command); return 2; }
                 string sid;
                 using (var identity = System.Security.Principal.WindowsIdentity.GetCurrent()) sid = identity.User.Value;

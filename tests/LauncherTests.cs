@@ -24,6 +24,18 @@ public static class LauncherTests
         return null;
     }
     static void Assert(bool value, string message) { if (!value) throw new Exception(message); }
+    static LauncherWindow CreateWithSunshine(HostState state = HostState.Waiting, bool connected = false, int port = 48989)
+    {
+        string sunId = new string('a', 64);
+        var form = new LauncherWindow();
+        if (connected) form.SetSession("Connected", "test", true, true);
+        form.SetDiscovery(new AgentReply {
+            SelectionId = sunId,
+            Hosts = new[] { new AgentHost { Id = sunId, Name = "Sunshine", Path = @"C:\Annex\Hosts\Sunshine\sunshine.exe", Version = "2026.1" } },
+            Status = new HostSnapshot(state, state.ToString(), state == HostState.Unavailable || state == HostState.Checking ? 0 : port)
+        });
+        return form;
+    }
     static TextBox FindField(Control parent, string name)
     {
         foreach (Control control in parent.Controls) {
@@ -80,7 +92,7 @@ public static class LauncherTests
             failed.Diagnostics = Array.Empty<string>(); Assert(LauncherPolicy.DiscoverySnapshot(failed, false).State == HostState.Missing, "clean empty scan not reported");
         });
         check("no host and discovery errors leave a configured desktop available", delegate {
-            using (var form = new LauncherWindow(false)) {
+            using (var form = new LauncherWindow()) {
                 form.SetSession("Ready", "", false, true);
                 form.SetDiscovery(new AgentReply { Status = new HostSnapshot(HostState.Missing, "No streaming host detected.", 0), Diagnostic = "One registry view was inaccessible." });
                 Assert(FindButton(form, "Start desktop").Enabled && HasText(form, "No host detected"), "host absence blocked desktop");
@@ -90,7 +102,7 @@ public static class LauncherTests
             }
         });
         check("selected host changes native action names and stale actions are disabled", delegate {
-            using (var form = new LauncherWindow(false)) {
+            using (var form = new LauncherWindow()) {
                 form.SetSession("Connected", "", true, true); string id = new string('a', 64);
                 form.SetDiscovery(new AgentReply { SelectionId = id, Hosts = new[] { new AgentHost { Id = id, Name = "Apollo", Path = @"C:\long folder 日本語\sunshine.exe", Version = "0.4" } }, Status = new HostSnapshot(HostState.Stopped, "off", 48989) });
                 Assert(FindButton(form, "Start Apollo").Enabled && HasText(form, "Apollo is off"), "selection not represented");
@@ -104,7 +116,7 @@ public static class LauncherTests
             Assert(!policy.ShouldStart(7, HostSelection.NoneId, HostState.Stopped, true), "none selection auto-started");
         });
         check("selected host primary action stays visible at the minimum window size", delegate {
-            using (var form = new LauncherWindow(false)) {
+            using (var form = new LauncherWindow()) {
                 string first = new string('a', 64); form.SetSession("Connected", "The child desktop is attached. You can keep using your physical desktop.", true, true);
                 form.SetDiscovery(new AgentReply { SelectionId = first, Hosts = new[] { new AgentHost { Id = first, Name = "Apollo", Path = @"C:\A long installed host folder\sunshine.exe", Version = "0.4" }, new AgentHost { Id = new string('b', 64), Name = "Sunshine", Path = @"C:\Other host\sunshine.exe", Version = "2026.1" } }, Status = new HostSnapshot(HostState.Stopped, "The child host is off. Start it to make this desktop available to your client.", 48989) });
                 form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Location = new System.Drawing.Point(-20000, -20000); form.Size = form.MinimumSize; form.Show(); Application.DoEvents();
@@ -210,15 +222,12 @@ public static class LauncherTests
             Assert(LauncherPolicy.ForSession(previous, 7, 0).State == HostState.Waiting, "disconnect retains host status");
         });
         check("native window distinguishes checking from waiting", delegate {
-            using (var form = new LauncherWindow(true)) {
-                form.SetHost(new HostSnapshot(HostState.Checking, "Checking the child desktop's host.", 0));
+            using (var form = CreateWithSunshine(HostState.Checking)) {
                 Assert(HasText(form, "Checking Sunshine"), "checking is labelled waiting");
             }
         });
         check("native controls revoke host actions on disconnect", delegate {
-            using (var form = new LauncherWindow(true)) {
-                form.SetSession("Connected", "test", true, true);
-                form.SetHost(new HostSnapshot(HostState.Running, "running", 48989));
+            using (var form = CreateWithSunshine(HostState.Running, connected: true)) {
                 Button settings = FindButton(form, "Open Sunshine settings");
                 Assert(settings != null && settings.Enabled, "running settings action missing");
                 form.SetSession("Disconnected", "test", false, true);
@@ -238,9 +247,7 @@ public static class LauncherTests
             Assert(guide.Contains("Start") && guide.Contains("Sunshine"), "recovery instructions missing");
         });
         check("native window exposes the settings URL without needing a browser launch", delegate {
-            using (var form = new LauncherWindow(true)) {
-                form.SetSession("Connected", "test", true, true);
-                form.SetHost(new HostSnapshot(HostState.Running, "running", 50000));
+            using (var form = CreateWithSunshine(HostState.Running, connected: true, port: 50000)) {
                 var field = FindField(form, "Sunshine web UI URL");
                 Assert(field != null && field.ReadOnly && field.Text == "https://127.0.0.1:50001/", "manual browser fallback missing");
                 Assert(FindButton(form, "Copy settings URL").Enabled, "settings URL cannot be copied");
@@ -249,21 +256,20 @@ public static class LauncherTests
             }
         });
         check("unavailable host disables both address copy actions", delegate {
-            using (var form = new LauncherWindow(true)) {
-                form.SetHost(new HostSnapshot(HostState.Unavailable, "missing helper", 0));
+            using (var form = CreateWithSunshine(HostState.Unavailable)) {
                 Assert(!FindButton(form, "Copy address").Enabled, "unknown pairing address looks copyable");
                 var copy = FindButton(form, "Copy settings URL");
                 Assert(copy != null && !copy.Enabled, "unknown settings URL looks copyable");
             }
         });
         check("native desktop action exposes its current accessible name", delegate {
-            using (var form = new LauncherWindow(true)) {
+            using (var form = new LauncherWindow()) {
                 form.SetSession("Connected", "test", true, true);
                 Assert(FindButton(form, "Show desktop") != null, "screen reader still calls the connected action Start desktop");
             }
         });
         check("expanded pairing steps stay readable without crowding out the desktop", delegate {
-            using (var form = LauncherPreview.Create(HostState.Running)) {
+            using (var form = CreateWithSunshine(HostState.Running, connected: true)) {
                 form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Location = new System.Drawing.Point(-20000, -20000);
                 form.Show(); Application.DoEvents();
                 FindButton(form, "Streaming host").PerformClick(); Application.DoEvents();
@@ -281,14 +287,14 @@ public static class LauncherTests
             }
         });
         check("native pairing steps retain separate Windows paragraphs", delegate {
-            using (var form = LauncherPreview.Create(HostState.Running)) {
+            using (var form = CreateWithSunshine(HostState.Running, connected: true)) {
                 var steps = FindSteps(form);
                 Assert(steps.Text.Contains("\r\n\r\n2.") && steps.Text.Contains("\r\n\r\n4.") && steps.AccessibleDescription == steps.Text, "accessible pairing text merges the numbered steps");
                 Assert(steps.Steps.Length == 4 && !steps.Steps[1].StartsWith("2.", StringComparison.Ordinal), "steps were not split into numbered cards");
             }
         });
         check("RdpBox EnsureOcx creates non-null ActiveX instance and fills workspace on reveal without manual resize", delegate {
-            using (var form = new LauncherWindow(false))
+            using (var form = new LauncherWindow())
             using (var rdp = new RdpBox()) {
                 form.ShowInTaskbar = false;
                 form.StartPosition = FormStartPosition.Manual;
@@ -323,7 +329,7 @@ public static class LauncherTests
             }
         });
         check("LauncherWindow scales initial bounds and minimum size with DPI", delegate {
-            using (var form = new LauncherWindow(false)) {
+            using (var form = new LauncherWindow()) {
                 float s = Theme.Scale(form);
                 Assert(form.MinimumSize.Width >= (int)Math.Round(384 * s) && form.MinimumSize.Height >= (int)Math.Round(216 * s),
                     "MinimumSize not scaled for DPI " + s + ": " + form.MinimumSize);
@@ -332,7 +338,7 @@ public static class LauncherTests
             }
         });
         check("orphaned session enables End session action while disconnected", delegate {
-            using (var form = new LauncherWindow(false)) {
+            using (var form = new LauncherWindow()) {
                 form.SetSession("Not connected", "", false, true);
                 Button end = FindButton(form, "End session...");
                 Assert(end != null && !end.Enabled, "End session enabled with no session");
@@ -343,7 +349,7 @@ public static class LauncherTests
             }
         });
         check("ParkToTray keeps viewer unminimized and visible with intact workspace bounds", delegate {
-            using (var form = new LauncherWindow(false))
+            using (var form = new LauncherWindow())
             using (var dummy = new Panel()) {
                 form.ShowInTaskbar = false;
                 form.StartPosition = FormStartPosition.Manual;
@@ -365,7 +371,7 @@ public static class LauncherTests
             }
         });
         check("Takeover input shield defaults to ViewOnly and auto-disarms on release disconnect and park", delegate {
-            using (var form = new LauncherWindow(false))
+            using (var form = new LauncherWindow())
             using (var viewer = new Panel()) {
                 form.ShowInTaskbar = false;
                 form.StartPosition = FormStartPosition.Manual;
@@ -401,7 +407,7 @@ public static class LauncherTests
             }
         });
         check("Fullscreen toggle preserves Form and viewer HWNDs without RecreateHandle or stage shift", delegate {
-            using (var form = new LauncherWindow(false))
+            using (var form = new LauncherWindow())
             using (var viewer = new Panel()) {
                 form.ShowInTaskbar = false;
                 form.StartPosition = FormStartPosition.Manual;
@@ -423,7 +429,7 @@ public static class LauncherTests
             }
         });
         check("none host mode hides streaming clutter while keeping local desktop and app launcher active", delegate {
-            using (var form = new LauncherWindow(false)) {
+            using (var form = new LauncherWindow()) {
                 form.SetSession("Connected", "", true, true);
                 string apolloId = new string('a', 64);
                 form.SetDiscovery(new AgentReply {
@@ -443,7 +449,7 @@ public static class LauncherTests
             Assert(plain.Format() == "2560x1440", "plain resolution format wrong");
         });
         check("unified top pill dock handles setup, disconnected, booting, connected, and fullscreen popovers", delegate {
-            using (var form = new LauncherWindow(false)) {
+            using (var form = new LauncherWindow()) {
                 form.SetSession("Setup required", "", false, false);
                 Assert(!form.DockShowsPrimary && !form.DockInBootMode, "setup stage showed duplicate dock primary");
 
@@ -476,7 +482,7 @@ public static class LauncherTests
             }
         });
         check("clicking Guest resolution twice keeps the same submenu open", delegate {
-            using (var form = new LauncherWindow(false)) {
+            using (var form = new LauncherWindow()) {
                 form.ShowInTaskbar = false;
                 form.SetSession("Connected", "", true, true);
                 form.Show();
@@ -501,7 +507,7 @@ public static class LauncherTests
             }
         });
         check("quick apps popover and shared floating dropdown configure and open cleanly", delegate {
-            using (var form = new LauncherWindow(false)) {
+            using (var form = new LauncherWindow()) {
                 form.SetSession("Connected", "", true, true);
                 form.SetQuickApps(new[] {
                     new AgentApp { Id = "a", Name = "Chrome", Path = @"C:\chrome.exe" },
@@ -520,7 +526,7 @@ public static class LauncherTests
             }
         });
         check("corner HUD hides during Takeover and reappears when released", delegate {
-            using (var form = new LauncherWindow(false)) {
+            using (var form = new LauncherWindow()) {
                 form.SetSession("Connected", "", true, true);
                 form.ShowInTaskbar = false;
                 form.StartPosition = FormStartPosition.Manual;
@@ -543,7 +549,7 @@ public static class LauncherTests
             }
         });
         check("corner HUD hides Close while connected/booting and HudForm RepaintLayered preserves exact screen position", delegate {
-            using (var form = new LauncherWindow(false)) {
+            using (var form = new LauncherWindow()) {
                 form.SetSession("Not connected", "", false, true);
                 Assert(form.CornerShowsClose, "disconnected corner HUD hid Close button");
                 form.SetSession("Connecting...", "", false, true);
@@ -684,7 +690,7 @@ public static class LauncherTests
             }
         });
         check("ShowGuidance preserves Signing out booting state across SetEnding and UpdateActions without 73-char truncation", delegate {
-            using (var form = new LauncherWindow(false)) {
+            using (var form = new LauncherWindow()) {
                 form.SetSession("Connected", "", true, true);
                 form.ShowGuidance("Signing out...", "Closing the Annex desktop and the apps running in it.");
                 Assert(form.StageIsBooting && form.StageTitleText == "Signing out Annex desktop",
@@ -714,7 +720,7 @@ public static class LauncherTests
             }
         });
         check("ParkToTray stops hudTimer and RestoreFromTray resumes it", delegate {
-            using (var form = new LauncherWindow(false)) {
+            using (var form = new LauncherWindow()) {
                 form.ShowInTaskbar = false;
                 form.StartPosition = FormStartPosition.Manual;
                 form.Bounds = new System.Drawing.Rectangle(120, 140, 832, 468);
@@ -772,7 +778,7 @@ public static class LauncherTests
             }
         });
         check("LauncherWindow shapes initial and live PiP bounds to non-16:9 aspect ratios", delegate {
-            using (var form = new LauncherWindow(false)) {
+            using (var form = new LauncherWindow()) {
                 form.SetDisplayResolution(2560, 1600);
                 double r1610 = (double)form.ClientSize.Width / form.ClientSize.Height;
                 Assert(Math.Abs(r1610 - 1.6) < 0.03, "initial 16:10 window ratio was still 16:9: " + form.ClientSize + " (" + r1610 + ")");

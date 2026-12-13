@@ -33,8 +33,7 @@ namespace Annex.Cli
 
         static bool IsDetachedGuiCommand(string[] args)
         {
-            if (args == null || args.Length == 0) return true;
-            return string.Equals(args[0], "-preview", StringComparison.OrdinalIgnoreCase);
+            return args == null || args.Length == 0;
         }
 
         static int LaunchGuiDetached(string launcher, string[] args)
