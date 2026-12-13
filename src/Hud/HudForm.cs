@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Windows.Forms;
 using Annex.Platform;
 
@@ -16,11 +17,11 @@ namespace Annex.Hud
 
         readonly Timer anim = new Timer { Interval = 10 };
         readonly Stopwatch hoverClock = Stopwatch.StartNew();
-        string tipText = "", shortcutText = "", cachedText, cachedShortcut;
+        string tipText = "", shortcutText = "";
         Point anchorScreen, anchorTarget;
         Spring horizontal;
         double lastFrameMs;
-        float tipScale = 1f, cachedScale, progress, startProgress;
+        float tipScale = 1f, progress, startProgress;
         bool placeBelow, alignRight, showing;
         double hoverSinceMs;
 
@@ -44,8 +45,12 @@ namespace Annex.Hud
                 return false;
             }
         }
-        HudCanvas cachedCanvas;
-        Size cachedContentSize;
+        HudCanvas cachedCanvas, label, outgoing;
+        Spring width, height;
+        double contentSinceMs;
+        bool labelDirty, morph, frameDirty;
+        Size cachedContentSize, frameSize;
+        float labelAge;
 
         public HudTip()
         {
@@ -85,6 +90,11 @@ namespace Annex.Hud
                 if (Visible) Hide();
             }
             if (!adjacent || !anim.Enabled) lastFrameMs = now;
+            if (!adjacent || tipText != text || shortcutText != sc) {
+                labelDirty = true;
+                morph = adjacent;
+                contentSinceMs = now;
+            }
             anchorTarget = anchor; tipText = text; shortcutText = sc; tipScale = s; placeBelow = below; alignRight = rightAlign;
             startProgress = progress;
             hoverSinceMs = now + (delay ? HoverDelayMs : 0);
@@ -96,6 +106,7 @@ namespace Annex.Hud
         public void HideTip(bool grace = false)
         {
             if (!showing && (grace || hoverClock.Elapsed.TotalMilliseconds >= hoverSinceMs)) return;
+            if (!anim.Enabled) lastFrameMs = hoverClock.Elapsed.TotalMilliseconds;
             showing = false; startProgress = progress; hoverSinceMs = hoverClock.Elapsed.TotalMilliseconds + (grace ? 50 : 0);
             if (progress == 0) anim.Stop(); else anim.Start();
         }
@@ -112,14 +123,13 @@ namespace Annex.Hud
             progress = showing ? startProgress + (1 - startProgress) * eased : startProgress * (1 - eased);
             bool moving = horizontal.Step(anchorTarget.X, 38, dt);
             anchorScreen = new Point((int)Math.Round(horizontal.Value), anchorTarget.Y);
+            if (progress > 0) moving |= UpdateSurface(now, dt);
             if (t >= 1f && (!moving || !showing)) anim.Stop();
             if (progress > 0) CommitFrame(progress); else if (Visible) Hide();
         }
 
-        void EnsureCachedSurface(float scale)
+        HudCanvas RenderLabel(float scale)
         {
-            if (cachedCanvas != null && cachedText == tipText && cachedShortcut == shortcutText && Math.Abs(cachedScale - scale) < 0.005f) return;
-
             SizeF tf = HudText.Measure(tipText, HudFontStyle.Ui, 11.5f);
             float textW = tf.Width, textH = tf.Height, keyW = 0f, keyH = 0f;
             if (shortcutText.Length > 0) {
@@ -128,18 +138,12 @@ namespace Annex.Hud
             }
             float padX = 9f, padY = 5f, gap = shortcutText.Length > 0 ? 7f : 0f;
             float lw = padX * 2f + textW + gap + keyW, lh = Math.Max(textH, keyH) + padY * 2f;
-            var dib = new HudCanvas((int)Math.Ceiling((lw + ShadowPadL + ShadowPadR) * scale), (int)Math.Ceiling((lh + ShadowPadT + ShadowPadB) * scale));
+            var dib = new HudCanvas((int)Math.Ceiling(lw * scale), (int)Math.Ceiling(lh * scale));
             try {
                 var textCalls = new List<HudTextCall>(2);
                 using (var g = Graphics.FromImage(dib.Bitmap)) {
                     g.Clear(Color.Transparent); g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.ScaleTransform(scale, scale); g.TranslateTransform(ShadowPadL, ShadowPadT);
-                    var rect = new RectangleF(0.5f, 0.5f, lw - 1f, lh - 1f);
-                    HudShadow.DrawLayeredRounded(g, rect, 6f, 5f, 12f, 120);
-                    using (var path = Theme.Rounded(rect, 6f)) {
-                        using (var fill = new SolidBrush(Color.FromArgb(245, HudPalette.Elevated))) g.FillPath(fill, path);
-                        HudChrome.DrawGlassBorder(g, path, rect, 1f);
-                    }
+                    g.ScaleTransform(scale, scale);
                     textCalls.Add(new HudTextCall { Text = tipText, Style = HudFontStyle.Ui, CssPx = 11.5f, Color = Theme.Text, LogicalRect = new RectangleF(padX, 0f, textW + 2f, lh), HAlign = StringAlignment.Near, VAlign = StringAlignment.Center });
                     if (shortcutText.Length > 0) {
                         var badge = new RectangleF(padX + textW + gap, (lh - keyH) / 2f, keyW, keyH);
@@ -147,19 +151,106 @@ namespace Annex.Hud
                         textCalls.Add(new HudTextCall { Text = shortcutText, Style = HudFontStyle.Mono, CssPx = 10.5f, Color = Theme.Text, LogicalRect = badge, HAlign = StringAlignment.Center, VAlign = StringAlignment.Center });
                     }
                 }
-                HudText.DrawBatch(dib, textCalls, scale, ShadowPadL, ShadowPadT);
+                HudText.DrawBatch(dib, textCalls, scale, 0, 0);
             } catch { dib.Dispose(); throw; }
 
-            cachedCanvas?.Dispose();
-            cachedCanvas = dib; cachedText = tipText; cachedShortcut = shortcutText; cachedScale = scale;
-            cachedContentSize = new Size((int)Math.Ceiling(lw * scale), (int)Math.Ceiling(lh * scale));
+            return dib;
+        }
+
+        static void DrawLabel(Graphics g, HudCanvas source, Rectangle bounds, float opacity)
+        {
+            if (source == null || opacity <= 0) return;
+            var dest = new Rectangle(bounds.X + (bounds.Width - source.Width) / 2,
+                bounds.Y + (bounds.Height - source.Height) / 2, source.Width, source.Height);
+            if (opacity >= 1) {
+                g.DrawImageUnscaled(source.Bitmap, dest.Location);
+                return;
+            }
+            using (var attrs = new ImageAttributes()) {
+                attrs.SetColorMatrix(new ColorMatrix { Matrix33 = opacity });
+                g.DrawImage(source.Bitmap, dest, 0, 0, source.Width, source.Height, GraphicsUnit.Pixel, attrs);
+            }
+        }
+
+        bool UpdateSurface(double now, double dt)
+        {
+            if (labelDirty) {
+                HudCanvas next = RenderLabel(tipScale);
+                if (morph && outgoing != null) {
+                    // Retarget from the visible blend, not a fully opaque intermediate label.
+                    var snapshot = new HudCanvas(cachedContentSize.Width, cachedContentSize.Height);
+                    using (var g = Graphics.FromImage(snapshot.Bitmap))
+                        DrawContent(g, new Rectangle(Point.Empty, cachedContentSize), labelAge);
+                    label.Dispose();
+                    label = snapshot;
+                }
+                outgoing?.Dispose();
+                outgoing = label;
+                label = next;
+                if (!morph) {
+                    outgoing?.Dispose();
+                    outgoing = null;
+                    width = new Spring(label.Width);
+                    height = new Spring(label.Height);
+                }
+                labelDirty = false;
+                frameDirty = true;
+            }
+            bool resizing = width.Step(label.Width, 45, dt) | height.Step(label.Height, 45, dt);
+            var size = new Size((int)Math.Round(width.Value), (int)Math.Round(height.Value));
+            float age = (float)(now - contentSinceMs);
+            if (frameDirty || size != cachedContentSize || outgoing != null) {
+                ComposeFrame(size, age);
+                labelAge = age;
+                if (age >= 100) {
+                    outgoing?.Dispose();
+                    outgoing = null;
+                }
+            }
+            return resizing || outgoing != null;
+        }
+
+        void DrawContent(Graphics g, Rectangle bounds, float age)
+        {
+            int inset = Theme.Px(5, tipScale);
+            g.SetClip(Rectangle.Inflate(bounds, -inset, -1));
+            DrawLabel(g, outgoing, bounds, 1 - age / 50);
+            // Offset the two fades so the glyphs barely overlap as the bubble stretches.
+            DrawLabel(g, label, bounds, outgoing == null ? 1 : (age - 20) / 80);
+        }
+
+        void ComposeFrame(Size size, float age)
+        {
+            float scale = tipScale;
+            int left = Theme.Px((int)ShadowPadL, scale), top = Theme.Px((int)ShadowPadT, scale);
+            int w = size.Width + left + Theme.Px((int)ShadowPadR, scale);
+            int h = size.Height + top + Theme.Px((int)ShadowPadB, scale);
+            frameSize = new Size(w, h);
+            if (cachedCanvas == null || cachedCanvas.Width < w || cachedCanvas.Height < h) {
+                cachedCanvas?.Dispose();
+                cachedCanvas = new HudCanvas(Math.Max(w, label.Width + w - size.Width), Math.Max(h, label.Height + h - size.Height));
+            }
+            using (var g = Graphics.FromImage(cachedCanvas.Bitmap)) {
+                g.Clear(Color.Transparent);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TranslateTransform(left, top);
+                g.ScaleTransform(scale, scale);
+                var rect = new RectangleF(0.5f, 0.5f, size.Width / scale - 1f, size.Height / scale - 1f);
+                HudShadow.DrawLayeredRounded(g, rect, 6f, 5f, 12f, 120);
+                using (var path = Theme.Rounded(rect, 6f)) {
+                    using (var fill = new SolidBrush(Color.FromArgb(245, HudPalette.Elevated))) g.FillPath(fill, path);
+                    HudChrome.DrawGlassBorder(g, path, rect, 1f);
+                }
+                g.ResetTransform();
+                DrawContent(g, new Rectangle(new Point(left, top), size), age);
+            }
+            cachedContentSize = size;
+            frameDirty = false;
         }
 
         void CommitFrame(float eased)
         {
             float scale = tipScale > 0.25f ? tipScale : Theme.Scale(this);
-            EnsureCachedSurface(scale);
-            if (cachedCanvas == null) return;
 
             int cw = cachedContentSize.Width, ch = cachedContentSize.Height;
             int gapBelow = Theme.Px(8, scale), gapAbove = Theme.Px(9, scale);
@@ -181,14 +272,14 @@ namespace Annex.Hud
             int bx = cx - Theme.Px((int)ShadowPadL, scale);
             int by = cy + (int)Math.Round((effectiveBelow ? -4f : 4f) * (1f - eased) * scale) - Theme.Px((int)ShadowPadT, scale);
             byte masterAlpha = (byte)Math.Max(1, Math.Min(255, (int)Math.Round(eased * 250f)));
-            Win32.CommitLayeredHdc(Handle, new Point(bx, by), cachedCanvas.Hdc, cachedCanvas.Size, masterAlpha);
+            Win32.CommitLayeredHdc(Handle, new Point(bx, by), cachedCanvas.Hdc, frameSize, masterAlpha);
             if (!Visible) Win32.ShowWindow(Handle, Win32.SW_SHOWNOACTIVATE);
             Win32.BringToFrontNoActivate(Handle);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { anim.Dispose(); cachedCanvas?.Dispose(); cachedCanvas = null; }
+            if (disposing) { anim.Dispose(); label?.Dispose(); outgoing?.Dispose(); cachedCanvas?.Dispose(); cachedCanvas = null; }
             base.Dispose(disposing);
         }
     }
