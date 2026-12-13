@@ -19,6 +19,7 @@ static class StreamingHostTests
     {
         public readonly string Root = Path.Combine(Path.GetTempPath(), "annex-host-" + Guid.NewGuid().ToString("N"));
         public readonly HostConfiguration Config;
+        public readonly HostProfile Profile;
         public ProcessInfo[] Processes = Array.Empty<ProcessInfo>();
         public int Starts;
         public Action Launch;
@@ -29,11 +30,13 @@ static class StreamingHostTests
             Directory.CreateDirectory(Path.GetDirectoryName(Config.ConfigPath));
             File.WriteAllText(Config.ExecutablePath, "never executed by tests");
             File.WriteAllText(Config.ConfigPath, "port = 48989\ncapture = wgc\n");
-            Launch = delegate { Interlocked.Increment(ref Starts); Processes = new[] { new ProcessInfo(7, Config.ExecutablePath, false) }; };
+            var host = new HostInstallation(Config.ExecutablePath, HostKind.Sunshine, new HostFileMetadata("Sunshine", "Sunshine", "2026.1", "fixture"), "managed");
+            Profile = HostProfiles.Prepare(Root, host, Array.Empty<NetworkPort>());
+            Launch = delegate { Interlocked.Increment(ref Starts); Processes = new[] { new ProcessInfo(7, Config.ExecutablePath, false, 42, 123, Config.ConfigPath) }; };
         }
         public HostController Controller()
         {
-            return new HostController(Config, 7, delegate { return Processes; }, delegate { Launch(); });
+            return new HostController(Profile, 7, delegate { return Processes; }, delegate { Launch(); return new HostLaunchReceipt(42, 123, Profile.Identity); });
         }
         public void Dispose() { Directory.Delete(Root, true); }
     }
@@ -56,7 +59,7 @@ static class StreamingHostTests
         check("host stopped when no matching process", delegate { using (var f = new Fixture()) Assert(f.Controller().GetStatus().State == HostState.Stopped, "not stopped"); });
         check("host running only at expected path and session", delegate {
             using (var f = new Fixture()) {
-                f.Processes = new[] { new ProcessInfo(7, f.Config.ExecutablePath.ToUpperInvariant(), false) };
+                f.Processes = new[] { new ProcessInfo(7, f.Config.ExecutablePath.ToUpperInvariant(), false, 42, 123, f.Config.ConfigPath) };
                 Assert(f.Controller().GetStatus().State == HostState.Running, "matching host not detected");
             }
         });
@@ -110,7 +113,7 @@ static class StreamingHostTests
             using (var f = new Fixture()) {
                 var host = f.Controller();
                 host.RequestStart();
-                Assert(SpinWait.SpinUntil(delegate { return host.GetStatus().State == HostState.Running; }, 3000), "host did not start");
+                Assert(SpinWait.SpinUntil(delegate { return host.GetStatus().State == HostState.Running && !host.StartInProgress; }, 3000), "host did not start");
                 host.RequestStart();
                 Assert(f.Starts == 1, "running host launched twice");
             }
@@ -119,7 +122,7 @@ static class StreamingHostTests
             using (var f = new Fixture())
             using (var entered = new ManualResetEvent(false))
             using (var release = new ManualResetEvent(false)) {
-                f.Launch = delegate { Interlocked.Increment(ref f.Starts); entered.Set(); release.WaitOne(); f.Processes = new[] { new ProcessInfo(7, f.Config.ExecutablePath, false) }; };
+                f.Launch = delegate { Interlocked.Increment(ref f.Starts); entered.Set(); release.WaitOne(); f.Processes = new[] { new ProcessInfo(7, f.Config.ExecutablePath, false, 42, 123, f.Config.ConfigPath) }; };
                 var host = f.Controller();
                 host.RequestStart();
                 Assert(entered.WaitOne(3000), "launch worker did not start");
@@ -128,7 +131,7 @@ static class StreamingHostTests
                     Assert(f.Starts == 1, "duplicate start during pending elevation");
                 }
                 finally { release.Set(); }
-                Assert(SpinWait.SpinUntil(delegate { return host.GetStatus().State == HostState.Running; }, 3000), "worker did not finish");
+                Assert(SpinWait.SpinUntil(delegate { return host.GetStatus().State == HostState.Running && !host.StartInProgress; }, 3000), "worker did not finish");
             }
         });
         check("canceled elevation is reported and can be retried", delegate {
@@ -137,9 +140,9 @@ static class StreamingHostTests
                 var host = f.Controller(); host.RequestStart();
                 Assert(SpinWait.SpinUntil(delegate { return host.GetStatus().State == HostState.Error; }, 3000), "cancellation not reported");
                 Assert(host.GetStatus().Message.IndexOf("cancel", StringComparison.OrdinalIgnoreCase) >= 0, "cancellation not actionable");
-                f.Launch = delegate { Interlocked.Increment(ref f.Starts); f.Processes = new[] { new ProcessInfo(7, f.Config.ExecutablePath, false) }; };
+                f.Launch = delegate { Interlocked.Increment(ref f.Starts); f.Processes = new[] { new ProcessInfo(7, f.Config.ExecutablePath, false, 42, 123, f.Config.ConfigPath) }; };
                 host.RequestStart();
-                Assert(SpinWait.SpinUntil(delegate { return host.GetStatus().State == HostState.Running; }, 3000), "retry did not recover");
+                Assert(SpinWait.SpinUntil(delegate { return host.GetStatus().State == HostState.Running && !host.StartInProgress; }, 3000), "retry did not recover");
                 Assert(f.Starts == 2, "unexpected launch count");
             }
         });

@@ -179,13 +179,13 @@ namespace Annex.Core
         public static HostLaunchReceipt StartHost(HostProfile profile) {
             if (profile.CurrentIdentity() != profile.Identity) throw new IOException("The host configuration changed. Refresh and confirm startup again.");
             if (HostPorts.Collides(profile.BasePort, HostPorts.Occupied())) throw new IOException("An Annex host TCP or UDP port is already in use. No existing listener was stopped. Close the conflicting app or change the host configuration.");
-            HostLaunchSpec spec = HostProfiles.Adapter(profile.Installation).BuildLaunch(profile);
+            string exe = profile.Installation.ExecutablePath;
             Process started;
-            using (IDisposable held = ElevationPolicy.Hold(spec.Executable, profile.ConfigPath)) {
-                bool elevate = held != null && ElevationPolicy.CanElevate(spec.Executable, profile.ConfigPath);
+            using (IDisposable held = ElevationPolicy.Hold(exe, profile.ConfigPath)) {
+                bool elevate = held != null && ElevationPolicy.CanElevate(exe, profile.ConfigPath);
                 ElevationPolicy.LastLaunchNote = elevate ? null : ElevationPolicy.UnelevatedNote;
-                var start = new ProcessStartInfo(spec.Executable, NativeArguments.Join(spec.Arguments)) {
-                    UseShellExecute = true, Verb = elevate ? "runas" : null, WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = spec.WorkingDirectory
+                var start = new ProcessStartInfo(exe, NativeArguments.Join(profile.Arguments)) {
+                    UseShellExecute = true, Verb = elevate ? "runas" : null, WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = Path.GetDirectoryName(exe)
                 };
                 started = Process.Start(start);
             }
@@ -193,7 +193,7 @@ namespace Annex.Core
                 if (process == null) throw new IOException("Windows did not return a host process.");
                 long ticks = ProcessStartTicks(process.Id);
                 if (process.WaitForExit(1200)) throw new IOException("The host exited during startup (exit code " + process.ExitCode + "). Check " + Path.Combine(profile.DataDirectory, "sunshine.log") + ".");
-                if (process.SessionId != CurrentSession() || !HostController.SamePath(ProcessPath((uint)process.Id), spec.Executable)) throw new IOException("The host did not start in this Annex desktop.");
+                if (process.SessionId != CurrentSession() || !HostController.SamePath(ProcessPath((uint)process.Id), exe)) throw new IOException("The host did not start in this Annex desktop.");
                 return new HostLaunchReceipt(process.Id, ticks, profile.Identity);
             }
         }
