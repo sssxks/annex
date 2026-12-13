@@ -146,7 +146,7 @@ namespace Annex.Core
 
         public static void WriteAllText(string targetPath, string text) => WriteAllBytes(targetPath, Utf8NoBom.GetBytes(text ?? ""));
 
-        public static void DeleteQuietly(string path)
+        static void DeleteQuietly(string path)
         {
             try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
         }

@@ -580,15 +580,12 @@ namespace Annex.Core
     {
         public const string FileName = "annex.toml";
         const int MaxFileBytes = 128 * 1024;
-        const int MaxLegacyBytes = 65536;
 
         public static string FilePath(string root) => Path.Combine(root, FileName);
 
         public static Config Load(string root)
         {
             try {
-                Config migrated = TryMigrateLegacy(root);
-                if (migrated != null) return migrated;
                 string text = AtomicFile.TryReadAllText(FilePath(root), MaxFileBytes);
                 return text != null ? Config.Parse(text) : Config.Default();
             } catch (Exception) { return Config.Default(); }
@@ -598,7 +595,7 @@ namespace Annex.Core
         {
             string path = FilePath(root);
             FileLock.WithLock(path, () => {
-                if (!File.Exists(path) && MigrateLegacyLocked(root) == null)
+                if (!File.Exists(path))
                     AtomicFile.WriteAllText(path, Config.Default().Format());
             });
             return path;
@@ -609,7 +606,7 @@ namespace Annex.Core
             if (display == null) throw new ArgumentNullException(nameof(display));
             string path = FilePath(root);
             FileLock.WithLock(path, () => {
-                string updated = Toml.SetValue(ReadOrInitializeLocked(root), "display", "width", display.Width.ToString(CultureInfo.InvariantCulture));
+                string updated = Toml.SetValue(ReadOrDefault(path), "display", "width", display.Width.ToString(CultureInfo.InvariantCulture));
                 updated = Toml.SetValue(updated, "display", "height", display.Height.ToString(CultureInfo.InvariantCulture));
                 updated = Toml.SetValue(updated, "display", "scale", display.Scale.ToString(CultureInfo.InvariantCulture));
                 AtomicFile.WriteAllText(path, updated);
@@ -623,7 +620,7 @@ namespace Annex.Core
                 throw new ArgumentOutOfRangeException(nameof(width));
             string path = FilePath(root);
             return FileLock.WithLock(path, () => {
-                string existing = ReadOrInitializeLocked(root);
+                string existing = ReadOrDefault(path);
                 Config current = Config.Parse(existing);
                 if (current.Presets.Any(p => p.Width == width && p.Height == height)) return false;
                 string entry = Config.FormatPresetEntry(width, height, tag);
@@ -638,7 +635,7 @@ namespace Annex.Core
             if (string.IsNullOrWhiteSpace(executablePath)) throw new ArgumentException("Executable path is required.", nameof(executablePath));
             string path = FilePath(root);
             return FileLock.WithLock(path, () => {
-                string existing = ReadOrInitializeLocked(root);
+                string existing = ReadOrDefault(path);
                 var list = new List<string>(Config.Parse(existing).RegisteredApps);
                 bool alreadyPresent = list.Contains(executablePath, StringComparer.OrdinalIgnoreCase);
                 if (list.Count >= Config.MaxRegisteredApps && !alreadyPresent)
@@ -651,61 +648,6 @@ namespace Annex.Core
             });
         }
 
-        static string ReadOrInitializeLocked(string root)
-        {
-            string path = FilePath(root);
-            if (!File.Exists(path) && MigrateLegacyLocked(root) == null) return Config.Default().Format();
-            return AtomicFile.TryReadAllText(path, MaxFileBytes) ?? Config.Default().Format();
-        }
-
-        static bool HasLegacyFiles(string root) =>
-            File.Exists(Path.Combine(root, "display.cfg"))
-            || File.Exists(Path.Combine(root, "resolutions.cfg"))
-            || File.Exists(Path.Combine(root, "child-apps.txt"));
-
-        static Config TryMigrateLegacy(string root)
-        {
-            string path = FilePath(root);
-            if (File.Exists(path) || !HasLegacyFiles(root)) return null;
-            try { return FileLock.WithLock(path, () => MigrateLegacyLocked(root)); }
-            catch (Exception) { return ReadLegacyInMemory(root); }
-        }
-
-        static Config MigrateLegacyLocked(string root)
-        {
-            string path = FilePath(root);
-            if (File.Exists(path) || !HasLegacyFiles(root)) return null;
-            Config migrated = ReadLegacyInMemory(root);
-            AtomicFile.WriteAllText(path, migrated.Format());
-            foreach (string name in new[] { "display.cfg", "resolutions.cfg", "child-apps.txt" })
-                AtomicFile.DeleteQuietly(Path.Combine(root, name));
-            return migrated;
-        }
-
-        static Config ReadLegacyInMemory(string root)
-        {
-            string displayText = AtomicFile.TryReadAllText(Path.Combine(root, "display.cfg"), MaxLegacyBytes);
-            string resText = AtomicFile.TryReadAllText(Path.Combine(root, "resolutions.cfg"), MaxLegacyBytes);
-            return new Config(
-                displayText != null ? DisplaySettings.Parse(displayText) : DisplaySettings.Parse(null),
-                resText != null ? ResolutionPresets.Parse(resText) : ResolutionPresets.Defaults(),
-                ReadLegacyRegisteredApps(Path.Combine(root, "child-apps.txt")));
-        }
-
-        static string[] ReadLegacyRegisteredApps(string legacyPath)
-        {
-            try {
-                string text = AtomicFile.TryReadAllText(legacyPath, MaxLegacyBytes);
-                if (string.IsNullOrEmpty(text)) return Array.Empty<string>();
-                var list = new List<string>();
-                string[] lines = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                for (int i = 0; i < lines.Length && list.Count < Config.MaxRegisteredApps; i++) {
-                    string decoded = Encoding.UTF8.GetString(Convert.FromBase64String(lines[i]));
-                    if (!string.IsNullOrWhiteSpace(decoded) && decoded.Length <= 2048 && !list.Contains(decoded, StringComparer.OrdinalIgnoreCase))
-                        list.Add(decoded);
-                }
-                return list.ToArray();
-            } catch (Exception) { return Array.Empty<string>(); }
-        }
+        static string ReadOrDefault(string path) => AtomicFile.TryReadAllText(path, MaxFileBytes) ?? Config.Default().Format();
     }
 }

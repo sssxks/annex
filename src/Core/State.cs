@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -161,7 +160,6 @@ namespace Annex.Core
     static class StateStore
     {
         public const string FileName = "annex.state";
-        internal static string LegacyReceiptRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Annex");
 
         public static string FilePath(string root) => Path.Combine(root, FileName);
 
@@ -173,7 +171,7 @@ namespace Annex.Core
 
         public static StateData Load(string root)
         {
-            try { return TryMigrateLegacy(root) ?? ReadDecoded(FilePath(root)); }
+            try { return ReadDecoded(FilePath(root)); }
             catch (Exception) { return new StateData(); }
         }
 
@@ -181,7 +179,7 @@ namespace Annex.Core
         {
             string path = FilePath(root);
             FileLock.WithLock(path, () => {
-                StateData state = !File.Exists(path) ? (MigrateLegacyLocked(root) ?? new StateData()) : ReadDecoded(path);
+                StateData state = ReadDecoded(path);
                 mutate(state);
                 AtomicFile.WriteAllBytes(path, StateCodec.Encode(state));
             });
@@ -200,14 +198,11 @@ namespace Annex.Core
         public static void ClearCredential(string root)
         {
             string path = FilePath(root);
-            string legacyCred = Path.Combine(root, "cred.bin");
             FileLock.WithLock(path, () => {
-                if (File.Exists(path)) {
-                    StateData state = ReadDecoded(path);
-                    state.Credential = null;
-                    AtomicFile.WriteAllBytes(path, StateCodec.Encode(state));
-                }
-                if (File.Exists(legacyCred)) File.Delete(legacyCred);
+                if (!File.Exists(path)) return;
+                StateData state = ReadDecoded(path);
+                state.Credential = null;
+                AtomicFile.WriteAllBytes(path, StateCodec.Encode(state));
             });
         }
 
@@ -228,11 +223,8 @@ namespace Annex.Core
             Update(root, state => state.HostSelection = installationId);
         }
 
-        public static HostLaunchReceipt GetLaunchReceipt(string root, string profileKey)
-        {
-            if (string.IsNullOrEmpty(profileKey)) return null;
-            return Load(root).GetReceipt(profileKey) ?? TryMigrateLegacyReceipt(root, profileKey);
-        }
+        public static HostLaunchReceipt GetLaunchReceipt(string root, string profileKey) =>
+            string.IsNullOrEmpty(profileKey) ? null : Load(root).GetReceipt(profileKey);
 
         public static void SetLaunchReceipt(string root, string profileKey, HostLaunchReceipt receipt)
         {
@@ -243,96 +235,6 @@ namespace Annex.Core
                     state.LaunchReceipts.Remove(state.LaunchReceipts.OrderBy(p => p.Value.StartTimeUtcTicks).First().Key);
                 state.LaunchReceipts[profileKey] = receipt;
             });
-            if (!string.IsNullOrEmpty(LegacyReceiptRoot))
-                AtomicFile.DeleteQuietly(Path.Combine(LegacyReceiptRoot, "launch-" + profileKey + ".txt"));
-        }
-
-        static bool HasLegacyFiles(string root) =>
-            File.Exists(Path.Combine(root, "cred.bin"))
-            || File.Exists(Path.Combine(root, "stage-backdrop.png"))
-            || File.Exists(Path.Combine(root, "host-selection.txt"));
-
-        static StateData TryMigrateLegacy(string root)
-        {
-            string path = FilePath(root);
-            if (File.Exists(path) || !HasLegacyFiles(root)) return null;
-            try { return FileLock.WithLock(path, () => MigrateLegacyLocked(root)); }
-            catch (Exception) { return ReadLegacyInMemory(root); }
-        }
-
-        static StateData MigrateLegacyLocked(string root)
-        {
-            string path = FilePath(root);
-            if (File.Exists(path) || !HasLegacyFiles(root)) return null;
-            StateData migrated = ReadLegacyInMemory(root);
-            List<string> receiptFiles = CollectLegacyReceiptsIfRegistered(root, migrated);
-            AtomicFile.WriteAllBytes(path, StateCodec.Encode(migrated));
-            foreach (string name in new[] { "cred.bin", "stage-backdrop.png", "stage-backdrop.png.tmp", "host-selection.txt" })
-                AtomicFile.DeleteQuietly(Path.Combine(root, name));
-            foreach (string file in receiptFiles) AtomicFile.DeleteQuietly(file);
-            return migrated;
-        }
-
-        static List<string> CollectLegacyReceiptsIfRegistered(string root, StateData target)
-        {
-            var files = new List<string>();
-            string legacyRoot = LegacyReceiptRoot;
-            if (string.IsNullOrEmpty(legacyRoot) || !Directory.Exists(legacyRoot)) return files;
-            string registered = InstallationIdentity.Load();
-            if (registered == null || !InstallationIdentity.SameRoot(registered, root)) return files;
-            try {
-                foreach (string file in Directory.GetFiles(legacyRoot, "launch-*.txt")) {
-                    string name = Path.GetFileNameWithoutExtension(file);
-                    if (name == null || !name.StartsWith("launch-", StringComparison.OrdinalIgnoreCase)) continue;
-                    string key = name.Substring("launch-".Length);
-                    if (key.Length == 0 || key.Length > 64) continue;
-                    HostLaunchReceipt receipt = ParseLegacyReceipt(file);
-                    if (receipt != null && target.LaunchReceipts.Count < StateCodec.MaxReceipts)
-                        target.LaunchReceipts[key] = receipt;
-                    files.Add(file);
-                }
-            } catch (Exception) { }
-            return files;
-        }
-
-        static StateData ReadLegacyInMemory(string root)
-        {
-            var state = new StateData();
-            byte[] cred = AtomicFile.TryReadAllBytes(Path.Combine(root, "cred.bin"), StateCodec.MaxCredentialBytes);
-            if (cred != null && cred.Length > 0) state.Credential = cred;
-            byte[] backdrop = AtomicFile.TryReadAllBytes(Path.Combine(root, "stage-backdrop.png"), StateCodec.MaxBackdropBytes);
-            if (backdrop != null && backdrop.Length > 0) state.Backdrop = backdrop;
-            string hostText = AtomicFile.TryReadAllText(Path.Combine(root, "host-selection.txt"), StateCodec.MaxHostSelectionBytes);
-            if (hostText != null) {
-                string trimmed = hostText.Trim();
-                if (StateCodec.IsValidHostSelection(trimmed)) state.HostSelection = trimmed;
-            }
-            return state;
-        }
-
-        static HostLaunchReceipt TryMigrateLegacyReceipt(string root, string profileKey)
-        {
-            string legacyRoot = LegacyReceiptRoot;
-            if (string.IsNullOrEmpty(legacyRoot)) return null;
-            HostLaunchReceipt receipt = ParseLegacyReceipt(Path.Combine(legacyRoot, "launch-" + profileKey + ".txt"));
-            if (receipt == null) return null;
-            try { SetLaunchReceipt(root, profileKey, receipt); } catch (Exception) { }
-            return receipt;
-        }
-
-        static HostLaunchReceipt ParseLegacyReceipt(string path)
-        {
-            try {
-                string text = AtomicFile.TryReadAllText(path, 256);
-                if (string.IsNullOrEmpty(text)) return null;
-                string[] parts = text.Split('|');
-                if (parts.Length != 3
-                    || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out int pid)
-                    || !long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out long ticks)
-                    || pid <= 0 || ticks <= 0 || parts[2].Length != 64)
-                    return null;
-                return new HostLaunchReceipt(pid, ticks, parts[2]);
-            } catch (Exception) { return null; }
         }
     }
 }

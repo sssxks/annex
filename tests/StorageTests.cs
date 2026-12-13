@@ -24,7 +24,7 @@ static class StorageTests
                 Test.Assert(fb.Display.Width == 1920 && fb.Display.Height == 1080 && fb.Display.Scale == 0, "invalid display did not fall back");
             }
         });
-        check("ConfigStore surgical updates preserve comments, enforce 16-app cap, and migrate legacy files", delegate {
+        check("ConfigStore surgical updates preserve comments and enforce 16-app cap", delegate {
             using (var root = Test.Temp("cfg-comments")) {
                 string path = ConfigStore.FilePath(root);
                 File.WriteAllText(path, "# Keep this header\r\n[display]\r\nwidth = 1920 # keep width note\r\nheight = 1080\r\nscale = 0\r\npresets = [\r\n  # My monitor\r\n  \"1920x1200\" # no trailing comma\r\n]\r\n\r\n[apps]\r\n# My games\r\nregistered = []\r\n", new UTF8Encoding(false));
@@ -42,15 +42,6 @@ static class StorageTests
                 for (int i = 0; i < 16; i++) ConfigStore.RegisterApp(root, @"C:\Apps\app" + i + ".exe");
                 Test.Assert(ConfigStore.RegisterApp(root, @"C:\Apps\APP0.EXE").Length == 16, "existing app failed at cap");
                 Test.Assert(Test.Refused<IOException>(() => ConfigStore.RegisterApp(root, @"C:\Apps\app16.exe")), "17th app accepted");
-            }
-            using (var root = Test.Temp("cfg-migrate")) {
-                File.WriteAllText(Path.Combine(root, "display.cfg"), "2560x1440x150", new UTF8Encoding(false));
-                File.WriteAllText(Path.Combine(root, "resolutions.cfg"), "# old\r\n2560x1440 QHD\r\n3840x2160 4K\r\n", new UTF8Encoding(false));
-                string appPath = @"C:\Games\Legacy\game.exe";
-                File.WriteAllLines(Path.Combine(root, "child-apps.txt"), new[] { Convert.ToBase64String(Encoding.UTF8.GetBytes(appPath)) }, new UTF8Encoding(false));
-                Config cfg = ConfigStore.Load(root);
-                Test.Assert(cfg.Display.Width == 2560 && cfg.Display.Scale == 150 && cfg.Presets.Length == 2 && cfg.RegisteredApps.Length == 1 && cfg.RegisteredApps[0] == appPath, "legacy config not migrated");
-                Test.Assert(File.Exists(ConfigStore.FilePath(root)) && !File.Exists(Path.Combine(root, "display.cfg")) && !File.Exists(Path.Combine(root, "resolutions.cfg")) && !File.Exists(Path.Combine(root, "child-apps.txt")), "legacy files not cleaned up");
             }
         });
         check("StateCodec round-trips all fields, skips unknown tags, and rejects corrupt payloads", delegate {
@@ -77,7 +68,7 @@ static class StorageTests
                 Test.Assert(empty.Credential == null && empty.Backdrop == null && empty.HostSelection == null && empty.LaunchReceipts.Count == 0, "corrupt state accepted");
             }
         });
-        check("StateStore ClearCredential preserves fields, fails on read-only, and migrates legacy files", delegate {
+        check("StateStore ClearCredential preserves fields and fails on read-only", delegate {
             using (var root = Test.Temp("state-cred")) {
                 string hostId = MakeHostId(Path.Combine(root, "sunshine.exe"));
                 StateStore.SetCredential(root, new byte[] { 10, 20, 30 });
@@ -90,25 +81,6 @@ static class StorageTests
                 StateStore.ClearCredential(root);
                 StateData after = StateStore.Load(root);
                 Test.Assert(after.Credential == null && after.Backdrop.Length == 4 && after.HostSelection == hostId, "ClearCredential erased other fields");
-            }
-            using (var root = Test.Temp("state-migrate")) {
-                string legacyReceipts = Path.Combine(root, "legacy-receipts"); Directory.CreateDirectory(legacyReceipts);
-                string prevLegacy = StateStore.LegacyReceiptRoot; StateStore.LegacyReceiptRoot = legacyReceipts;
-                try {
-                    byte[] credBytes = { 9, 8, 7, 6 }, pngBytes = { 0x89, 0x50, 0x4E, 0x47, 1, 2 };
-                    string hostId = MakeHostId(Path.Combine(root, "sunshine.exe")), key = "a1b2c3d4e5f60708", idHex = new string('c', 64);
-                    File.WriteAllBytes(Path.Combine(root, "cred.bin"), credBytes);
-                    File.WriteAllBytes(Path.Combine(root, "stage-backdrop.png"), pngBytes);
-                    File.WriteAllText(Path.Combine(root, "host-selection.txt"), hostId, new UTF8Encoding(false));
-                    string legacyReceipt = Path.Combine(legacyReceipts, "launch-" + key + ".txt");
-                    File.WriteAllText(legacyReceipt, "512|777777|" + idHex, new UTF8Encoding(false));
-
-                    StateData loaded = StateStore.Load(root);
-                    Test.Assert(loaded.Credential.SequenceEqual(credBytes) && loaded.Backdrop.SequenceEqual(pngBytes) && loaded.HostSelection == hostId, "legacy state not migrated");
-                    Test.Assert(File.Exists(StateStore.FilePath(root)) && !File.Exists(Path.Combine(root, "cred.bin")) && !File.Exists(Path.Combine(root, "stage-backdrop.png")) && !File.Exists(Path.Combine(root, "host-selection.txt")), "legacy files kept");
-                    HostLaunchReceipt receipt = StateStore.GetLaunchReceipt(root, key);
-                    Test.Assert(receipt != null && receipt.ProcessId == 512 && receipt.StartTimeUtcTicks == 777777 && receipt.ProfileIdentity == idHex && !File.Exists(legacyReceipt), "legacy receipt not migrated");
-                } finally { StateStore.LegacyReceiptRoot = prevLegacy; }
             }
         });
         check("Concurrent updates to StateStore and ConfigStore preserve all fields without lost writes", delegate {
