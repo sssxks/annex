@@ -20,11 +20,11 @@ namespace Annex.Hud
             AccessibleName = "Pairing instructions"; AccessibleRole = AccessibleRole.StaticText; TabStop = false;
         }
 
-        public string[] Steps { get { return steps; } }
+        public string[] Steps => steps;
 
         public override string Text
         {
-            get { return base.Text; }
+            get => base.Text;
             set {
                 base.Text = value; AccessibleDescription = value;
                 string[] parts = (value ?? "").Split(new[] { Environment.NewLine + Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries);
@@ -36,18 +36,17 @@ namespace Annex.Hud
             }
         }
 
-        bool Numbered { get { return steps.Length == Titles.Length; } }
-        int Columns { get { return !Numbered ? 1 : Width >= 760 * Theme.Dpi(this) / 96 ? 4 : 2; } }
-        float S { get { return Theme.Scale(this); } }
-        int Gap { get { return (int)(12 * S); } }
-        int Pad { get { return (int)(14 * S); } }
-        int Circle { get { return (int)(26 * S); } }
-        Font Bold { get { if (bold == null || bold.Size != Font.Size) { if (bold != null) bold.Dispose(); bold = new Font(Font, FontStyle.Bold); } return bold; } }
+        bool Numbered => steps.Length == Titles.Length;
+        int Columns => !Numbered ? 1 : Width >= 760 * Theme.Dpi(this) / 96 ? 4 : 2;
+        float S => Theme.Scale(this);
+        int Gap => (int)(12 * S);
+        int Pad => (int)(14 * S);
+        int Circle => (int)(26 * S);
+        Font Bold { get { if (bold == null || bold.Size != Font.Size) { bold?.Dispose(); bold = new Font(Font, FontStyle.Bold); } return bold; } }
+        int CellWidth { get { int cols = Columns; return Math.Max(80, (Width - Gap * (cols - 1)) / cols); } }
 
         protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); FitHeight(); }
         protected override void OnResize(EventArgs e) { base.OnResize(e); FitHeight(); }
-
-        int CellWidth { get { int cols = Columns; return Math.Max(80, (Width - Gap * (cols - 1)) / cols); } }
 
         int RowHeight()
         {
@@ -92,20 +91,14 @@ namespace Annex.Hud
             }
         }
 
-        protected override void Dispose(bool disposing) { if (disposing && bold != null) bold.Dispose(); base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) bold?.Dispose(); base.Dispose(disposing); }
     }
 
     sealed class CustomResolutionResult
     {
-        public readonly int Width;
-        public readonly int Height;
+        public readonly int Width, Height;
         public readonly bool SaveToPresets;
-        public CustomResolutionResult(int width, int height, bool saveToPresets)
-        {
-            Width = width;
-            Height = height;
-            SaveToPresets = saveToPresets;
-        }
+        public CustomResolutionResult(int width, int height, bool saveToPresets) { Width = width; Height = height; SaveToPresets = saveToPresets; }
     }
 
     // Dark replacements for MessageBox confirmations.
@@ -129,272 +122,163 @@ namespace Annex.Hud
 
         public static CustomResolutionResult PromptResolution(IWin32Window owner, int initialWidth, int initialHeight, Func<int, int, string> formatRatio)
         {
-            Func<CustomResolutionResult> read;
-            using (var form = BuildCustomResolution(initialWidth, initialHeight, formatRatio, out read)) {
+            using (var form = BuildCustomResolution(initialWidth, initialHeight, formatRatio, out Func<CustomResolutionResult> read))
                 return form.ShowDialog(owner) == DialogResult.OK ? read() : null;
-            }
         }
 
-        static int S(int px, float scale) { return (int)Math.Round(px * scale); }
+        static AnnexButton MakeButton(string text, ButtonKind kind, DialogResult result, float s, string name = null) =>
+            new AnnexButton {
+                Name = name ?? "", Text = text, Kind = kind, DialogResult = result, UseMnemonic = false,
+                Padding = new Padding(Theme.Px(16, s), Theme.Px(2, s), Theme.Px(16, s), Theme.Px(2, s))
+            };
+
+        static void LayoutButtonRow(Form form, int marginX, ref int contentRight, int top, float s, params AnnexButton[] buttons)
+        {
+            int btnH = Theme.Px(36, s), minW = Theme.Px(96, s), gap = Theme.Px(8, s);
+            int[] widths = new int[buttons.Length];
+            int totalW = gap * Math.Max(0, buttons.Length - 1), rowH = btnH;
+            for (int i = 0; i < buttons.Length; i++) {
+                form.Controls.Add(buttons[i]);
+                widths[i] = Math.Max(minW, buttons[i].PreferredSize.Width);
+                rowH = Math.Max(rowH, buttons[i].PreferredSize.Height);
+                totalW += widths[i];
+            }
+            if (marginX + totalW > contentRight) contentRight = marginX + totalW;
+            int right = contentRight;
+            for (int i = buttons.Length - 1; i >= 0; i--) {
+                buttons[i].Bounds = new Rectangle(right - widths[i], top, widths[i], rowH);
+                right = buttons[i].Left - gap;
+            }
+            form.ClientSize = new Size(contentRight + marginX, top + rowH + Theme.Px(20, s));
+        }
 
         internal static Form Build(string title, string message, string confirm, string cancel, ButtonKind kind, Color tone)
         {
-            var bodyFont = new Font("Segoe UI", 9.5f);
             var headingFont = new Font("Segoe UI Semibold", 12.5f);
-            var form = new Form {
-                Text = "Annex", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
-                MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
-                BackColor = Theme.Background, ForeColor = Theme.Text, Font = bodyFont,
-                AutoScaleMode = AutoScaleMode.None
-            };
-            form.Disposed += delegate { bodyFont.Dispose(); headingFont.Dispose(); };
-            Theme.DarkChrome(form);
+            Form form = Theme.CreateDialog("Annex", new Font("Segoe UI", 9.5f), headingFont);
             float s = Theme.Scale(form);
-
-            int marginX = S(24, s);
-            int marginTop = S(22, s);
-            int marginBottom = S(20, s);
-            int badgeSize = S(36, s);
-            int textLeft = marginX + badgeSize + S(14, s);
-            int textWidth = S(356, s);
-            int contentRight = textLeft + textWidth;
-            int formWidth = contentRight + marginX;
+            int marginX = Theme.Px(24, s), marginTop = Theme.Px(22, s), badgeSize = Theme.Px(36, s);
+            int textLeft = marginX + badgeSize + Theme.Px(14, s), textWidth = Theme.Px(356, s), contentRight = textLeft + textWidth;
 
             var badge = new Badge { Tone = tone, Left = marginX, Top = marginTop, Size = new Size(badgeSize, badgeSize) };
-            var heading = new Label { Text = title, Left = textLeft, Top = marginTop + S(2, s), AutoSize = true, MaximumSize = new Size(textWidth, 0), Font = headingFont, ForeColor = Theme.Text, UseMnemonic = false };
+            var heading = new Label { Text = title, Left = textLeft, Top = marginTop + Theme.Px(2, s), AutoSize = true, MaximumSize = new Size(textWidth, 0), Font = headingFont, ForeColor = Theme.Text, UseMnemonic = false };
             var body = new Label { Text = message, Left = textLeft, AutoSize = true, MaximumSize = new Size(textWidth, 0), ForeColor = Theme.Muted, UseMnemonic = false };
             form.Controls.AddRange(new Control[] { badge, heading, body });
-            body.Top = heading.Top + heading.PreferredSize.Height + S(8, s);
-            int buttonsTop = Math.Max(badge.Bottom, body.Top + body.PreferredSize.Height) + S(24, s);
+            body.Top = heading.Top + heading.PreferredSize.Height + Theme.Px(8, s);
+            int buttonsTop = Math.Max(badge.Bottom, body.Top + body.PreferredSize.Height) + Theme.Px(24, s);
 
-            int btnHeight = S(36, s);
-            int btnMinWidth = S(96, s);
-            int btnGap = S(8, s);
-            var btnPad = new Padding(S(16, s), S(2, s), S(16, s), S(2, s));
-            var ok = new AnnexButton { Text = confirm, Kind = kind, Padding = btnPad, DialogResult = DialogResult.OK, Top = buttonsTop, UseMnemonic = false };
-            form.Controls.Add(ok);
-            int okW = Math.Max(btnMinWidth, ok.PreferredSize.Width);
-            int rowH = Math.Max(btnHeight, ok.PreferredSize.Height);
+            AnnexButton ok = MakeButton(confirm, kind, DialogResult.OK, s);
             if (cancel != null) {
-                var no = new AnnexButton { Text = cancel, Kind = ButtonKind.Secondary, Padding = btnPad, DialogResult = DialogResult.Cancel, Top = buttonsTop, UseMnemonic = false };
-                form.Controls.Add(no);
-                int noW = Math.Max(btnMinWidth, no.PreferredSize.Width);
-                rowH = Math.Max(rowH, no.PreferredSize.Height);
-                int minRight = marginX + noW + btnGap + okW;
-                if (minRight > contentRight) {
-                    contentRight = minRight;
-                    formWidth = contentRight + marginX;
-                }
-                ok.Size = new Size(okW, rowH);
-                no.Size = new Size(noW, rowH);
-                ok.Left = contentRight - okW;
-                no.Left = ok.Left - btnGap - noW;
-                // Safe default, like the MessageBox it replaces: Enter/Escape pick the cancel action.
-                form.CancelButton = no; form.AcceptButton = no; form.Shown += delegate { no.Focus(); };
+                AnnexButton no = MakeButton(cancel, ButtonKind.Secondary, DialogResult.Cancel, s);
+                LayoutButtonRow(form, marginX, ref contentRight, buttonsTop, s, no, ok);
+                form.CancelButton = form.AcceptButton = no;
+                form.Shown += delegate { no.Focus(); };
             } else {
-                ok.Size = new Size(okW, rowH);
-                ok.Left = contentRight - okW;
-                form.AcceptButton = ok; form.CancelButton = ok;
+                LayoutButtonRow(form, marginX, ref contentRight, buttonsTop, s, ok);
+                form.AcceptButton = form.CancelButton = ok;
             }
-            form.ClientSize = new Size(formWidth, buttonsTop + rowH + marginBottom);
             return form;
         }
 
         internal static Form BuildPairing(string title, string instructions)
         {
-            var bodyFont = new Font("Segoe UI", 9.5f);
             var headingFont = new Font("Segoe UI Semibold", 13f);
             var cardFont = new Font("Segoe UI", 9f);
-            var form = new Form {
-                Text = "Annex", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
-                MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
-                BackColor = Theme.Background, ForeColor = Theme.Text, Font = bodyFont,
-                AutoScaleMode = AutoScaleMode.None
-            };
-            form.Disposed += delegate { bodyFont.Dispose(); headingFont.Dispose(); cardFont.Dispose(); };
-            Theme.DarkChrome(form);
+            Form form = Theme.CreateDialog("Annex", new Font("Segoe UI", 9.5f), headingFont, cardFont);
             float s = Theme.Scale(form);
-
-            int padX = S(24, s);
-            int padTop = S(20, s);
-            int padBottom = S(20, s);
-            int contentWidth = S(560, s);
+            int padX = Theme.Px(24, s), contentW = Theme.Px(560, s), contentRight = padX + contentW;
 
             var heading = new Label {
                 Text = string.IsNullOrEmpty(title) ? "Pairing steps" : title,
-                Left = padX, Top = padTop, AutoSize = true, MaximumSize = new Size(contentWidth, 0),
+                Left = padX, Top = Theme.Px(20, s), AutoSize = true, MaximumSize = new Size(contentW, 0),
                 Font = headingFont, ForeColor = Theme.Text, UseMnemonic = false
             };
-            var steps = new PairingSteps {
-                Left = padX, Width = contentWidth, Font = cardFont, BackColor = Theme.Background
-            };
+            var steps = new PairingSteps { Left = padX, Width = contentW, Font = cardFont, BackColor = Theme.Background };
             form.Controls.AddRange(new Control[] { heading, steps });
-            steps.Top = heading.Top + heading.PreferredSize.Height + S(14, s);
+            steps.Top = heading.Top + heading.PreferredSize.Height + Theme.Px(14, s);
             steps.Text = instructions ?? "";
 
-            int btnHeight = S(36, s);
-            int btnMinWidth = S(96, s);
-            var close = new AnnexButton {
-                Text = "Close", Kind = ButtonKind.Primary,
-                Padding = new Padding(S(16, s), S(2, s), S(16, s), S(2, s)),
-                DialogResult = DialogResult.OK,
-                Top = steps.Bottom + S(18, s),
-                UseMnemonic = false
-            };
-            form.Controls.Add(close);
-            int closeW = Math.Max(btnMinWidth, close.PreferredSize.Width);
-            int closeH = Math.Max(btnHeight, close.PreferredSize.Height);
-            close.Size = new Size(closeW, closeH);
-            close.Left = padX + contentWidth - closeW;
-
-            form.AcceptButton = close;
-            form.CancelButton = close;
+            AnnexButton close = MakeButton("Close", ButtonKind.Primary, DialogResult.OK, s);
+            LayoutButtonRow(form, padX, ref contentRight, steps.Bottom + Theme.Px(18, s), s, close);
+            form.AcceptButton = form.CancelButton = close;
             form.Shown += delegate { close.Focus(); };
-            form.ClientSize = new Size(contentWidth + padX * 2, close.Bottom + padBottom);
             return form;
         }
 
         internal static Form BuildCustomResolution(int initialWidth, int initialHeight, Func<int, int, string> formatRatio, out Func<CustomResolutionResult> readResult)
         {
-            var bodyFont = new Font("Segoe UI", 9.5f);
             var headingFont = new Font("Segoe UI Semibold", 12.5f);
             var labelFont = new Font("Segoe UI Semibold", 8.5f);
             var inputFont = new Font("Consolas", 10.5f);
-            var form = new Form {
-                Text = "Annex", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
-                MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
-                BackColor = Theme.Background, ForeColor = Theme.Text, Font = bodyFont,
-                AutoScaleMode = AutoScaleMode.None
-            };
-            form.Disposed += delegate { bodyFont.Dispose(); headingFont.Dispose(); labelFont.Dispose(); inputFont.Dispose(); };
-            Theme.DarkChrome(form);
+            Form form = Theme.CreateDialog("Annex", new Font("Segoe UI", 9.5f), headingFont, labelFont, inputFont);
             float s = Theme.Scale(form);
+            int padX = Theme.Px(24, s), contentW = Theme.Px(340, s), contentRight = padX + contentW;
 
-            int padX = S(24, s);
-            int padTop = S(20, s);
-            int padBottom = S(20, s);
-            int contentW = S(340, s);
-
-            var heading = new Label {
-                Text = "Custom resolution", Left = padX, Top = padTop, AutoSize = true,
-                MaximumSize = new Size(contentW, 0), Font = headingFont, ForeColor = Theme.Text, UseMnemonic = false
-            };
-            var sub = new Label {
-                Text = "Set any guest desktop width and height (200\u20138192 px).",
-                Left = padX, AutoSize = true, MaximumSize = new Size(contentW, 0),
-                ForeColor = Theme.Muted, UseMnemonic = false
-            };
+            var heading = new Label { Text = "Custom resolution", Left = padX, Top = Theme.Px(20, s), AutoSize = true, MaximumSize = new Size(contentW, 0), Font = headingFont, ForeColor = Theme.Text, UseMnemonic = false };
+            var sub = new Label { Text = "Set any guest desktop width and height (200\u20138192 px).", Left = padX, AutoSize = true, MaximumSize = new Size(contentW, 0), ForeColor = Theme.Muted, UseMnemonic = false };
             form.Controls.AddRange(new Control[] { heading, sub });
-            sub.Top = heading.Top + heading.PreferredSize.Height + S(6, s);
+            sub.Top = heading.Top + heading.PreferredSize.Height + Theme.Px(6, s);
 
-            int fieldsLabelTop = sub.Top + sub.PreferredSize.Height + S(16, s);
-            int crossW = S(26, s);
-            int fieldW = (contentW - crossW) / 2;
-
+            int fieldsLabelTop = sub.Top + sub.PreferredSize.Height + Theme.Px(16, s), crossW = Theme.Px(26, s), fieldW = (contentW - crossW) / 2;
             var wLbl = new Label { Text = "Width", Left = padX, Top = fieldsLabelTop, AutoSize = true, Font = labelFont, ForeColor = Theme.Muted, UseMnemonic = false };
             var hLbl = new Label { Text = "Height", Left = padX + fieldW + crossW, Top = fieldsLabelTop, AutoSize = true, Font = labelFont, ForeColor = Theme.Muted, UseMnemonic = false };
-            int fieldTop = fieldsLabelTop + wLbl.PreferredSize.Height + S(5, s);
+            int fieldTop = fieldsLabelTop + wLbl.PreferredSize.Height + Theme.Px(5, s);
 
-            var wBox = new TextBox {
-                Name = "CustomWidthBox", AccessibleName = "Width", Font = inputFont,
-                Text = Math.Max(200, Math.Min(8192, initialWidth > 0 ? initialWidth : 1920)).ToString(CultureInfo.InvariantCulture)
-            };
-            var hBox = new TextBox {
-                Name = "CustomHeightBox", AccessibleName = "Height", Font = inputFont,
-                Text = Math.Max(200, Math.Min(8192, initialHeight > 0 ? initialHeight : 1080)).ToString(CultureInfo.InvariantCulture)
-            };
+            var wBox = new TextBox { Name = "CustomWidthBox", AccessibleName = "Width", Font = inputFont, Text = Math.Max(200, Math.Min(8192, initialWidth > 0 ? initialWidth : 1920)).ToString(CultureInfo.InvariantCulture) };
+            var hBox = new TextBox { Name = "CustomHeightBox", AccessibleName = "Height", Font = inputFont, Text = Math.Max(200, Math.Min(8192, initialHeight > 0 ? initialHeight : 1080)).ToString(CultureInfo.InvariantCulture) };
             var wField = new FieldBox(wBox) { Left = padX, Top = fieldTop, Width = fieldW };
             var hField = new FieldBox(hBox) { Left = padX + fieldW + crossW, Top = fieldTop, Width = contentW - fieldW - crossW };
-            var cross = new Label {
-                Text = "\u00D7", Left = padX + fieldW, Top = fieldTop, Width = crossW, Height = wField.Height,
-                TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Muted, Font = headingFont, UseMnemonic = false
-            };
-            form.Controls.AddRange(new Control[] { wLbl, hLbl, wField, cross, hField });
+            var cross = new Label { Text = "\u00D7", Left = padX + fieldW, Top = fieldTop, Width = crossW, Height = wField.Height, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Muted, Font = headingFont, UseMnemonic = false };
+            var preview = new Label { Name = "CustomRatioPreview", Left = padX, Top = wField.Bottom + Theme.Px(10, s), AutoSize = true, MaximumSize = new Size(contentW, 0), ForeColor = Theme.Muted, UseMnemonic = false };
+            var saveCheck = new CheckBox { Name = "SavePresetCheck", Text = "Save to preset list (annex.toml)", Left = padX, AutoSize = true, Checked = true, ForeColor = Theme.Text, BackColor = Theme.Background, UseMnemonic = false };
+            form.Controls.AddRange(new Control[] { wLbl, hLbl, wField, cross, hField, preview, saveCheck });
 
-            var preview = new Label {
-                Name = "CustomRatioPreview", Left = padX, Top = wField.Bottom + S(10, s), AutoSize = true,
-                MaximumSize = new Size(contentW, 0), ForeColor = Theme.Muted, UseMnemonic = false
-            };
-            var saveCheck = new CheckBox {
-                Name = "SavePresetCheck", Text = "Save to preset list (annex.toml)",
-                Left = padX, AutoSize = true, Checked = true,
-                ForeColor = Theme.Text, BackColor = Theme.Background, UseMnemonic = false
-            };
-            form.Controls.AddRange(new Control[] { preview, saveCheck });
-
-            int btnHeight = S(36, s);
-            int btnMinW = S(96, s);
-            int btnGap = S(8, s);
-            var btnPad = new Padding(S(16, s), S(2, s), S(16, s), S(2, s));
-            var apply = new AnnexButton { Name = "ApplyCustomButton", Text = "Apply", Kind = ButtonKind.Primary, Padding = btnPad, DialogResult = DialogResult.OK, UseMnemonic = false };
-            var cancel = new AnnexButton { Text = "Cancel", Kind = ButtonKind.Secondary, Padding = btnPad, DialogResult = DialogResult.Cancel, UseMnemonic = false };
-            form.Controls.AddRange(new Control[] { cancel, apply });
+            AnnexButton apply = MakeButton("Apply", ButtonKind.Primary, DialogResult.OK, s, "ApplyCustomButton");
+            AnnexButton cancel = MakeButton("Cancel", ButtonKind.Secondary, DialogResult.Cancel, s);
 
             int parsedW = initialWidth, parsedH = initialHeight;
-            bool valid = false;
-            bool splitting = false;
-
-            Action updatePreview = delegate {
-                int w, h;
-                bool okW = int.TryParse((wBox.Text ?? "").Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out w) && w >= 200 && w <= 8192;
-                bool okH = int.TryParse((hBox.Text ?? "").Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out h) && h >= 200 && h <= 8192;
+            bool valid = false, splitting = false;
+            void UpdatePreview()
+            {
+                bool okW = int.TryParse((wBox.Text ?? "").Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int w) && w >= 200 && w <= 8192;
+                bool okH = int.TryParse((hBox.Text ?? "").Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int h) && h >= 200 && h <= 8192;
                 valid = okW && okH;
                 if (valid) {
-                    parsedW = w;
-                    parsedH = h;
-                    string ratio = formatRatio != null ? formatRatio(w, h) : "";
+                    parsedW = w; parsedH = h;
+                    string ratio = formatRatio?.Invoke(w, h) ?? "";
                     preview.ForeColor = Theme.Muted;
-                    preview.Text = string.IsNullOrEmpty(ratio)
-                        ? (w + " \u00D7 " + h + " px")
-                        : ("Aspect ratio: " + ratio + "  (" + w + " \u00D7 " + h + ")");
+                    preview.Text = string.IsNullOrEmpty(ratio) ? (w + " \u00D7 " + h + " px") : ("Aspect ratio: " + ratio + "  (" + w + " \u00D7 " + h + ")");
                 } else {
                     preview.ForeColor = Theme.Bad;
                     preview.Text = "Enter width and height between 200 and 8192.";
                 }
                 apply.Enabled = valid;
-            };
+            }
 
-            EventHandler onWidthChanged = delegate {
+            wBox.TextChanged += delegate {
                 if (!splitting) {
                     string raw = (wBox.Text ?? "").Trim();
                     int sepIdx = raw.IndexOfAny(new[] { 'x', 'X', '\u00D7', '*', ',' });
                     if (sepIdx > 0 && sepIdx < raw.Length - 1) {
-                        string left = raw.Substring(0, sepIdx).Trim();
-                        string right = raw.Substring(sepIdx + 1).Trim();
-                        int pw, ph;
-                        if (int.TryParse(left, NumberStyles.None, CultureInfo.InvariantCulture, out pw)
-                            && int.TryParse(right, NumberStyles.None, CultureInfo.InvariantCulture, out ph)) {
+                        string left = raw.Substring(0, sepIdx).Trim(), right = raw.Substring(sepIdx + 1).Trim();
+                        if (int.TryParse(left, NumberStyles.None, CultureInfo.InvariantCulture, out _) && int.TryParse(right, NumberStyles.None, CultureInfo.InvariantCulture, out _)) {
                             splitting = true;
-                            try {
-                                wBox.Text = left;
-                                hBox.Text = right;
-                                hBox.SelectionStart = hBox.TextLength;
-                            } finally {
-                                splitting = false;
-                            }
+                            try { wBox.Text = left; hBox.Text = right; hBox.SelectionStart = hBox.TextLength; }
+                            finally { splitting = false; }
                         }
                     }
                 }
-                updatePreview();
+                UpdatePreview();
             };
+            hBox.TextChanged += delegate { UpdatePreview(); };
+            UpdatePreview();
 
-            wBox.TextChanged += onWidthChanged;
-            hBox.TextChanged += delegate { updatePreview(); };
-            updatePreview();
-
-            saveCheck.Top = preview.Top + Math.Max(preview.PreferredSize.Height, S(18, s)) + S(12, s);
-            int buttonsTop = saveCheck.Top + saveCheck.PreferredSize.Height + S(20, s);
-            int applyW = Math.Max(btnMinW, apply.PreferredSize.Width);
-            int cancelW = Math.Max(btnMinW, cancel.PreferredSize.Width);
-            int rowH = Math.Max(btnHeight, Math.Max(apply.PreferredSize.Height, cancel.PreferredSize.Height));
-            apply.Bounds = new Rectangle(padX + contentW - applyW, buttonsTop, applyW, rowH);
-            cancel.Bounds = new Rectangle(apply.Left - btnGap - cancelW, buttonsTop, cancelW, rowH);
-
+            saveCheck.Top = preview.Top + Math.Max(preview.PreferredSize.Height, Theme.Px(18, s)) + Theme.Px(12, s);
+            LayoutButtonRow(form, padX, ref contentRight, saveCheck.Top + saveCheck.PreferredSize.Height + Theme.Px(20, s), s, cancel, apply);
             form.AcceptButton = apply;
             form.CancelButton = cancel;
             form.Shown += delegate { wBox.Focus(); wBox.SelectAll(); };
-            form.ClientSize = new Size(contentW + padX * 2, apply.Bottom + padBottom);
-            readResult = delegate { return valid ? new CustomResolutionResult(parsedW, parsedH, saveCheck.Checked) : null; };
+            readResult = () => valid ? new CustomResolutionResult(parsedW, parsedH, saveCheck.Checked) : null;
             return form;
         }
 
@@ -411,19 +295,13 @@ namespace Annex.Hud
                 if (Width <= 2 || Height <= 2) return;
                 var g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                float s = Theme.Scale(this);
-                float ringWidth = Math.Max(1.25f, 1.5f * s);
-                float inset = ringWidth * 0.5f + 0.25f;
+                float ringWidth = Math.Max(1.25f, 1.5f * Theme.Scale(this)), inset = ringWidth * 0.5f + 0.25f;
                 var r = new RectangleF(inset, inset, Width - inset * 2f - 0.5f, Height - inset * 2f - 0.5f);
-                Color fillCol = Theme.HighContrast ? SystemColors.Window : Color.FromArgb(36, Tone);
-                Color ringCol = Theme.HighContrast ? SystemColors.WindowText : Color.FromArgb(145, Tone);
-                Color ink = Theme.HighContrast ? SystemColors.WindowText : Tone;
-                using (var fill = new SolidBrush(fillCol)) g.FillEllipse(fill, r);
-                using (var pen = new Pen(ringCol, ringWidth)) g.DrawEllipse(pen, r);
+                using (var fill = new SolidBrush(Theme.HighContrast ? SystemColors.Window : Color.FromArgb(36, Tone))) g.FillEllipse(fill, r);
+                using (var pen = new Pen(Theme.HighContrast ? SystemColors.WindowText : Color.FromArgb(145, Tone), ringWidth)) g.DrawEllipse(pen, r);
 
-                float cx = Width / 2f, cy = Height / 2f, size = Math.Min(Width, Height);
-                float stroke = Math.Max(2f, size * 0.082f);
-                float dotD = Math.Max(2.5f, size * 0.095f);
+                float cx = Width / 2f, cy = Height / 2f, size = Math.Min(Width, Height), stroke = Math.Max(2f, size * 0.082f), dotD = Math.Max(2.5f, size * 0.095f);
+                Color ink = Theme.HighContrast ? SystemColors.WindowText : Tone;
                 using (var pen = new Pen(ink, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 using (var brush = new SolidBrush(ink)) {
                     if (Tone == Theme.Bad) {

@@ -47,7 +47,7 @@ namespace Annex.App
         readonly DropdownForm floatingDropdown = new DropdownForm();
 
         // Accessible backing controls preserved for UI automation, screen readers, and LauncherTests
-        readonly StatusLabel sessionTitle, hostTitle;
+        readonly Label sessionTitle, hostTitle;
         readonly AnnexButton desktop, reconnect, startHost, stopHost, settings, endSession, copyAddress, copySettings, refreshHosts, browseHost, repairButton, pairingToggle;
         readonly TextBox address, settingsAddress;
         readonly PairingSteps pairingHelp;
@@ -201,8 +201,8 @@ namespace Annex.App
             morePopover.EndSessionClicked += delegate { ClosePopovers(); Raise(EndSessionRequested); };
 
             // Backing accessible controls
-            sessionTitle = new StatusLabel { Text = "Not connected" };
-            hostTitle = new StatusLabel { Text = "Waiting for desktop" };
+            sessionTitle = new Label { Text = "Not connected" };
+            hostTitle = new Label { Text = "Waiting for desktop" };
             desktop = MakeProxy("Start desktop", (s, e) => Raise(ConnectRequested));
             reconnect = MakeProxy("Reconnect", (s, e) => Raise(ReconnectRequested));
             startHost = MakeProxy("Start Sunshine", (s, e) => Raise(StartHostRequested));
@@ -1140,10 +1140,7 @@ namespace Annex.App
             float dt = lastHudTickMs < 0 ? 16f : Math.Max(0f, Math.Min(64f, (float)(now - lastHudTickMs)));
             lastHudTickMs = now;
 
-            if (stage.IsBooting) {
-                stage.SpinnerAngle = (stage.SpinnerAngle + 7f) % 360f;
-                stage.Invalidate();
-            }
+            if (stage.IsBooting) stage.Invalidate();
             PollGlobalInput();
             bool needSync = pillDock.TickMotion(dt);
             // A 16 ms WinForms timer can round up to two Windows clock ticks.
