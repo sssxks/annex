@@ -44,6 +44,21 @@ static class SessionExecTests
                 using (var ms = new MemoryStream(bad))
                     Test.Assert(Test.Refused<InvalidDataException, EndOfStreamException>(() => ExecWire.ReadFrameAsync(ms, CancellationToken.None).GetAwaiter().GetResult()), "malformed frame accepted");
         });
+        check("exec preserves cmd switches, shell expressions and exit codes", delegate {
+            foreach (var args in new[] {
+                new[] { "/d", "/c", "exit /b 37" },
+                new[] { "/D", "/S", "/C", "echo guest-ok & exit /b 37" },
+                new[] { "/c", "exit", "/b", "37" }
+            }) {
+                var request = new ExecRequest("cmd.exe", args, Environment.SystemDirectory, null, false, false, false, 0);
+                using (var child = Process.Start(ExecProcess.BuildStartInfo(request, Environment.GetEnvironmentVariable))) {
+                    child.StandardInput.Close();
+                    Test.Assert(child.WaitForExit(5000) && child.ExitCode == 37, "cmd failed: " + string.Join(" ", args));
+                    if (args.Length == 4 && args[1] == "/S")
+                        Test.Assert(child.StandardOutput.ReadToEnd().Trim() == "guest-ok", "shell expression lost");
+                }
+            }
+        });
         check("exec resolves relative/PATH .cmd scripts and streams stdout, stderr, env, cwd, and exit code", delegate {
             using (var dir = Test.Temp("exec dir")) {
                 string script = Path.Combine(dir, "emit.cmd");

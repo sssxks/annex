@@ -353,13 +353,40 @@ namespace Annex.Core
             return executable;
         }
 
+        // cmd parses the tail after /C or /K itself. CRT quoting of the switches
+        // turns their closing quote into the first character of the command.
+        static string CommandArguments(string[] args)
+        {
+            for (int i = 0; i < args.Length; i++) {
+                string option = args[i];
+                if (!option.StartsWith("/", StringComparison.Ordinal) || option.IndexOfAny(" \t\"&|<>^".ToCharArray()) >= 0)
+                    break;
+                if (!option.Equals("/c", StringComparison.OrdinalIgnoreCase) && !option.Equals("/k", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                string switches = string.Join(" ", args, 0, i + 1);
+                if (i + 2 == args.Length)
+                    return switches + " \"" + args[i + 1] + "\"";
+
+                var command = new StringBuilder(switches);
+                for (int j = i + 1; j < args.Length; j++) {
+                    string token = args[j];
+                    bool quote = token.Length == 0 || token.IndexOfAny(" \t\"&|<>()^".ToCharArray()) >= 0;
+                    command.Append(' ').Append(quote ? NativeArguments.Quote(token) : token);
+                }
+                return command.ToString();
+            }
+            return NativeArguments.Join(args);
+        }
+
         public static ProcessStartInfo BuildStartInfo(ExecRequest request, Func<string, string> readEnv)
         {
             if (!string.IsNullOrEmpty(request.WorkingDirectory) && !Directory.Exists(request.WorkingDirectory))
                 throw new DirectoryNotFoundException("Working directory does not exist: " + request.WorkingDirectory);
 
             string resolved = ResolveExecutable(request.Executable, request.WorkingDirectory, request.Environment, readEnv);
-            string joinedArgs = NativeArguments.Join(request.Arguments);
+            string joinedArgs = Path.GetFileName(resolved).Equals("cmd.exe", StringComparison.OrdinalIgnoreCase)
+                ? CommandArguments(request.Arguments) : NativeArguments.Join(request.Arguments);
             string ext = Path.GetExtension(resolved);
             bool isBatch = string.Equals(ext, ".cmd", StringComparison.OrdinalIgnoreCase) || string.Equals(ext, ".bat", StringComparison.OrdinalIgnoreCase);
             string fileName = isBatch ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : resolved;
