@@ -56,7 +56,7 @@ static class ChildAppTests
         check("registered apps reject missing executables shortcuts scripts shells and external flags", delegate {
             Directory.CreateDirectory(root); try {
                 foreach (string name in new[] { "absent.exe", "thing.lnk", "script.ps1", "cmd.exe", "powershell.exe" }) { string path = Path.Combine(root, name); if (name != "absent.exe") File.WriteAllText(path, "fixture"); Assert(Refused(() => AppCatalog.Register(path)), "unsafe record accepted: " + name); }
-                string exe = Path.Combine(root, "game.exe"); File.WriteAllText(exe, "fixture"); Assert(Refused(() => new App(exe, AppKind.Chrome, new[] { "--user-data-dir=C:\\normal", "--no-sandbox" })), "external profile/sandbox flags accepted");
+                string exe = Path.Combine(root, "game.exe"); File.WriteAllText(exe, "fixture");
                 var app = AppCatalog.Register(exe); File.Delete(exe); Assert(Refused(() => AppLauncher.Build(app, root)), "removed game dispatched");
             } finally { Directory.Delete(root, true); }
         });

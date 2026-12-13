@@ -1,11 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
-using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 using System.Threading;
@@ -421,11 +419,7 @@ namespace Annex.Core
         }
 
         public static ExecServer Start(string pipeName, PipeSecurity security, string expectedExecutablePath, int serverSession, Func<bool> isChild, Action<string> log) =>
-            new ExecServer(pipeName, security, pipe => {
-                if (!Win32.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out uint pid)) throw new Win32Exception(Marshal.GetLastWin32Error());
-                ProcessInfo peer = NativeProcess.Peer(pid);
-                return PeerIdentity.IsCaller(peer.ExecutablePath, peer.SessionId, expectedExecutablePath, serverSession);
-            }, isChild, log);
+            new ExecServer(pipeName, security, pipe => PeerIdentity.VerifyClient(pipe, expectedExecutablePath, serverSession), isChild, log);
 
         internal static ExecServer StartForTesting(string pipeName, Func<NamedPipeServerStream, bool> authorize, Func<bool> isActiveSession, Action<string> log) =>
             new ExecServer(pipeName, null, authorize, isActiveSession, log);
@@ -631,9 +625,7 @@ namespace Annex.Core
             using (Stream stdout = Console.OpenStandardOutput())
             using (Stream stderr = Console.OpenStandardError()) {
                 return RunOverPipe(pipeName, parsed.Request, pipe => {
-                    if (!Win32.GetNamedPipeServerProcessId(pipe.SafePipeHandle, out uint pid)) throw new Win32Exception(Marshal.GetLastWin32Error());
-                    ProcessInfo peer = NativeProcess.Peer(pid);
-                    if (!PeerIdentity.IsServer(peer.ExecutablePath, peer.SessionId, expectedExecutablePath, childSession))
+                    if (!PeerIdentity.VerifyServer(pipe, expectedExecutablePath, childSession))
                         throw new UnauthorizedAccessException("The Annex helper executable or session does not match.");
                 }, parsed.Request.ForwardStdin ? Console.OpenStandardInput() : null, stdout, stderr, registerCancelKey: true);
             }

@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
@@ -85,11 +84,7 @@ namespace Annex.Core
                         using (var pipe = new NamedPipeServerStream(name + Suffix, PipeDirection.Out, 1,
                             PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, security)) {
                             pipe.WaitForConnection();
-                            if (!Win32.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out uint pid))
-                                throw new Win32Exception(Marshal.GetLastWin32Error());
-                            ProcessInfo peer = NativeProcess.Peer(pid);
-                            if (!PeerIdentity.IsCaller(peer.ExecutablePath, peer.SessionId, Application.ExecutablePath, session))
-                                continue;
+                            if (!PeerIdentity.VerifyClient(pipe, Application.ExecutablePath, session)) continue;
                             Publish(pipe);
                         }
                     }
@@ -124,18 +119,13 @@ namespace Annex.Core
 
         public static void Listen(string root, uint session, Func<bool> active, Action<string> receive)
         {
-            string sid;
-            using (var identity = WindowsIdentity.GetCurrent()) sid = identity.User.Value;
-            string name = PipeIdentity.Name(root, sid, session) + Suffix;
+            string name = PipeIdentity.Name(root, Win32.CurrentUserSid.Value, session) + Suffix;
             using (var pipe = new NamedPipeClientStream(".", name, PipeDirection.In,
                 PipeOptions.Asynchronous, TokenImpersonationLevel.Identification)) {
                 pipe.Connect(500);
-                if (!Win32.GetNamedPipeServerProcessId(pipe.SafePipeHandle, out uint pid))
-                    throw new Win32Exception(Marshal.GetLastWin32Error());
-                ProcessInfo peer = NativeProcess.Peer(pid);
                 bool found = Win32.WTSGetChildSessionId(out uint child);
                 if (!PeerIdentity.MatchesChild(session, child, found, (uint)NativeProcess.CurrentSession(), Win32.WTSGetActiveConsoleSessionId())
-                    || !PeerIdentity.IsServer(peer.ExecutablePath, peer.SessionId, Application.ExecutablePath, session))
+                    || !PeerIdentity.VerifyServer(pipe, Application.ExecutablePath, session))
                     throw new UnauthorizedAccessException("Cursor helper identity mismatch.");
                 while (active()) {
                     string update = PipeProtocol.ReadText(pipe, 1000);

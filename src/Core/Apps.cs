@@ -3,63 +3,81 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
-using Annex.Platform;
 
 namespace Annex.Core
 {
     enum AppKind { Chrome, Edge, VSCode, Steam, WallpaperEngine, Other }
     enum AppLaunchState { Pending, Dispatched, EarlyExit, OtherSession, InspectionDenied, Failed }
+
     sealed class AppLaunchResult
     {
-        public readonly AppLaunchState State; public readonly string Message;
+        public readonly AppLaunchState State;
+        public readonly string Message;
         public AppLaunchResult(AppLaunchState state, string message) { State = state; Message = HostInstallation.Limit(message, 512); }
     }
+
     sealed class App
     {
-        public readonly string Id, DisplayName, ExecutablePath; public readonly AppKind Kind; public readonly string[] Arguments;
-        public App(string path, AppKind kind) : this(path, kind, Array.Empty<string>()) { }
-        public App(string path, AppKind kind, string[] arguments) {
-            if (arguments == null || arguments.Length != 0) throw new ArgumentException("Registered apps cannot supply command text or flags.", nameof(arguments));
-            ExecutablePath = AppCatalog.ValidatePath(path); Kind = kind; Arguments = Array.Empty<string>();
+        public readonly string Id, DisplayName, ExecutablePath;
+        public readonly AppKind Kind;
+
+        public App(string path, AppKind kind)
+        {
+            ExecutablePath = AppCatalog.ValidatePath(path);
+            Kind = kind;
             DisplayName = FormatName(ExecutablePath, kind);
-            var info = new FileInfo(ExecutablePath); Id = HostProfiles.Digest(ExecutablePath.ToUpperInvariant() + "|" + kind + "|" + info.Length + "|" + info.LastWriteTimeUtc.Ticks);
+            var info = new FileInfo(ExecutablePath);
+            Id = HostProfiles.Digest(ExecutablePath.ToUpperInvariant() + "|" + kind + "|" + info.Length + "|" + info.LastWriteTimeUtc.Ticks);
         }
-        static string FormatName(string path, AppKind kind) {
+
+        static string FormatName(string path, AppKind kind)
+        {
             if (kind == AppKind.WallpaperEngine) return "Wallpaper Engine";
             if (kind == AppKind.VSCode) {
-                string file = Path.GetFileName(path);
-                if (string.Equals(file, "Code - Insiders.exe", StringComparison.OrdinalIgnoreCase)) return "VS Code Insiders";
-                if (string.Equals(file, "VSCodium.exe", StringComparison.OrdinalIgnoreCase)) return "VSCodium";
-                return "VS Code";
+                string variant = AppLauncher.VSCodeVariant(path);
+                return variant == "Code - Insiders" ? "VS Code Insiders" : variant == "VSCodium" ? "VSCodium" : "VS Code";
             }
-            if (kind == AppKind.Other) return HostInstallation.Limit(Path.GetFileNameWithoutExtension(path), 80);
-            return kind.ToString();
+            return kind == AppKind.Other ? HostInstallation.Limit(Path.GetFileNameWithoutExtension(path), 80) : kind.ToString();
         }
     }
-    interface IAppDiscoverySource { IEnumerable<App> Candidates(); }
+
     static class AppCatalog
     {
-        public static string ValidatePath(string path) {
-            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path) || !string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Choose an installed .exe file. Shortcuts and scripts are not supported.", nameof(path));
+        static readonly string[] BlockedShells = { "cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "wsl", "bash", "rundll32", "regsvr32" };
+
+        public static string ValidatePath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path) || !string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Choose an installed .exe file. Shortcuts and scripts are not supported.", nameof(path));
             path = Path.GetFullPath(path);
-            if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.Substring(2).Contains(":")) throw new ArgumentException("Choose an executable on a local drive.", nameof(path));
-            string name = Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
-            if (new[] { "cmd", "powershell", "pwsh", "wscript", "cscript", "mshta", "wsl", "bash", "rundll32", "regsvr32" }.Contains(name, StringComparer.Ordinal)) throw new ArgumentException("Choose the app itself, rather than a shell or script runner.", nameof(path));
-            if (!File.Exists(path)) throw new FileNotFoundException("The selected app is no longer installed."); return path;
+            if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.Substring(2).Contains(":"))
+                throw new ArgumentException("Choose an executable on a local drive.", nameof(path));
+            if (BlockedShells.Contains(Path.GetFileNameWithoutExtension(path).ToLowerInvariant(), StringComparer.Ordinal))
+                throw new ArgumentException("Choose the app itself, rather than a shell or script runner.", nameof(path));
+            if (!File.Exists(path)) throw new FileNotFoundException("The selected app is no longer installed.");
+            return path;
         }
+
         public static App Register(string path) { path = ValidatePath(path); return new App(path, NativeAppDiscovery.Classify(path)); }
-        public static App[] Find(IAppDiscoverySource source) {
-            var result = new List<App>(); foreach (App app in source.Candidates()) if (app != null && !result.Any(a => HostController.SamePath(a.ExecutablePath, app.ExecutablePath)) && result.Count < 16) result.Add(app); return result.ToArray();
+
+        public static App[] Find()
+        {
+            var result = new List<App>();
+            foreach (App app in NativeAppDiscovery.Candidates())
+                if (app != null && !result.Any(a => HostController.SamePath(a.ExecutablePath, app.ExecutablePath)) && result.Count < 16)
+                    result.Add(app);
+            return result.ToArray();
         }
     }
-    sealed class NativeAppDiscovery : IAppDiscoverySource
+
+    static class NativeAppDiscovery
     {
-        public static AppKind Classify(string path) {
-            var info = FileVersionInfo.GetVersionInfo(path); string branding = (info.ProductName ?? "") + " " + (info.FileDescription ?? "");
-            string file = Path.GetFileName(path);
+        public static AppKind Classify(string path)
+        {
+            var info = FileVersionInfo.GetVersionInfo(path);
+            string branding = (info.ProductName ?? "") + " " + (info.FileDescription ?? ""), file = Path.GetFileName(path);
             if (branding.IndexOf("Google Chrome", StringComparison.OrdinalIgnoreCase) >= 0) return AppKind.Chrome;
             if (branding.IndexOf("Microsoft Edge", StringComparison.OrdinalIgnoreCase) >= 0) return AppKind.Edge;
             if ((string.Equals(file, "Code.exe", StringComparison.OrdinalIgnoreCase) || string.Equals(file, "Code - Insiders.exe", StringComparison.OrdinalIgnoreCase)) && branding.IndexOf("Visual Studio Code", StringComparison.OrdinalIgnoreCase) >= 0) return AppKind.VSCode;
@@ -68,78 +86,116 @@ namespace Annex.Core
             if (string.Equals(file, "steam.exe", StringComparison.OrdinalIgnoreCase) && branding.IndexOf("Steam", StringComparison.OrdinalIgnoreCase) >= 0) return AppKind.Steam;
             return AppKind.Other;
         }
-        public IEnumerable<App> Candidates() {
+
+        public static IEnumerable<App> Candidates()
+        {
             var paths = new List<string>();
-            string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            foreach (string folder in new[] { programFiles, programFilesX86, localAppData }) {
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            foreach (string folder in new[] { pf, pf86, local }) {
                 if (string.IsNullOrEmpty(folder)) continue;
-                paths.Add(Path.Combine(folder, "Google", "Chrome", "Application", "chrome.exe")); paths.Add(Path.Combine(folder, "Microsoft", "Edge", "Application", "msedge.exe"));
+                paths.Add(Path.Combine(folder, "Google", "Chrome", "Application", "chrome.exe"));
+                paths.Add(Path.Combine(folder, "Microsoft", "Edge", "Application", "msedge.exe"));
             }
-            string localPrograms = string.IsNullOrEmpty(localAppData) ? null : Path.Combine(localAppData, "Programs");
-            foreach (string folder in new[] { localPrograms, programFiles, programFilesX86 }) {
+            string localPrograms = string.IsNullOrEmpty(local) ? null : Path.Combine(local, "Programs");
+            foreach (string folder in new[] { localPrograms, pf, pf86 }) {
                 if (string.IsNullOrEmpty(folder)) continue;
                 paths.Add(Path.Combine(folder, "Microsoft VS Code", "Code.exe"));
                 paths.Add(Path.Combine(folder, "Microsoft VS Code Insiders", "Code - Insiders.exe"));
                 paths.Add(Path.Combine(folder, "VSCodium", "VSCodium.exe"));
             }
-            string steam = programFilesX86 + @"\Steam";
-            try { using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")) if (key != null && key.GetValue("SteamPath") is string) steam = ((string)key.GetValue("SteamPath")).Replace('/', '\\'); } catch (System.Security.SecurityException) { } catch (UnauthorizedAccessException) { }
-            paths.Add(Path.Combine(steam, "steam.exe")); var libraries = new List<string> { steam };
-            try { string file = Path.Combine(steam, "steamapps", "libraryfolders.vdf"); if (File.Exists(file) && new FileInfo(file).Length < 1024 * 1024) foreach (Match match in Regex.Matches(File.ReadAllText(file), "\"path\"\\s*\"([^\"]+)\"", RegexOptions.None, TimeSpan.FromSeconds(1))) libraries.Add(match.Groups[1].Value.Replace(@"\\", @"\")); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            foreach (string library in libraries) { paths.Add(Path.Combine(library, "steamapps", "common", "wallpaper_engine", "wallpaper64.exe")); paths.Add(Path.Combine(library, "steamapps", "common", "wallpaper_engine", "wallpaper32.exe")); }
-            foreach (string path in paths.Distinct(StringComparer.OrdinalIgnoreCase)) { App app = null; try { if (File.Exists(path)) app = AppCatalog.Register(path); } catch (ArgumentException) { } catch (IOException) { } catch (UnauthorizedAccessException) { } if (app != null) yield return app; }
+            string steam = pf86 + @"\Steam";
+            try { using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam")) if (key?.GetValue("SteamPath") is string s) steam = s.Replace('/', '\\'); }
+            catch (Exception ex) when (ex is System.Security.SecurityException || ex is UnauthorizedAccessException) { }
+            paths.Add(Path.Combine(steam, "steam.exe"));
+            var libraries = new List<string> { steam };
+            try {
+                string file = Path.Combine(steam, "steamapps", "libraryfolders.vdf");
+                if (File.Exists(file) && new FileInfo(file).Length < 1024 * 1024)
+                    foreach (Match m in Regex.Matches(File.ReadAllText(file), "\"path\"\\s*\"([^\"]+)\"", RegexOptions.None, TimeSpan.FromSeconds(1)))
+                        libraries.Add(m.Groups[1].Value.Replace(@"\\", @"\"));
+            } catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
+            foreach (string lib in libraries) {
+                paths.Add(Path.Combine(lib, "steamapps", "common", "wallpaper_engine", "wallpaper64.exe"));
+                paths.Add(Path.Combine(lib, "steamapps", "common", "wallpaper_engine", "wallpaper32.exe"));
+            }
+            foreach (string path in paths.Distinct(StringComparer.OrdinalIgnoreCase)) {
+                App app = null;
+                try { if (File.Exists(path)) app = AppCatalog.Register(path); }
+                catch (Exception ex) when (ex is ArgumentException || ex is IOException || ex is UnauthorizedAccessException) { }
+                if (app != null) yield return app;
+            }
         }
     }
+
     sealed class AppLaunchSpec
     {
-        public readonly string Executable, WorkingDirectory; public readonly string[] Arguments; public readonly AppKind Kind;
-        public AppLaunchSpec(string executable, string[] arguments, string directory, AppKind kind) { Executable = executable; Arguments = (string[])arguments.Clone(); WorkingDirectory = directory; Kind = kind; }
+        public readonly string Executable, WorkingDirectory;
+        public readonly string[] Arguments;
+        public readonly AppKind Kind;
+        public AppLaunchSpec(string executable, string[] arguments, string directory, AppKind kind)
+        { Executable = executable; Arguments = (string[])arguments.Clone(); WorkingDirectory = directory; Kind = kind; }
     }
+
     static class AppLauncher
     {
-        public static string VSCodeAppDataRoot(string localAppData) {
-            return Path.Combine(Path.GetFullPath(localAppData), "Annex", "VSCode-Child");
-        }
-        public static string VSCodeUserDataPath(string executablePath, string localAppData) {
+        internal static string VSCodeVariant(string executablePath)
+        {
             string file = Path.GetFileName(executablePath);
-            string folder = string.Equals(file, "Code - Insiders.exe", StringComparison.OrdinalIgnoreCase) ? "Code - Insiders"
-                : string.Equals(file, "VSCodium.exe", StringComparison.OrdinalIgnoreCase) ? "VSCodium"
-                : "Code";
-            return Path.Combine(VSCodeAppDataRoot(localAppData), folder);
+            if (string.Equals(file, "Code - Insiders.exe", StringComparison.OrdinalIgnoreCase)) return "Code - Insiders";
+            return string.Equals(file, "VSCodium.exe", StringComparison.OrdinalIgnoreCase) ? "VSCodium" : "Code";
         }
-        public static AppLaunchSpec Build(App app, string localAppData) {
-            AppCatalog.ValidatePath(app.ExecutablePath);
+
+        public static string VSCodeAppDataRoot(string localAppData) => Path.Combine(Path.GetFullPath(localAppData), "Annex", "VSCode-Child");
+        public static string VSCodeUserDataPath(string executablePath, string localAppData) => Path.Combine(VSCodeAppDataRoot(localAppData), VSCodeVariant(executablePath));
+
+        public static AppLaunchSpec Build(App app, string localAppData)
+        {
             if (new App(app.ExecutablePath, app.Kind).Id != app.Id) throw new IOException("The selected app changed. Refresh and choose it again.");
             string[] arguments = Array.Empty<string>();
-            if (app.Kind == AppKind.Chrome || app.Kind == AppKind.Edge) {
-                string profile = Path.Combine(Path.GetFullPath(localAppData), "Annex", app.Kind + "-Child"); Directory.CreateDirectory(profile); arguments = new[] { "--user-data-dir=" + profile };
-            } else if (app.Kind == AppKind.VSCode) {
-                string profile = VSCodeUserDataPath(app.ExecutablePath, localAppData); Directory.CreateDirectory(profile); arguments = new[] { "--user-data-dir=" + profile };
+            if (app.Kind == AppKind.Chrome || app.Kind == AppKind.Edge || app.Kind == AppKind.VSCode) {
+                string profile = app.Kind == AppKind.VSCode
+                    ? VSCodeUserDataPath(app.ExecutablePath, localAppData)
+                    : Path.Combine(Path.GetFullPath(localAppData), "Annex", app.Kind + "-Child");
+                Directory.CreateDirectory(profile);
+                arguments = new[] { "--user-data-dir=" + profile };
             }
             return new AppLaunchSpec(app.ExecutablePath, arguments, Path.GetDirectoryName(app.ExecutablePath), app.Kind);
         }
-        public static AppLaunchResult Ownership(AppLaunchSpec spec, int session, ProcessInfo[] processes) {
+
+        public static AppLaunchResult Ownership(AppLaunchSpec spec, int session, ProcessInfo[] processes)
+        {
             if (spec.Kind != AppKind.Steam) return null;
             foreach (var process in processes) {
                 if (process.InspectionDenied) return new AppLaunchResult(AppLaunchState.InspectionDenied, "Cannot verify which desktop is running Steam.");
-                if (process.SessionId != session && HostController.SamePath(process.ExecutablePath, spec.Executable)) return new AppLaunchResult(AppLaunchState.OtherSession, "Close Steam on the other desktop and try again.");
+                if (process.SessionId != session && HostController.SamePath(process.ExecutablePath, spec.Executable))
+                    return new AppLaunchResult(AppLaunchState.OtherSession, "Close Steam on the other desktop and try again.");
             }
             return null;
         }
-        public static AppLaunchResult Launch(AppLaunchSpec spec, uint approvedChild, Func<uint> currentChild, Func<AppLaunchSpec, AppLaunchResult> start) {
-            try { uint current = currentChild(); if (approvedChild == 0 || approvedChild > int.MaxValue || current != approvedChild) return new AppLaunchResult(AppLaunchState.Failed, "The Annex desktop changed. Reconnect and choose the app again."); return start(spec); }
-            catch (Exception ex) { return new AppLaunchResult(AppLaunchState.Failed, "Could not open the app: " + ex.Message); }
+
+        public static AppLaunchResult Launch(AppLaunchSpec spec, uint approvedChild, Func<uint> currentChild, Func<AppLaunchSpec, AppLaunchResult> start)
+        {
+            try {
+                if (approvedChild == 0 || approvedChild > int.MaxValue || currentChild() != approvedChild)
+                    return new AppLaunchResult(AppLaunchState.Failed, "The Annex desktop changed. Reconnect and choose the app again.");
+                return start(spec);
+            } catch (Exception ex) { return new AppLaunchResult(AppLaunchState.Failed, "Could not open the app: " + ex.Message); }
         }
-        public static AppLaunchResult NativeStart(AppLaunchSpec spec) {
-            var ownership = Ownership(spec, NativeProcess.CurrentSession(), NativeProcess.Processes(spec.Executable)); if (ownership != null) return ownership;
+
+        public static AppLaunchResult NativeStart(AppLaunchSpec spec)
+        {
+            var ownership = Ownership(spec, NativeProcess.CurrentSession(), NativeProcess.Processes(spec.Executable));
+            if (ownership != null) return ownership;
             AppCatalog.ValidatePath(spec.Executable);
             using (var process = Process.Start(new ProcessStartInfo(spec.Executable, NativeArguments.Join(spec.Arguments)) { UseShellExecute = true, WorkingDirectory = spec.WorkingDirectory })) {
                 if (process == null) return new AppLaunchResult(AppLaunchState.Failed, "No new process. Check for an existing app window.");
                 if (process.WaitForExit(600)) return new AppLaunchResult(AppLaunchState.EarlyExit, "Launch process returned " + process.ExitCode + ". Check for an existing app window.");
                 if (process.SessionId != NativeProcess.CurrentSession()) return new AppLaunchResult(AppLaunchState.Failed, "The app did not remain in the Annex desktop.");
-                return new AppLaunchResult(AppLaunchState.Dispatched, spec.Kind == AppKind.WallpaperEngine ? "Wallpaper Engine was launched in the Annex desktop. Check its UI and RDP monitor mapping; its settings may also affect the main desktop." : "App started in the Annex desktop.");
+                return new AppLaunchResult(AppLaunchState.Dispatched, spec.Kind == AppKind.WallpaperEngine
+                    ? "Wallpaper Engine was launched in the Annex desktop. Check its UI and RDP monitor mapping; its settings may also affect the main desktop."
+                    : "App started in the Annex desktop.");
             }
         }
     }
