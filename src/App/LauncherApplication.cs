@@ -73,7 +73,7 @@ namespace Annex.App
                 bool cleared = Program.ClearPassword();
                 password = null;
                 try { if (ocx != null) ocx.AdvancedSettings2.ClearTextPassword = ""; } catch { }
-                tray.ShowBalloonTip(2000, "Annex", cleared ? "Saved password removed. It will be requested next time you launch." : "Could not remove cred.bin. Check its file permissions and launcher.log.", cleared ? ToolTipIcon.Info : ToolTipIcon.Error);
+                tray.ShowBalloonTip(2000, "Annex", cleared ? "Saved password removed. It will be requested next time you launch." : "Could not clear the saved password in annex.state. Check its file permissions and launcher.log.", cleared ? ToolTipIcon.Info : ToolTipIcon.Error);
             });
             endSessionItem = new ToolStripMenuItem("End session (closes games)", null, delegate { EndSession(); });
             // Close after the tray menu has finished closing, not from inside its click.
@@ -100,7 +100,7 @@ namespace Annex.App
                 minimizeItem.Visible = !hidden;
                 reconnectItem.Enabled = phase.Kind != PhaseKind.SetupRequired && phase.Kind != PhaseKind.Prompting && !phase.IsEnding && (State() != 0 || phase.Kind == PhaseKind.Reconnecting);
                 endSessionItem.Enabled = !phase.IsEnding && (StillConnected(ActiveChild) || Program.FindUserChildSessions().Length > 0);
-                forgetPasswordItem.Enabled = File.Exists(Path.Combine(root, "cred.bin")) || password != null;
+                forgetPasswordItem.Enabled = Program.HasSavedPassword() || password != null;
             };
             tray.ContextMenuStrip = menu; tray.DoubleClick += delegate { Show(); };
             window.ConnectRequested += delegate { Connect(); };
@@ -129,14 +129,14 @@ namespace Annex.App
                 requests.Select(id);
                 selection = id;
                 if (id == HostSelection.NoneId) {
-                    try { HostSelectionStore.Save(Path.Combine(root, "host-selection.txt"), HostSelection.NoneId); }
+                    try { StateStore.SetHostSelection(root, HostSelection.NoneId); }
                     catch (Exception ex) { AppLog.Write("save none selection: " + ex.Message); }
                     host = LauncherPolicy.LocalOnlySnapshot();
                     window.SetDiscovery(new AgentReply { SelectionId = HostSelection.NoneId, Status = host, Hosts = knownHosts });
                 } else if (!StillConnected(ActiveChild)) {
                     string installId;
                     if (preconnectHostIds.TryGetValue(id, out installId)) {
-                        try { HostSelectionStore.Save(Path.Combine(root, "host-selection.txt"), installId); }
+                        try { StateStore.SetHostSelection(root, installId); }
                         catch (Exception ex) { AppLog.Write("save host selection: " + ex.Message); }
                     }
                     host = new HostSnapshot(HostState.Waiting, "Start the Annex desktop to run this streaming host.", 0);
@@ -222,8 +222,8 @@ namespace Annex.App
             DisplaySettings initialDisplay = LoadDisplaySettings();
             RefreshResolutionOptions();
             window.SetDisplayResolution(initialDisplay.Width, initialDisplay.Height);
-            window.SetBackdropPath(BackdropPath());
-            string rememberedHost = HostSelectionStore.Load(Path.Combine(root, "host-selection.txt"));
+            window.SetBackdrop(StateStore.GetBackdrop(root));
+            string rememberedHost = StateStore.GetHostSelection(root);
             if (rememberedHost == HostSelection.NoneId) {
                 selection = HostSelection.NoneId;
                 host = LauncherPolicy.LocalOnlySnapshot();
@@ -312,17 +312,11 @@ namespace Annex.App
         }
         DisplaySettings LoadDisplaySettings()
         {
-            DisplaySettings display = DisplaySettings.Parse(null);
-            try {
-                string path = Path.Combine(root, "display.cfg");
-                if (File.Exists(path)) display = DisplaySettings.Parse(File.ReadAllText(path));
-            } catch (Exception ex) { AppLog.Write("display.cfg: " + ex.Message); }
-            return display;
+            return ConfigStore.Load(root).Display;
         }
-        string ResolutionsPath() { return Path.Combine(root, "resolutions.cfg"); }
         void RefreshResolutionOptions()
         {
-            ResolutionPreset[] presets = ResolutionPresets.Load(ResolutionsPath());
+            ResolutionPreset[] presets = ConfigStore.Load(root).Presets;
             var options = new ResolutionOption[presets.Length];
             for (int i = 0; i < presets.Length; i++) {
                 options[i] = new ResolutionOption {
@@ -344,41 +338,41 @@ namespace Annex.App
             if (chosen == null || phase.IsEnding || window.IsDisposed) return;
             if (chosen.SaveToPresets) {
                 try {
-                    ResolutionPresets.AppendIfMissing(ResolutionsPath(), chosen.Width, chosen.Height);
+                    ConfigStore.AddPreset(root, chosen.Width, chosen.Height);
                     RefreshResolutionOptions();
                 } catch (Exception ex) {
-                    AppLog.Write("resolutions.cfg save: " + ex.Message);
+                    AppLog.Write("annex.toml save: " + ex.Message);
                 }
             }
             ApplyDisplayPreset(chosen.Width, chosen.Height);
         }
         void EditResolutionPresets()
         {
-            string path = ResolutionsPath();
             try {
-                ResolutionPresets.EnsureFile(path);
+                string path = ConfigStore.EnsureFile(root);
                 TryOpen(path);
             } catch (Exception ex) {
-                AppLog.Write("resolutions.cfg open: " + ex.Message);
-                window.ShowToast(ToastKind.Error, "Could not open resolutions.cfg: " + ex.Message);
+                AppLog.Write("annex.toml open: " + ex.Message);
+                window.ShowToast(ToastKind.Error, "Could not open annex.toml: " + ex.Message);
             }
         }
-        string BackdropPath() { return Path.Combine(root, "stage-backdrop.png"); }
         void CaptureBackdropSnapshot()
         {
             if (rdp == null || State() != 1 || !window.Visible || window.ParkedInTray) return;
-            string path = BackdropPath();
-            if (rdp.CaptureBlurredBackdrop(path)) {
+            byte[] png = rdp.CaptureBlurredBackdrop();
+            if (png != null) {
+                try { StateStore.SetBackdrop(root, png); }
+                catch (Exception ex) { AppLog.Write("annex.state backdrop: " + ex.Message); }
                 var live = phase as SessionPhase.Connected;
                 if (live != null) live.LastBackdropAt = clock.ElapsedMilliseconds;
-                window.SetBackdropPath(path);
+                window.SetBackdrop(png);
             }
         }
         void ApplyDisplayPreset(int width, int height)
         {
             try {
                 DisplaySettings updated = LoadDisplaySettings().WithResolution(width, height);
-                File.WriteAllText(Path.Combine(root, "display.cfg"), updated.Format(), new System.Text.UTF8Encoding(false));
+                ConfigStore.SetDisplay(root, updated);
                 window.SetDisplayResolution(updated.Width, updated.Height);
                 if (State() == 1 && ocx != null) {
                     try {
@@ -394,7 +388,7 @@ namespace Annex.App
                     }
                 }
                 if (State() != 0) Reconnect();
-            } catch (Exception ex) { window.ShowToast(ToastKind.Error, "Could not save display.cfg: " + ex.Message); }
+            } catch (Exception ex) { window.ShowToast(ToastKind.Error, "Could not save annex.toml: " + ex.Message); }
         }
         void CancelConnect()
         {
@@ -822,7 +816,7 @@ namespace Annex.App
                     });
                 }
                 knownHosts = localHosts.ToArray();
-                string saved = HostSelectionStore.Load(Path.Combine(root, "host-selection.txt"));
+                string saved = StateStore.GetHostSelection(root);
                 string diag = HostInstallation.Limit(string.Join(" ", found.Diagnostics), 512);
                 if (saved == HostSelection.NoneId) {
                     selection = HostSelection.NoneId;
@@ -934,7 +928,7 @@ namespace Annex.App
                 DialogResult result;
                 using (EnterModal()) result = picker.ShowDialog(window);
                 if (result != DialogResult.OK || !approval.CanProceed(ActiveChild) || !StillConnected(ActiveChild)) return;
-                try { var chosen = HostDiscovery.FromExecutable(picker.FileName, new NativeHostDiscovery()); HostSelectionStore.Save(Path.Combine(root, "host-selection.txt"), chosen.Id); requests.Select("browsed:" + chosen.Id); selection = ""; DispatchAgent(AgentOperation.Host(new AgentRequest { Command = "STATUS" }, false)); }
+                try { var chosen = HostDiscovery.FromExecutable(picker.FileName, new NativeHostDiscovery()); StateStore.SetHostSelection(root, chosen.Id); requests.Select("browsed:" + chosen.Id); selection = ""; DispatchAgent(AgentOperation.Host(new AgentRequest { Command = "STATUS" }, false)); }
                 catch (Exception ex) { window.ShowToast(ToastKind.Error, ex.Message); }
             }
         }

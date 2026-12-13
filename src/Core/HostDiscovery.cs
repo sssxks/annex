@@ -136,25 +136,4 @@ namespace Annex.Core
         }
         public static bool Usable(HostInstallation host) { return host != null && host.Kind != HostKind.VibePollo; }
     }
-
-    static class HostSelectionStore
-    {
-        public static string Load(string path)
-        {
-            try {
-                if (!File.Exists(path) || new FileInfo(path).Length > 8192) return null;
-                string id = File.ReadAllText(path, Encoding.UTF8).Trim();
-                if (id == HostSelection.NoneId) return HostSelection.NoneId;
-                return HostInstallation.PathFromId(id) == null ? null : id;
-            }
-            catch (Exception) { return null; }
-        }
-        public static void Save(string path, string installationId)
-        {
-            if (installationId != HostSelection.NoneId && HostInstallation.PathFromId(installationId) == null)
-                throw new InvalidDataException("Invalid host selection.");
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
-            File.WriteAllText(path, installationId, new UTF8Encoding(false));
-        }
-    }
 }

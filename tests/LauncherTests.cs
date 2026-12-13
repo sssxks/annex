@@ -758,15 +758,17 @@ public static class LauncherTests
             Assert(parsed[4].Width == 3840 && parsed[4].Height == 2160 && parsed[4].DisplayTag == "4K", "4K tag mismatch: " + parsed[4].DisplayTag);
             Assert(ResolutionPresets.Parse("# empty only\nbad").Length == 3, "invalid presets did not fall back to defaults");
 
-            string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "annex-res-" + Guid.NewGuid().ToString("N") + ".cfg");
+            string tmpDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "annex-res-" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(tmpDir);
             try {
-                System.IO.File.WriteAllText(tmp, "# keep this comment\r\n1920x1200\r\n");
-                Assert(ResolutionPresets.AppendIfMissing(tmp, 2560, 1600), "AppendIfMissing failed to add new entry");
-                Assert(!ResolutionPresets.AppendIfMissing(tmp, 2560, 1600), "AppendIfMissing added duplicate entry");
-                string text = System.IO.File.ReadAllText(tmp);
-                Assert(text.Contains("# keep this comment") && text.Contains("2560x1600"), "AppendIfMissing clobbered comments or missed entry");
+                string cfgPath = ConfigStore.FilePath(tmpDir);
+                System.IO.File.WriteAllText(cfgPath, "# keep this comment\r\n[display]\r\npresets = [\r\n  \"1920x1200\",\r\n]\r\n");
+                Assert(ConfigStore.AddPreset(tmpDir, 2560, 1600), "AddPreset failed to add new entry");
+                Assert(!ConfigStore.AddPreset(tmpDir, 2560, 1600), "AddPreset added duplicate entry");
+                string text = System.IO.File.ReadAllText(cfgPath);
+                Assert(text.Contains("# keep this comment") && text.Contains("2560x1600"), "AddPreset clobbered comments or missed entry");
             } finally {
-                if (System.IO.File.Exists(tmp)) System.IO.File.Delete(tmp);
+                if (System.IO.Directory.Exists(tmpDir)) System.IO.Directory.Delete(tmpDir, true);
             }
         });
         check("LauncherWindow shapes initial and live PiP bounds to non-16:9 aspect ratios", delegate {

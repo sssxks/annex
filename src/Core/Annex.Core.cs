@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
-using System.Text;
 
 namespace Annex.Core
 {
@@ -184,62 +182,6 @@ namespace Annex.Core
                 if (seen.Add(key)) list.Add(item);
             }
             return list.Count > 0 ? list.ToArray() : Defaults();
-        }
-
-        public static ResolutionPreset[] Load(string path)
-        {
-            try {
-                if (string.IsNullOrEmpty(path) || !File.Exists(path) || new FileInfo(path).Length > 65536)
-                    return Defaults();
-                return Parse(File.ReadAllText(path, Encoding.UTF8));
-            } catch (Exception) {
-                return Defaults();
-            }
-        }
-
-        public static string FormatDefaultFile()
-        {
-            var sb = new StringBuilder();
-            sb.AppendLine("# Annex guest resolution presets (one per line: WIDTHxHEIGHT [optional label])");
-            sb.AppendLine("# Edit and save this file — the Guest resolution menu reloads automatically.");
-            sb.AppendLine("# Examples:");
-            sb.AppendLine("#   2560x1600");
-            sb.AppendLine("#   3440x1440 Ultrawide");
-            sb.AppendLine("#   1080x1920 Portrait");
-            foreach (ResolutionPreset p in Defaults()) {
-                sb.Append(p.Width.ToString(CultureInfo.InvariantCulture))
-                  .Append('x')
-                  .Append(p.Height.ToString(CultureInfo.InvariantCulture));
-                if (p.Tag.Length > 0) sb.Append(' ').Append(p.Tag);
-                sb.AppendLine();
-            }
-            return sb.ToString();
-        }
-
-        public static void EnsureFile(string path)
-        {
-            if (string.IsNullOrEmpty(path) || File.Exists(path)) return;
-            string dir = Path.GetDirectoryName(Path.GetFullPath(path));
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.WriteAllText(path, FormatDefaultFile(), new UTF8Encoding(false));
-        }
-
-        public static bool AppendIfMissing(string path, int width, int height, string tag = "")
-        {
-            if (width < MinDimension || width > MaxDimension || height < MinDimension || height > MaxDimension)
-                throw new ArgumentOutOfRangeException(nameof(width));
-            EnsureFile(path);
-            string existing = File.ReadAllText(path, Encoding.UTF8);
-            ResolutionPreset[] current = Parse(existing);
-            for (int i = 0; i < current.Length; i++)
-                if (current[i].Width == width && current[i].Height == height) return false;
-            string cleanTag = (tag ?? "").Trim();
-            if (cleanTag.Length > 24) cleanTag = cleanTag.Substring(0, 24).Trim();
-            string entry = width.ToString(CultureInfo.InvariantCulture) + "x" + height.ToString(CultureInfo.InvariantCulture)
-                + (cleanTag.Length > 0 ? " " + cleanTag : "");
-            string prefix = existing.Length > 0 && !existing.EndsWith("\n", StringComparison.Ordinal) ? Environment.NewLine : "";
-            File.WriteAllText(path, existing + prefix + entry + Environment.NewLine, new UTF8Encoding(false));
-            return true;
         }
     }
 

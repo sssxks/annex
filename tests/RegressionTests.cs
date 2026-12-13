@@ -93,29 +93,29 @@ static class RegressionTests
             catch (TargetInvocationException ex) { Assert(ex.InnerException is IOException, "lookup error was lost"); }
             Assert(!called, "logoff called after failed lookup");
         });
-        Check("password reset reports failure when file cannot be deleted", delegate {
+        Check("password reset reports failure when state file cannot be updated", delegate {
             string directory = Path.Combine(Path.GetTempPath(), "annex-credential-test-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
-            string path = Path.Combine(directory, "cred.bin");
-            FieldInfo credentialPath = typeof(Program).GetField("credPath", BindingFlags.NonPublic | BindingFlags.Static);
-            object previousPath = credentialPath.GetValue(null);
+            string path = StateStore.FilePath(directory);
+            FieldInfo baseDirField = typeof(Program).GetField("baseDir", BindingFlags.NonPublic | BindingFlags.Static);
+            object previousBaseDir = baseDirField.GetValue(null);
             string previousLog = AppLog.LogPath;
             try
             {
-                credentialPath.SetValue(null, path);
+                baseDirField.SetValue(null, directory);
                 AppLog.LogPath = Path.Combine(directory, "launcher.log");
-                File.WriteAllText(path, "test credential fixture");
+                StateStore.SetCredential(directory, new byte[] { 1, 2, 3, 4 });
                 File.SetAttributes(path, FileAttributes.ReadOnly);
                 MethodInfo main = typeof(Program).GetMethod("Main", BindingFlags.NonPublic | BindingFlags.Static);
                 int failedExit = (int)main.Invoke(null, new object[] { new string[] { "-resetpass" } });
-                Assert(failedExit != 0 && File.Exists(path), "reset reported success but retained the password");
+                Assert(failedExit != 0 && StateStore.HasCredential(directory), "reset reported success but retained the password");
                 File.SetAttributes(path, FileAttributes.Normal);
                 int successExit = (int)main.Invoke(null, new object[] { new string[] { "-resetpass" } });
-                Assert(successExit == 0 && !File.Exists(path), "reset did not delete the password");
+                Assert(successExit == 0 && !StateStore.HasCredential(directory), "reset did not clear the password");
             }
             finally
             {
-                credentialPath.SetValue(null, previousPath);
+                baseDirField.SetValue(null, previousBaseDir);
                 AppLog.LogPath = previousLog;
                 if (File.Exists(path)) File.SetAttributes(path, FileAttributes.Normal);
                 Directory.Delete(directory, true);

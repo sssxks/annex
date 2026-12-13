@@ -223,16 +223,16 @@ namespace Annex.App
             return ih != IntPtr.Zero ? ih : (uiMain != IntPtr.Zero ? uiMain : Handle);
         }
 
-        // Capture a tiny (96x54), irreversibly multi-pass blurred ambient snapshot of the viewer before
-        // saving to disk so returning launches have a warm backdrop without ever storing readable text or PII.
-        public bool CaptureBlurredBackdrop(string outputPath)
+        // Capture a tiny (96x54), irreversibly multi-pass blurred ambient PNG snapshot of the viewer
+        // so returning launches have a warm backdrop without ever storing readable text or PII.
+        public byte[] CaptureBlurredBackdrop()
         {
-            if (!IsHandleCreated || !Visible || Width < 64 || Height < 36 || string.IsNullOrEmpty(outputPath)) return false;
+            if (!IsHandleCreated || !Visible || Width < 64 || Height < 36) return null;
             try {
                 using (var raw = new Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb)) {
                     using (var g = Graphics.FromImage(raw)) {
                         IntPtr hdc = g.GetHdc();
-                        try { if (!Win32.PrintWindow(Handle, hdc, PW_RENDERFULLCONTENT)) return false; }
+                        try { if (!Win32.PrintWindow(Handle, hdc, PW_RENDERFULLCONTENT)) return null; }
                         finally { g.ReleaseHdc(hdc); }
                     }
                     const int tw = 96, th = 54;
@@ -242,16 +242,15 @@ namespace Annex.App
                             g.DrawImage(raw, 0, 0, tw, th);
                         }
                         // Skip near-black / unrendered frames so we never overwrite a valid backdrop with black.
-                        if (IsMostlyBlack(tiny)) return false;
+                        if (IsMostlyBlack(tiny)) return null;
                         BoxBlurInPlace(tiny, 4, 3);
-                        string tmp = outputPath + ".tmp";
-                        tiny.Save(tmp, System.Drawing.Imaging.ImageFormat.Png);
-                        if (File.Exists(outputPath)) File.Delete(outputPath);
-                        File.Move(tmp, outputPath);
-                        return true;
+                        using (var ms = new MemoryStream()) {
+                            tiny.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                            return ms.ToArray();
+                        }
                     }
                 }
-            } catch { return false; }
+            } catch { return null; }
         }
 
         static bool IsMostlyBlack(Bitmap bmp)
@@ -335,7 +334,6 @@ namespace Annex.App
         [DllImport("user32.dll")] static extern void DisableProcessWindowsGhosting();
 
         static string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-        static string credPath = Path.Combine(baseDir, "cred.bin");
 
         internal static Icon LoadAppIcon()
         {
@@ -355,12 +353,18 @@ namespace Annex.App
             catch { return null; }
         }
 
+        internal static bool HasSavedPassword()
+        {
+            return StateStore.HasCredential(baseDir);
+        }
+
         internal static string LoadPassword()
         {
             try
             {
-                if (File.Exists(credPath))
-                    return Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(credPath), null, DataProtectionScope.CurrentUser));
+                byte[] protectedBytes = StateStore.GetCredential(baseDir);
+                if (protectedBytes != null && protectedBytes.Length > 0)
+                    return Encoding.UTF8.GetString(ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.CurrentUser));
             }
             catch (Exception ex) { AppLog.Write("cred load failed: " + ex.Message); }
             return null;
@@ -368,13 +372,13 @@ namespace Annex.App
 
         internal static bool SavePassword(string pw)
         {
-            try { File.WriteAllBytes(credPath, ProtectedData.Protect(Encoding.UTF8.GetBytes(pw), null, DataProtectionScope.CurrentUser)); return true; }
+            try { StateStore.SetCredential(baseDir, ProtectedData.Protect(Encoding.UTF8.GetBytes(pw), null, DataProtectionScope.CurrentUser)); return true; }
             catch (Exception ex) { AppLog.Write("cred save failed: " + ex.Message); return false; }
         }
 
         internal static bool ClearPassword()
         {
-            try { File.Delete(credPath); return true; }
+            try { StateStore.ClearCredential(baseDir); return true; }
             catch (Exception ex) { AppLog.Write("cred delete failed: " + ex.Message); return false; }
         }
 

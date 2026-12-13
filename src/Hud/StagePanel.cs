@@ -38,13 +38,12 @@ namespace Annex.Hud
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         }
 
-        public void LoadBackdrop(string path)
+        public void LoadBackdrop(byte[] data)
         {
             Bitmap next = null;
-            if (!string.IsNullOrEmpty(path) && File.Exists(path)) {
+            if (data != null && data.Length > 0) {
                 try {
-                    byte[] data = File.ReadAllBytes(path);
-                    using (var ms = new MemoryStream(data))
+                    using (var ms = new MemoryStream(data, writable: false))
                     using (var decoded = new Bitmap(ms)) {
                         next = new Bitmap(decoded);
                     }

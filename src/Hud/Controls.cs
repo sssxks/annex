@@ -316,7 +316,7 @@ namespace Annex.Hud
                 MaximumSize = new Size(contentW, 0), ForeColor = Theme.Muted, UseMnemonic = false
             };
             var saveCheck = new CheckBox {
-                Name = "SavePresetCheck", Text = "Save to preset list (resolutions.cfg)",
+                Name = "SavePresetCheck", Text = "Save to preset list (annex.toml)",
                 Left = padX, AutoSize = true, Checked = true,
                 ForeColor = Theme.Text, BackColor = Theme.Background, UseMnemonic = false
             };

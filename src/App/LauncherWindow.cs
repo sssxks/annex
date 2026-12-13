@@ -885,7 +885,7 @@ namespace Annex.App
         public void SetBusy(bool value) { busy = value; UpdateActions(); }
         public void SetEnding(bool value) { ending = value; if (value) SetInputMode(ViewerInputMode.ViewOnly); else signingOut = false; UpdateActions(); }
         public void SetOrphanedSession(bool value) { if (orphanedSession == value) return; orphanedSession = value; UpdateActions(); }
-        public void SetBackdropPath(string path) { stage.LoadBackdrop(path); }
+        public void SetBackdrop(byte[] data) { stage.LoadBackdrop(data); }
         public void SetQuickApps(AgentApp[] apps, string statusMessage)
         {
             QuickAppEntry[] entries = null;
