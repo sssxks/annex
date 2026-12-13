@@ -5,6 +5,9 @@ obj/
 *.com
 *.log
 *.marker
+annex.toml
+annex.state
+.annex.*.tmp
 cred.bin
 host-selection.txt
 child-apps.txt

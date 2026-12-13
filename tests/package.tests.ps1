@@ -24,7 +24,7 @@ try {
     & git -C $fixture add -A
     Assert-True ($LASTEXITCODE -eq 0) 'Could not stage fixture repository files'
     # Deliberately place harmless stand-ins at untracked runtime and scratch paths.
-    foreach ($relative in @('Annex.exe', 'Annex.com', 'cred.bin', 'launcher.log', 'display.cfg', '.superpowers\scratch.txt', '.impeccable\review\capture.png', 'Sunshine\Sunshine\sunshine.exe', 'src\scratch-secret.cs', 'tests\scratch.txt')) {
+    foreach ($relative in @('Annex.exe', 'Annex.com', 'annex.toml', 'annex.state', 'cred.bin', 'launcher.log', 'display.cfg', '.superpowers\scratch.txt', '.impeccable\review\capture.png', 'Sunshine\Sunshine\sunshine.exe', 'src\scratch-secret.cs', 'tests\scratch.txt')) {
         $target = Join-Path $fixture $relative
         New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force | Out-Null
         [IO.File]::WriteAllText($target, 'harmless fixture; never executed')
@@ -37,7 +37,7 @@ try {
             foreach ($required in @('README.md', 'LICENSE', 'app.manifest', 'src/App/Annex.cs', 'src/Hud/HudText.cs', 'src/Core/SessionAgent.cs', 'src/Core/SessionExec.cs', 'cli/Annex.Cli.csproj', 'cli/Program.cs', 'tests/SignInTests.cs', 'installer/wizard-100.bmp', 'scripts/setup.ps1', 'scripts/build.ps1')) {
                 Assert-True ($entries -ccontains $required) "Missing $required in $name"
             }
-            foreach ($forbidden in @('cred.bin', 'launcher.log', 'display.cfg', '.git/config', '.superpowers/scratch.txt', '.impeccable/review/capture.png', 'Sunshine/Sunshine/sunshine.exe', 'src/scratch-secret.cs', 'tests/scratch.txt')) {
+            foreach ($forbidden in @('annex.toml', 'annex.state', 'cred.bin', 'launcher.log', 'display.cfg', '.git/config', '.superpowers/scratch.txt', '.impeccable/review/capture.png', 'Sunshine/Sunshine/sunshine.exe', 'src/scratch-secret.cs', 'tests/scratch.txt')) {
                 Assert-True ($entries -cnotcontains $forbidden) "Private/runtime file $forbidden leaked into $name"
             }
             Assert-True (($entries -ccontains 'Annex.exe') -eq ($name -eq 'Annex-portable.zip')) 'Binary included in wrong archive'

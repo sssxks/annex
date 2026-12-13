@@ -30,8 +30,10 @@ finish (for example an administrator prompt was declined), the installer says so
 
 ## Resolution and scale
 
-The Annex desktop is 1920x1080 at 100% by default. To match your device, create `display.cfg` next to
-`Annex.exe` with one line, for example `2560x1600x200` (width x height x scale %), then **Reconnect**.
+The Annex desktop is 1920x1080 at 100% by default. To match your device, edit `annex.toml` next to
+`Annex.exe` (for example `width = 2560`, `height = 1600`, `scale = 200` under `[display]`, plus your
+`presets` list), then **Reconnect**. Machine-managed runtime state (saved DPAPI credential, blurred
+backdrop, remembered host, and launch receipts) is stored in `annex.state`.
 
 ## Troubleshooting
 
