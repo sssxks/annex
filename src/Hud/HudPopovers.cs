@@ -271,8 +271,6 @@ namespace Annex.Hud
         protected override void Dispose(bool disposing) { if (disposing) resHoverTimer.Dispose(); base.Dispose(disposing); }
     }
 
-    sealed class ResolutionOption { public int Width, Height; public string Label = "", Meta = ""; }
-
     sealed class DropdownEntry
     {
         public string Label = "", Meta = "";

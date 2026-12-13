@@ -263,7 +263,7 @@ namespace Annex.Hud
             }
         }
 
-        protected static AnnexButton MakeProxy(string name, EventHandler click)
+        internal static AnnexButton MakeProxy(string name, EventHandler click)
         {
             var b = new AnnexButton { Text = name, AccessibleName = name, Size = new Size(1, 1), Location = new Point(-100, -100), TabStop = false };
             if (click != null) b.Click += click;
