@@ -98,7 +98,7 @@ namespace Annex.Core
         readonly IHostDiscoverySource source; readonly Func<string, ProcessInfo[]> processes; readonly Func<HostProfile, HostLaunchReceipt> launch; readonly Func<bool> isChild;
         readonly object gate = new object(); string selected; HostProfile profile; HostController controller;
         public AgentService(string root, int session, IHostDiscoverySource source, Func<string, ProcessInfo[]> processes, Func<HostProfile, HostLaunchReceipt> launch, Func<bool> isChild) {
-            this.root = root; this.session = session; this.source = source; this.processes = processes; this.launch = launch; this.isChild = isChild; selected = HostSelectionStore.Load(Path.Combine(root, "host-selection.txt"));
+            this.root = root; this.session = session; this.source = source; this.processes = processes; this.launch = launch; this.isChild = isChild; selected = StateStore.GetHostSelection(root);
         }
         string Key(HostInstallation host) { return HostProfiles.Digest(instance + "|" + host.Id + "|" + (profile != null && profile.Installation.Id == host.Id ? profile.Identity : "unprepared")); }
         bool StillSelected(HostProfile prepared) { return isChild() && selected == prepared.Installation.Id && prepared.CurrentIdentity() == prepared.Identity && HostDiscovery.Find(root, source).Installations.Any(h => h.Id == prepared.Installation.Id); }
@@ -106,7 +106,7 @@ namespace Annex.Core
             AgentCodec.Encode(request); // Validate at the service boundary even for an in-process caller.
             lock (gate) {
                 if (request.Command == "LIST_APPS" || request.Command == "REGISTER_APP" || request.Command == "LAUNCH_APP") return HandleApps(request);
-                var found = HostDiscovery.Find(root, source); var choice = HostSelection.Choose(found.Installations, HostSelectionStore.Load(Path.Combine(root, "host-selection.txt")) ?? selected, null);
+                var found = HostDiscovery.Find(root, source); var choice = HostSelection.Choose(found.Installations, StateStore.GetHostSelection(root) ?? selected, null);
                 string diagnostic = HostInstallation.Limit(string.Join(" ", found.Diagnostics), 512);
                 // A pending elevation owns the original controller until its worker settles.
                 // Neither configuration refresh nor a different saved selection may replace it.
@@ -118,7 +118,7 @@ namespace Annex.Core
                     if (controller != null && controller.GetStatus().State == HostState.Starting) diagnostic = "Wait for the current host startup to finish before changing hosts.";
                     else if (request.SelectionId == HostSelection.NoneId) {
                         choice = new HostSelectionChoice { Selected = null, RequiresChoice = false, IsNone = true };
-                        HostSelectionStore.Save(Path.Combine(root, "host-selection.txt"), HostSelection.NoneId);
+                        StateStore.SetHostSelection(root, HostSelection.NoneId);
                     } else {
                         HostInstallation target = found.Installations.FirstOrDefault(h => Key(h) == request.SelectionId);
                         if (target == null) diagnostic = "The host selection changed. Refresh and choose it again.";
@@ -155,7 +155,7 @@ namespace Annex.Core
                         else if (request.SelectionId != reply.SelectionId) reply.Diagnostic = "The host selection changed. Review the current host and confirm again.";
                         else reply.Status = controller.RequestStop();
                     }
-                    if (request.Command == "SELECT_HOST") HostSelectionStore.Save(Path.Combine(root, "host-selection.txt"), current.Id);
+                    if (request.Command == "SELECT_HOST") StateStore.SetHostSelection(root, current.Id);
                 } catch (Exception ex) { reply.Status = new HostSnapshot(HostState.Error, ex.Message, 0); }
                 return Bounded(reply);
             }
@@ -166,9 +166,9 @@ namespace Annex.Core
             try {
                 if (!isChild()) throw new IOException("Reconnect the actual Annex desktop before opening apps.");
                 var apps = new Dictionary<string, App>(StringComparer.Ordinal);
-                var candidates = AppCatalog.Find(new NativeAppDiscovery()).ToList(); string record = Path.Combine(root, "child-apps.txt"); var registered = AppCatalog.LoadRegistered(record).ToList();
+                var candidates = AppCatalog.Find(new NativeAppDiscovery()).ToList(); var registered = ConfigStore.Load(root).RegisteredApps.ToList();
                 foreach (string path in registered) { try { var app = AppCatalog.Register(path); if (!candidates.Any(a => HostController.SamePath(a.ExecutablePath, path))) candidates.Add(app); } catch (IOException) { } catch (ArgumentException) { } }
-                if (request.Command == "REGISTER_APP") { var app = AppCatalog.Register(request.ExecutablePath); if (registered.Count >= 16 && !registered.Contains(app.ExecutablePath, StringComparer.OrdinalIgnoreCase)) throw new IOException("The child app list is full (16). Remove an entry from child-apps.txt before adding another."); registered.Add(app.ExecutablePath); AppCatalog.SaveRegistered(record, registered); if (!candidates.Any(a => HostController.SamePath(a.ExecutablePath, app.ExecutablePath))) candidates.Add(app); }
+                if (request.Command == "REGISTER_APP") { var app = AppCatalog.Register(request.ExecutablePath); registered = ConfigStore.RegisterApp(root, app.ExecutablePath).ToList(); if (!candidates.Any(a => HostController.SamePath(a.ExecutablePath, app.ExecutablePath))) candidates.Add(app); }
                 foreach (var app in candidates.Take(16)) apps[HostProfiles.Digest(instance + "|" + app.Id)] = app;
                 reply.Apps = apps.Select(pair => new AgentApp { Id = pair.Key, Name = pair.Value.DisplayName, Path = HostInstallation.Limit(pair.Value.ExecutablePath, 1024) }).ToArray();
                 if (request.Command == "LAUNCH_APP") {

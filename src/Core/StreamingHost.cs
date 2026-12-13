@@ -123,7 +123,7 @@ namespace Annex.Core
         public HostController(HostProfile profile, int sessionId, Func<ProcessInfo[]> processes, Func<HostLaunchReceipt> launch)
             : this(HostConfiguration.ForProfile(profile), sessionId, processes, (Action)null)
         {
-            this.profile = profile; profileLaunch = launch; receipt = HostLaunchReceipt.Load(profile.ReceiptPath);
+            this.profile = profile; profileLaunch = launch; receipt = StateStore.GetLaunchReceipt(profile.InstallRoot, profile.ReceiptKey);
         }
 
         public static bool SamePath(string left, string right)
@@ -224,7 +224,7 @@ namespace Annex.Core
                             HostLaunchReceipt launched = profileLaunch();
                             if (launched == null || launched.ProfileIdentity != profile.Identity) throw new IOException("The launched host did not return a matching process identity.");
                             // Persist before publishing, so a restarted helper never misses a launch it reported.
-                            try { launched.Save(profile.ReceiptPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                            try { StateStore.SetLaunchReceipt(profile.InstallRoot, profile.ReceiptKey, launched); } catch (IOException) { } catch (UnauthorizedAccessException) { }
                             lock (gate) { receipt = launched; }
                         }
                     }

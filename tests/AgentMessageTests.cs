@@ -106,7 +106,7 @@ static class AgentMessageTests
                 var selected = service.Handle(new AgentRequest { Command = "SELECT_HOST", SelectionId = HostSelection.NoneId });
                 var decoded = AgentCodec.DecodeReply(AgentCodec.Encode(selected));
                 Assert(decoded.SelectionId == HostSelection.NoneId && decoded.Hosts.Length == 1, "none selection did not round-trip");
-                Assert(HostSelectionStore.Load(Path.Combine(root, "host-selection.txt")) == HostSelection.NoneId, "none selection not saved");
+                Assert(StateStore.GetHostSelection(root) == HostSelection.NoneId, "none selection not saved");
                 var status = service.Handle(new AgentRequest { Command = "STATUS" });
                 Assert(status.SelectionId == HostSelection.NoneId && status.Status.BasePort == 0, "status reverted from none to installed host");
                 Assert(Refused(() => AgentCodec.Encode(new AgentRequest { Command = "START_HOST", SelectionId = HostSelection.NoneId })), "START_HOST accepted none");

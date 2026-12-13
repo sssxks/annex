@@ -54,7 +54,7 @@ namespace Annex.Core
             var list = new List<HostCandidate>();
             RegistryCandidates(list, RegistryHive.LocalMachine, RegistryView.Registry64); RegistryCandidates(list, RegistryHive.LocalMachine, RegistryView.Registry32);
             RegistryCandidates(list, RegistryHive.CurrentUser, RegistryView.Registry64); RegistryCandidates(list, RegistryHive.CurrentUser, RegistryView.Registry32);
-            string saved = HostInstallation.PathFromId(HostSelectionStore.Load(Path.Combine(installRoot, "host-selection.txt")));
+            string saved = HostInstallation.PathFromId(StateStore.GetHostSelection(installRoot));
             if (saved != null) list.Add(new HostCandidate(saved, null, "saved"));
             AddDirectory(list, Path.Combine(installRoot, "Sunshine", "Sunshine"), HostKind.Sunshine, "managed");
             AddDirectory(list, Path.Combine(installRoot, "Sunshine"), HostKind.Sunshine, "managed");

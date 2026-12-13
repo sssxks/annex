@@ -25,7 +25,6 @@ static class HostProfileTests
     }
     public static void Run(Action<string, Action> check)
     {
-        HostProfile.ReceiptRoot = Path.Combine(Path.GetTempPath(), "annex-receipts-" + Guid.NewGuid().ToString("N"));
         check("hosts and configs the user can modify are never elevated", delegate {
             string dir = Path.Combine(Path.GetTempPath(), "annex-elevation-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);

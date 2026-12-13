@@ -54,11 +54,6 @@ namespace Annex.Core
         public static App[] Find(IAppDiscoverySource source) {
             var result = new List<App>(); foreach (App app in source.Candidates()) if (app != null && !result.Any(a => HostController.SamePath(a.ExecutablePath, app.ExecutablePath)) && result.Count < 16) result.Add(app); return result.ToArray();
         }
-        public static string[] LoadRegistered(string path) {
-            try { if (!File.Exists(path) || new FileInfo(path).Length > 65536) return Array.Empty<string>(); return File.ReadAllLines(path).Take(16).Select(line => Encoding.UTF8.GetString(Convert.FromBase64String(line))).Where(p => p.Length <= 2048).ToArray(); }
-            catch (Exception) { return Array.Empty<string>(); }
-        }
-        public static void SaveRegistered(string path, IEnumerable<string> paths) { File.WriteAllLines(path, paths.Distinct(StringComparer.OrdinalIgnoreCase).Take(16).Select(p => Convert.ToBase64String(Encoding.UTF8.GetBytes(p))), new UTF8Encoding(false)); }
     }
     sealed class NativeAppDiscovery : IAppDiscoverySource
     {

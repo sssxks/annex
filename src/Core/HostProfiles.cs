@@ -96,13 +96,11 @@ namespace Annex.Core
 
     sealed class HostProfile
     {
-        public readonly HostInstallation Installation; public readonly string ConfigPath, DataDirectory, Identity; public readonly int BasePort;
+        public readonly HostInstallation Installation; public readonly string ConfigPath, DataDirectory, Identity, InstallRoot; public readonly int BasePort;
         public readonly string[] Arguments;
-        // Kept outside the host folder, which setup may make admin-write only.
-        public static string ReceiptRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Annex");
-        public string ReceiptPath { get { return Path.Combine(ReceiptRoot, "launch-" + HostProfiles.Digest(DataDirectory.ToUpperInvariant()).Substring(0, 16) + ".txt"); } }
-        public HostProfile(HostInstallation installation, string config, string directory, int port) {
-            Installation = installation; ConfigPath = config; DataDirectory = directory; BasePort = port; Arguments = new[] { config }; Identity = CurrentIdentity();
+        public string ReceiptKey { get { return HostProfiles.Digest(DataDirectory.ToUpperInvariant()).Substring(0, 16); } }
+        public HostProfile(HostInstallation installation, string config, string directory, int port, string installRoot) {
+            Installation = installation; ConfigPath = config; DataDirectory = directory; BasePort = port; InstallRoot = installRoot; Arguments = new[] { config }; Identity = CurrentIdentity();
         }
         public string CurrentIdentity() { return HostProfiles.Digest(Installation.Id + "|" + ConfigPath.ToUpperInvariant() + "|" + HostProfiles.ReadConfiguration(ConfigPath)); }
     }
@@ -134,7 +132,7 @@ namespace Annex.Core
                 string apps = Path.Combine(directory, "apps.json");
                 if (!File.Exists(apps)) File.WriteAllText(apps, "{\"env\":{},\"apps\":[{\"name\":\"Desktop\",\"image-path\":\"desktop.png\"}]}", new UTF8Encoding(false));
             }
-            return new HostProfile(host, config, directory, port);
+            return new HostProfile(host, config, directory, port, Path.GetFullPath(installRoot));
         }
     }
 
@@ -144,12 +142,5 @@ namespace Annex.Core
         public HostLaunchReceipt(int pid, long ticks, string identity) { ProcessId = pid; StartTimeUtcTicks = ticks; ProfileIdentity = identity; }
         // The exact process Annex launched with this profile's config, even if its settings were saved since (which changes the identity).
         public bool SameProcess(ProcessInfo process) { return ProcessId > 0 && StartTimeUtcTicks > 0 && ProcessId == process.ProcessId && StartTimeUtcTicks == process.StartTimeUtcTicks; }
-        public void Save(string path) { Directory.CreateDirectory(Path.GetDirectoryName(path)); File.WriteAllText(path, ProcessId.ToString(CultureInfo.InvariantCulture) + "|" + StartTimeUtcTicks.ToString(CultureInfo.InvariantCulture) + "|" + ProfileIdentity, new UTF8Encoding(false)); }
-        public static HostLaunchReceipt Load(string path) {
-            try { if (new FileInfo(path).Length > 256) return null; string[] parts = File.ReadAllText(path).Split('|'); int pid; long ticks;
-                if (parts.Length != 3 || !int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out pid) || !long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out ticks) || pid <= 0 || ticks <= 0 || parts[2].Length != 64) return null;
-                return new HostLaunchReceipt(pid, ticks, parts[2]);
-            } catch (Exception) { return null; }
-        }
     }
 }

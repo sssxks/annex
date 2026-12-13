@@ -97,14 +97,14 @@ static class HostDiscoveryTests
             source.Files.Clear(); Assert(HostDiscovery.Find(root, source).Installations.Length == 0, "deleted executable remains available");
         });
         check("remembered host record rejects malformed data and retains a portable path", delegate {
-            Directory.CreateDirectory(root); string record = Path.Combine(root, "selection.txt");
+            Directory.CreateDirectory(root);
             try {
                 var source = new Source(); string path = source.Add(root, "portable", "Sunshine", null, "browse");
-                string id = HostDiscovery.Find(root, source).Installations[0].Id; HostSelectionStore.Save(record, id);
-                Assert(HostSelectionStore.Load(record) == id && HostInstallation.PathFromId(id).Equals(path, StringComparison.OrdinalIgnoreCase), "portable host cannot be rediscovered");
-                File.WriteAllText(record, "arbitrary command"); Assert(HostSelectionStore.Load(record) == null, "malformed selected host accepted");
-                HostSelectionStore.Save(record, HostSelection.NoneId);
-                Assert(HostSelectionStore.Load(record) == HostSelection.NoneId, "explicit none selection not persisted");
+                string id = HostDiscovery.Find(root, source).Installations[0].Id; StateStore.SetHostSelection(root, id);
+                Assert(StateStore.GetHostSelection(root) == id && HostInstallation.PathFromId(id).Equals(path, StringComparison.OrdinalIgnoreCase), "portable host cannot be rediscovered");
+                File.WriteAllText(StateStore.FilePath(root), "arbitrary command"); Assert(StateStore.GetHostSelection(root) == null, "malformed selected host accepted");
+                StateStore.SetHostSelection(root, HostSelection.NoneId);
+                Assert(StateStore.GetHostSelection(root) == HostSelection.NoneId, "explicit none selection not persisted");
             } finally { Directory.Delete(root, true); }
         });
         check("explicit none selection overrides installed and managed hosts without prompting", delegate {

@@ -109,7 +109,6 @@ static class SignInTests
         check("host saved from its web page or restarted by Apply is still recognised", delegate {
             string root = Path.Combine(Path.GetTempPath(), "annex-own-" + Guid.NewGuid().ToString("N"));
             string exe = Path.Combine(root, "Installed host", "sunshine.exe"); Directory.CreateDirectory(Path.GetDirectoryName(exe)); File.WriteAllText(exe, "fixture");
-            string receipts = HostProfile.ReceiptRoot; HostProfile.ReceiptRoot = Path.Combine(root, "receipts");
             var listener = HostController.ListenerProcess;
             try {
                 var hostInstall = new HostInstallation(exe, HostKind.Sunshine, new HostFileMetadata("Sunshine", "Sunshine", "2026.914.233613", "fixture"), "registry");
@@ -127,12 +126,11 @@ static class SignInTests
                 Assert(rebuilt.GetStatus().State == HostState.Running, "restarted host serving this profile's port not recognised");
                 HostController.ListenerProcess = port => port == p.BasePort + 1 ? 55 : 0;
                 Assert(rebuilt.GetStatus().State == HostState.Unknown, "port owned by another process accepted");
-            } finally { HostController.ListenerProcess = listener; HostProfile.ReceiptRoot = receipts; Directory.Delete(root, true); }
+            } finally { HostController.ListenerProcess = listener; Directory.Delete(root, true); }
         });
         check("a host stalled after Apply on its web page can be started again", delegate {
             string root = Path.Combine(Path.GetTempPath(), "annex-stall-" + Guid.NewGuid().ToString("N"));
             string exe = Path.Combine(root, "Installed host", "sunshine.exe"); Directory.CreateDirectory(Path.GetDirectoryName(exe)); File.WriteAllText(exe, "fixture");
-            string receipts = HostProfile.ReceiptRoot; HostProfile.ReceiptRoot = Path.Combine(root, "receipts");
             var web = HostController.WebReady; var now = HostController.UtcNow; var listener = HostController.ListenerProcess; var end = HostController.EndStalled;
             var ended = new List<int>(); HostController.EndStalled = old => ended.Add(old.ProcessId);
             try {
@@ -177,7 +175,7 @@ static class SignInTests
                 Assert(fresh.GetStatus().State == HostState.Starting, "starting host declared stalled too early");
                 clock = clock.Add(HostController.StallAfter).AddSeconds(1);
                 Assert(fresh.GetStatus().State == HostState.Error, "never-ready host blocks Start forever");
-            } finally { HostController.WebReady = web; HostController.UtcNow = now; HostController.ListenerProcess = listener; HostController.EndStalled = end; HostProfile.ReceiptRoot = receipts; Directory.Delete(root, true); }
+            } finally { HostController.WebReady = web; HostController.UtcNow = now; HostController.ListenerProcess = listener; HostController.EndStalled = end; Directory.Delete(root, true); }
         });
         check("host files cannot be swapped between the elevation check and the start", delegate {
             string root = Path.Combine(Path.GetTempPath(), "annex-hold-" + Guid.NewGuid().ToString("N"));
