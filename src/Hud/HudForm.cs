@@ -15,7 +15,10 @@ namespace Annex.Hud
         const float ShadowPadL = 20f, ShadowPadT = 14f, ShadowPadR = 20f, ShadowPadB = 24f;
         const int HoverDelayMs = 120, FadeDurationMs = 130;
 
-        readonly Timer anim = new Timer { Interval = 10 };
+        readonly Timer fallback = new Timer { Interval = 50 };
+        bool running, waiting, surfaceChanged;
+        Point submittedLocation;
+        byte submittedAlpha;
         readonly Stopwatch hoverClock = Stopwatch.StartNew();
         string tipText = "", shortcutText = "";
         Point anchorScreen, anchorTarget;
@@ -48,7 +51,7 @@ namespace Annex.Hud
         HudCanvas cachedCanvas, label, outgoing;
         Spring width, height;
         double contentSinceMs;
-        bool labelDirty, morph, frameDirty;
+        bool labelDirty, morph;
         Size cachedContentSize, frameSize;
         float labelAge;
 
@@ -58,7 +61,9 @@ namespace Annex.Hud
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             TopMost = true;
-            anim.Tick += OnTick;
+            fallback.Tick += delegate {
+                if (running && hoverClock.Elapsed.TotalMilliseconds - lastFrameMs >= 32) TickFrame();
+            };
         }
 
         protected override bool ShowWithoutActivation => true;
@@ -89,7 +94,7 @@ namespace Annex.Hud
                 progress = 0;
                 if (Visible) Hide();
             }
-            if (!adjacent || !anim.Enabled) lastFrameMs = now;
+            if (!adjacent || !running) lastFrameMs = now;
             if (!adjacent || tipText != text || shortcutText != sc) {
                 labelDirty = true;
                 morph = adjacent;
@@ -100,18 +105,57 @@ namespace Annex.Hud
             hoverSinceMs = now + (delay ? HoverDelayMs : 0);
             showing = true;
             if (!IsHandleCreated) CreateHandle();
-            anim.Start();
+            StartFrames();
         }
 
         public void HideTip(bool grace = false)
         {
             if (!showing && (grace || hoverClock.Elapsed.TotalMilliseconds >= hoverSinceMs)) return;
-            if (!anim.Enabled) lastFrameMs = hoverClock.Elapsed.TotalMilliseconds;
+            if (!running) lastFrameMs = hoverClock.Elapsed.TotalMilliseconds;
             showing = false; startProgress = progress; hoverSinceMs = hoverClock.Elapsed.TotalMilliseconds + (grace ? 50 : 0);
-            if (progress == 0) anim.Stop(); else anim.Start();
+            if (progress == 0) StopFrames(); else StartFrames();
         }
 
-        void OnTick(object sender, EventArgs e)
+        void StartFrames()
+        {
+            if (running) return;
+            running = true;
+            fallback.Start();
+            RequestFrame();
+        }
+
+        void StopFrames()
+        {
+            running = false;
+            fallback.Stop();
+        }
+
+        // Wait off the UI thread. Keep at most one callback pending, even during input bursts.
+        void RequestFrame()
+        {
+            if (waiting || !running) return;
+            waiting = true;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate {
+                long start = Stopwatch.GetTimestamp();
+                bool synced = false;
+                try { synced = Win32.DwmFlush() == 0; }
+                catch (Exception ex) when (ex is DllNotFoundException || ex is EntryPointNotFoundException) { }
+                if (!synced) System.Threading.Thread.Sleep(15);
+                else if (Stopwatch.GetTimestamp() - start < Stopwatch.Frequency / 1000) System.Threading.Thread.Sleep(2);
+                try { BeginInvoke(new Action(FrameReady)); }
+                catch (InvalidOperationException) { } // Window closed while waiting for DWM.
+            });
+        }
+
+        void FrameReady()
+        {
+            waiting = false;
+            if (!running) return;
+            TickFrame();
+            RequestFrame();
+        }
+
+        void TickFrame()
         {
             double now = hoverClock.Elapsed.TotalMilliseconds;
             double dt = (now - lastFrameMs) / 1000;
@@ -123,8 +167,11 @@ namespace Annex.Hud
             progress = showing ? startProgress + (1 - startProgress) * eased : startProgress * (1 - eased);
             bool moving = horizontal.Step(anchorTarget.X, 38, dt);
             anchorScreen = new Point((int)Math.Round(horizontal.Value), anchorTarget.Y);
+            bool firstFrame = labelDirty && !morph;
             if (progress > 0) moving |= UpdateSurface(now, dt);
-            if (t >= 1f && (!moving || !showing)) anim.Stop();
+            // Cold DirectWrite initialization can otherwise consume the entire fade.
+            if (firstFrame && showing) hoverSinceMs += hoverClock.Elapsed.TotalMilliseconds - now;
+            if (t >= 1f && (!moving || !showing)) StopFrames();
             if (progress > 0) CommitFrame(progress); else if (Visible) Hide();
         }
 
@@ -174,6 +221,7 @@ namespace Annex.Hud
 
         bool UpdateSurface(double now, double dt)
         {
+            bool changed = labelDirty;
             if (labelDirty) {
                 HudCanvas next = RenderLabel(tipScale);
                 if (morph && outgoing != null) {
@@ -194,12 +242,11 @@ namespace Annex.Hud
                     height = new Spring(label.Height);
                 }
                 labelDirty = false;
-                frameDirty = true;
             }
             bool resizing = width.Step(label.Width, 45, dt) | height.Step(label.Height, 45, dt);
             var size = new Size((int)Math.Round(width.Value), (int)Math.Round(height.Value));
             float age = (float)(now - contentSinceMs);
-            if (frameDirty || size != cachedContentSize || outgoing != null) {
+            if (changed || size != cachedContentSize || outgoing != null) {
                 ComposeFrame(size, age);
                 labelAge = age;
                 if (age >= 100) {
@@ -245,7 +292,7 @@ namespace Annex.Hud
                 DrawContent(g, new Rectangle(new Point(left, top), size), age);
             }
             cachedContentSize = size;
-            frameDirty = false;
+            surfaceChanged = true;
         }
 
         void CommitFrame(float eased)
@@ -272,14 +319,30 @@ namespace Annex.Hud
             int bx = cx - Theme.Px((int)ShadowPadL, scale);
             int by = cy + (int)Math.Round((effectiveBelow ? -4f : 4f) * (1f - eased) * scale) - Theme.Px((int)ShadowPadT, scale);
             byte masterAlpha = (byte)Math.Max(1, Math.Min(255, (int)Math.Round(eased * 250f)));
-            Win32.CommitLayeredHdc(Handle, new Point(bx, by), cachedCanvas.Hdc, frameSize, masterAlpha);
-            if (!Visible) Win32.ShowWindow(Handle, Win32.SW_SHOWNOACTIVATE);
-            Win32.BringToFrontNoActivate(Handle);
+            var location = new Point(bx, by);
+            if (surfaceChanged || submittedAlpha != masterAlpha || !Visible) {
+                Win32.CommitLayeredHdc(Handle, location, cachedCanvas.Hdc, frameSize, masterAlpha);
+                surfaceChanged = false;
+                submittedAlpha = masterAlpha;
+            } else if (location != submittedLocation) {
+                Win32.MoveWindowNoRepaint(Handle, bx, by);
+            }
+            submittedLocation = location;
+            if (!Visible) {
+                Win32.ShowWindow(Handle, Win32.SW_SHOWNOACTIVATE);
+                Win32.BringToFrontNoActivate(Handle);
+            }
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { anim.Dispose(); label?.Dispose(); outgoing?.Dispose(); cachedCanvas?.Dispose(); cachedCanvas = null; }
+            if (disposing) {
+                running = false;
+                fallback.Dispose();
+                label?.Dispose();
+                outgoing?.Dispose();
+                cachedCanvas?.Dispose();
+            }
             base.Dispose(disposing);
         }
     }
