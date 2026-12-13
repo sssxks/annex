@@ -30,6 +30,8 @@ namespace Annex.App
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         readonly ToolStripMenuItem showItem, minimizeItem, reconnectItem, forgetPasswordItem, endSessionItem, exitItem;
         readonly Icon ownedIcon, ownedTrayIcon;
+        readonly System.Threading.EventWaitHandle detachSignal;
+        readonly bool preserveSession = string.Equals(Environment.GetEnvironmentVariable("ANNEX_NO_RECLAIM"), "1", StringComparison.Ordinal);
         RdpBox rdp;
         dynamic ocx;
         RdpScaleSettings scale;
@@ -40,7 +42,7 @@ namespace Annex.App
         AgentHost[] knownHosts = Array.Empty<AgentHost>();
         AgentApp[] knownApps = Array.Empty<AgentApp>();
         AppWindow appWindow;
-        bool explicitExit, settingUp, installing, loginComplete, trayBalloonShown;
+        bool explicitExit, detachExit, settingUp, installing, loginComplete, trayBalloonShown;
         HostSnapshot host = new HostSnapshot(HostState.Waiting, "Start the Annex desktop to check its Sunshine instance.", 0);
 
         uint ActiveChild => phase is SessionPhase.Connected live ? live.Child : 0;
@@ -52,6 +54,8 @@ namespace Annex.App
         public LauncherApplication(string baseDirectory)
         {
             root = baseDirectory; client = new AgentClient(root); window = new LauncherWindow();
+            detachSignal = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset, Program.DetachEventName(root));
+            detachSignal.Reset();
             viewerCursor = new ViewerCursor(window, root, FocusedChild, () => rdp.RectangleToScreen(rdp.ClientRectangle));
             ownedIcon = Program.LoadAppIcon();
             ownedTrayIcon = Program.LoadSmallIcon(ownedIcon);
@@ -138,7 +142,7 @@ namespace Annex.App
             window.MinimizeRequested += delegate { MinimizeToTray(); };
             window.Resize += delegate { if (window.WindowState == FormWindowState.Minimized) { window.WindowState = FormWindowState.Normal; MinimizeToTray(); } };
             window.FormClosing += (s, e) => {
-                if (!phase.IsEnding && e.CloseReason == CloseReason.UserClosing && !explicitExit && (State() != 0 || ActiveChild != 0 || HasOrphanChild())) {
+                if (!phase.IsEnding && e.CloseReason == CloseReason.UserClosing && !explicitExit && !detachExit && (State() != 0 || ActiveChild != 0 || HasOrphanChild())) {
                     if (window.ParkedInTray) window.RestoreFromTray();
                     if (!RunModal(() => AnnexDialog.Ask(window, "Close Annex and end desktop?", "This signs out the Annex desktop and closes its apps. Unsaved changes will be lost. To keep the desktop running, minimize Annex to the tray.", "End desktop & exit", "Cancel", true))) {
                         e.Cancel = true;
@@ -153,7 +157,8 @@ namespace Annex.App
                 CaptureBackdropSnapshot();
                 try { window.HideHudForExit(); window.Hide(); } catch { }
                 int loggedOff = 0;
-                try { loggedOff = Program.LogoffAllUserChildSessions(false); } catch (Exception ex) { AppLog.Write("exit cleanup: " + ex.Message); }
+                if (detachExit) AppLog.Write("detaching viewer without signing out child session");
+                else try { loggedOff = Program.LogoffAllUserChildSessions(false); } catch (Exception ex) { AppLog.Write("exit cleanup: " + ex.Message); }
                 if (loggedOff == 0) try { if (State() != 0) ocx.Disconnect(); } catch { }
                 DisposeRdp();
             };
@@ -163,6 +168,11 @@ namespace Annex.App
                     window.BeginInvoke(new Action(Connect));
             };
             watch.Tick += delegate {
+                if (!phase.IsEnding && modalDepth == 0 && detachSignal.WaitOne(0)) {
+                    detachExit = true;
+                    if (!window.IsDisposed) window.Close();
+                    return;
+                }
                 if (phase is SessionPhase.Connected live) {
                     int st = State();
                     if (live.ViewerShown && st != 1) { live.ViewerShown = false; loginComplete = false; window.ShowGuidance("One moment...", "Checking the Annex desktop."); }
@@ -777,6 +787,11 @@ namespace Annex.App
             try { reason = (int)ocx.ExtendedDisconnectReason; } catch { }
             AppLog.Write("viewer disconnected, extended reason " + reason);
             if (!wasConnected && !reclaimedOrphan && (reason == 12 || reason == 18 || reason == 5) && HasOrphanChild()) {
+                if (preserveSession) {
+                    AppLog.Write("preserving child session instead of reclaiming after extended reason " + reason);
+                    ReturnToIdle();
+                    return true;
+                }
                 AppLog.Write("reclaiming wedged child session after extended reason " + reason);
                 window.ShowToast(ToastKind.Warning, "Restarting an unresponsive desktop.");
                 Program.LogoffAllUserChildSessions(true);
@@ -855,6 +870,7 @@ namespace Annex.App
         public void Dispose()
         {
             DisposeRdp();
+            detachSignal.Dispose();
             requests.Close(); timer.Dispose(); watch.Dispose(); tray.Dispose(); menu.Dispose(); window.Dispose();
             ownedTrayIcon?.Dispose();
             if (ownedIcon != null) { if (ReferenceEquals(Theme.AppIcon, ownedIcon)) Theme.AppIcon = null; ownedIcon.Dispose(); }

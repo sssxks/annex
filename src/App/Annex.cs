@@ -301,6 +301,23 @@ namespace Annex.App
             catch (Exception ex) { AppLog.Write("cred delete failed: " + ex.Message); return false; }
         }
 
+        internal static string DetachEventName(string root)
+        {
+            string normalized = Path.GetFullPath(root).TrimEnd('\\', '/').ToUpperInvariant();
+            return "Local\\Annex.Detach." + Win32.CurrentUserSid.Value + "." + Win32.Sha256Hex(normalized).Substring(0, 20);
+        }
+
+        internal static int SignalDetach(string root)
+        {
+            try {
+                using (var signal = EventWaitHandle.OpenExisting(DetachEventName(root))) {
+                    signal.Set();
+                    return 0;
+                }
+            } catch (WaitHandleCannotBeOpenedException) { return 1; }
+            catch (Exception ex) { AppLog.Write("detach signal failed: " + ex.Message); return 1; }
+        }
+
         internal static uint GetChildSessionId() => Win32.WTSGetChildSessionId(out uint sessionId) ? sessionId : throw new Win32Exception(Marshal.GetLastWin32Error());
 
         internal static void LogoffChildSession(uint sessionId)
@@ -436,6 +453,7 @@ namespace Annex.App
             }
             if (command == "-h" || command == "--help" || command == "-help") { Console.Write(ExecArgs.UsageText); return 0; }
             if (command == "-resetpass") return ClearPassword() ? 0 : 1;
+            if (command == "-detach") return SignalDetach(baseDir);
 
             // Keep Windows from swapping in a white "Not Responding" ghost window while RDP connects on the UI thread.
             DisableProcessWindowsGhosting();

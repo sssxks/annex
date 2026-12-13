@@ -70,6 +70,22 @@ static class RegressionTests
                 } finally { Program.baseDir = prevBase; AppLog.LogPath = prevLog; }
             }
         });
+        Check("detach command signals only the matching install root", delegate {
+            using (var dirA = Test.Temp("detach-a"))
+            using (var dirB = Test.Temp("detach-b")) {
+                string prevBase = Program.baseDir, prevLog = AppLog.LogPath;
+                try {
+                    Program.baseDir = dirA; AppLog.LogPath = Path.Combine(dirA, "launcher.log");
+                    Test.Assert(Program.Main(new[] { "-detach" }) != 0, "detach succeeded without an active listener");
+                    using (var evA = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset, Program.DetachEventName(dirA)))
+                    using (var evB = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset, Program.DetachEventName(dirB))) {
+                        Test.Assert(Program.Main(new[] { "-detach" }) == 0, "detach failed to signal matching listener");
+                        Test.Assert(evA.WaitOne(0), "matching detach event was not set");
+                        Test.Assert(!evB.WaitOne(0), "unrelated install detach event was set");
+                    }
+                } finally { Program.baseDir = prevBase; AppLog.LogPath = prevLog; }
+            }
+        });
         Check("custom RDP scale restores originals on clear and after partial failure", delegate {
             var props = new Dictionary<string, object>(StringComparer.Ordinal) { { "DesktopScaleFactor", 150u }, { "DeviceScaleFactor", 140u } };
             var settings = new RdpScaleSettings(n => props[n], (n, v) => props[n] = v);
