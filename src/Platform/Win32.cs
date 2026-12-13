@@ -3,6 +3,8 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
@@ -97,40 +99,11 @@ namespace Annex.Platform
             public int State;
         }
 
-        [StructLayout(LayoutKind.Sequential)]
-        public struct JOBOBJECT_BASIC_LIMIT_INFORMATION
-        {
-            public long PerProcessUserTimeLimit;
-            public long PerJobUserTimeLimit;
-            public uint LimitFlags;
-            public UIntPtr MinimumWorkingSetSize;
-            public UIntPtr MaximumWorkingSetSize;
-            public uint ActiveProcessLimit;
-            public UIntPtr Affinity;
-            public uint PriorityClass;
-            public uint SchedulingClass;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct IO_COUNTERS
-        {
-            public ulong ReadOperationCount;
-            public ulong WriteOperationCount;
-            public ulong OtherOperationCount;
-            public ulong ReadTransferCount;
-            public ulong WriteTransferCount;
-            public ulong OtherTransferCount;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
+        // x64 JOBOBJECT_EXTENDED_LIMIT_INFORMATION (144 bytes); LimitFlags sits at offset 16.
+        [StructLayout(LayoutKind.Explicit, Size = 144)]
         public struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
         {
-            public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
-            public IO_COUNTERS IoInfo;
-            public UIntPtr ProcessMemoryLimit;
-            public UIntPtr JobMemoryLimit;
-            public UIntPtr PeakProcessMemoryUsed;
-            public UIntPtr PeakJobMemoryUsed;
+            [FieldOffset(16)] public uint LimitFlags;
         }
 
         public sealed class SafeJobHandle : SafeHandleZeroOrMinusOneIsInvalid
@@ -183,6 +156,7 @@ namespace Annex.Platform
         [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
         [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hwnd);
         [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder text, int maxCount);
         [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode, SetLastError = true)]
         public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);
@@ -196,8 +170,22 @@ namespace Annex.Platform
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] public static extern int SetWindowTheme(IntPtr hwnd, string app, string id);
 
         public static readonly uint CurrentProcessId = GetCurrentProcessId();
+        public static readonly SecurityIdentifier CurrentUserSid = ResolveCurrentUserSid();
 
-        public static bool ChildSessionsEnabled(out bool enabled) { return WTSIsChildSessionsEnabled(out enabled); }
+        static SecurityIdentifier ResolveCurrentUserSid()
+        {
+            try { using (var id = WindowsIdentity.GetCurrent()) return id.User; } catch { return null; }
+        }
+
+        public static string Sha256Hex(string text, bool lowercase = false)
+        {
+            using (var sha = SHA256.Create()) {
+                string hex = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-", "");
+                return lowercase ? hex.ToLowerInvariant() : hex;
+            }
+        }
+
+        public static bool ChildSessionsEnabled(out bool enabled) => WTSIsChildSessionsEnabled(out enabled);
 
         public static bool EnableChildSessions()
         {
@@ -212,14 +200,9 @@ namespace Annex.Platform
         public static SafeJobHandle CreateKillOnCloseJob()
         {
             SafeJobHandle job = CreateJobObject(IntPtr.Zero, null);
-            if (job.IsInvalid) {
-                job.Dispose();
-                return null;
-            }
-            var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            uint size = (uint)Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
-            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref info, size)) {
+            if (job.IsInvalid) { job.Dispose(); return null; }
+            var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION { LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE };
+            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref info, (uint)Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>())) {
                 job.Dispose();
                 return null;
             }
@@ -242,30 +225,12 @@ namespace Annex.Platform
             if (hwnd != IntPtr.Zero) SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
 
-        public static void SetCornerPreference(IntPtr hwnd, bool rounded)
-        {
-            try { int pref = rounded ? 2 : 1; DwmSetWindowAttribute(hwnd, 33, ref pref, 4); } catch { }
-        }
-
-        public static void SetBorderColor(IntPtr hwnd, Color color)
-        {
-            try { int colorRef = color.R | (color.G << 8) | (color.B << 16); DwmSetWindowAttribute(hwnd, 34, ref colorRef, 4); } catch { }
-        }
-
-        public static void ResetBorderColor(IntPtr hwnd)
-        {
-            try { int def = unchecked((int)0xFFFFFFFF); DwmSetWindowAttribute(hwnd, 34, ref def, 4); } catch { }
-        }
-
-        public static void HideBorderColor(IntPtr hwnd)
-        {
-            try { int none = unchecked((int)0xFFFFFFFE); DwmSetWindowAttribute(hwnd, 34, ref none, 4); } catch { }
-        }
-
-        public static void EnableDwmShadow(IntPtr hwnd)
-        {
-            try { var m = new MARGINS { Left = 0, Right = 0, Top = 0, Bottom = 1 }; DwmExtendFrameIntoClientArea(hwnd, ref m); } catch { }
-        }
+        static void SetDwmAttr(IntPtr hwnd, int attr, int value) { try { DwmSetWindowAttribute(hwnd, attr, ref value, 4); } catch { } }
+        public static void SetCornerPreference(IntPtr hwnd, bool rounded) => SetDwmAttr(hwnd, 33, rounded ? 2 : 1);
+        public static void SetBorderColor(IntPtr hwnd, Color color) => SetDwmAttr(hwnd, 34, color.R | (color.G << 8) | (color.B << 16));
+        public static void ResetBorderColor(IntPtr hwnd) => SetDwmAttr(hwnd, 34, unchecked((int)0xFFFFFFFF));
+        public static void HideBorderColor(IntPtr hwnd) => SetDwmAttr(hwnd, 34, unchecked((int)0xFFFFFFFE));
+        public static void EnableDwmShadow(IntPtr hwnd) { try { var m = new MARGINS { Bottom = 1 }; DwmExtendFrameIntoClientArea(hwnd, ref m); } catch { } }
 
         public static void CommitLayeredHdc(IntPtr hwnd, Point screenLocation, IntPtr srcHdc, Size size, byte masterAlpha)
         {

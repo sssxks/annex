@@ -57,11 +57,8 @@ namespace Annex.Platform
             } catch (Exception ex) { AppLog.Write("elevation check failed: " + ex.Message); return false; }
         }
 
-        static bool OwnedByCurrentUser(FileSystemSecurity security)
-        {
-            using (var identity = WindowsIdentity.GetCurrent())
-                return identity.User.Equals(security.GetOwner(typeof(SecurityIdentifier)));
-        }
+        static bool OwnedByCurrentUser(FileSystemSecurity security) =>
+            Win32.CurrentUserSid != null && Win32.CurrentUserSid.Equals(security.GetOwner(typeof(SecurityIdentifier)));
 
         internal static bool IsProtectedFile(string path)
         {
