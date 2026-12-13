@@ -543,18 +543,9 @@ namespace Annex.Core
             return DisplaySettings.Parse(formatted);
         }
 
-        static ResolutionPreset[] ParsePresets(TomlDocument doc)
-        {
-            if (!doc.TryGetStringArray("display", "presets", out string[] raw) || raw == null || raw.Length == 0)
-                return ResolutionPresets.Defaults();
-            var list = new List<ResolutionPreset>();
-            var seen = new HashSet<long>();
-            for (int i = 0; i < raw.Length && list.Count < ResolutionPresets.MaxCount; i++) {
-                if (!ResolutionPresets.TryParseLine(raw[i], out ResolutionPreset item)) continue;
-                if (seen.Add(((long)item.Width << 32) | (uint)item.Height)) list.Add(item);
-            }
-            return list.Count > 0 ? list.ToArray() : ResolutionPresets.Defaults();
-        }
+        static ResolutionPreset[] ParsePresets(TomlDocument doc) =>
+            doc.TryGetStringArray("display", "presets", out string[] raw) && raw != null && raw.Length > 0
+                ? ResolutionPresets.FromLines(raw) : ResolutionPresets.Defaults();
 
         static string[] ParseRegisteredApps(TomlDocument doc) =>
             !doc.TryGetStringArray("apps", "registered", out string[] raw) || raw == null || raw.Length == 0
