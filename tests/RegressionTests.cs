@@ -168,6 +168,7 @@ static class RegressionTests
         SessionExecTests.Run(Check);
         LauncherTests.Run(Check);
         SignInTests.Run(Check);
+        StorageTests.Run(Check);
         Console.WriteLine("C#: " + (checks - failures) + "/" + checks + " passed");
         return failures == 0 ? 0 : 1;
     }
