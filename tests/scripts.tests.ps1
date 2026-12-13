@@ -12,8 +12,8 @@ function Test-Case([string]$Name, [scriptblock]$Test) {
     catch { $script:failures++; Write-Host "FAIL ${Name}: $_" }
 }
 
-$common = Join-Path $root 'scripts\setup-common.ps1'
-if (Test-Path -LiteralPath $common) { . $common }
+. (Join-Path $root 'scripts\setup.ps1')
+. (Join-Path $root 'scripts\uninstall.ps1')
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('annex-tests-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture | Out-Null
 try {
@@ -53,7 +53,7 @@ try {
     Test-Case 'uninstall restores every recorded setting even when one of them fails' {
         $copy = Join-Path $fixture 'uninstall project'
         New-Item -ItemType Directory -Path (Join-Path $copy 'scripts') | Out-Null
-        Copy-Item -LiteralPath (Join-Path $root 'scripts\setup-admin.ps1') -Destination (Join-Path $copy 'scripts\setup-admin.ps1')
+        Copy-Item -LiteralPath (Join-Path $root 'scripts\uninstall.ps1') -Destination (Join-Path $copy 'scripts\uninstall.ps1')
         Set-Content -LiteralPath (Join-Path $copy 'setup-state.json') -Value '{ "fDenyTSConnections": 1, "DWMFRAMEINTERVAL": null, "SuppressWhenMinimized": 2, "ChildSessions": false, "RemoteDesktopRulesEnabled": [ "RemoteDesktop-UserMode-In-TCP", "NotAnRdpRule" ], "bEnumerateHWBeforeSW": 0 }'
         $calls = New-Object 'Collections.Generic.List[string]'
         function Set-ItemProperty { param($LiteralPath, $Name, $Value, $Type) if ($Name -eq 'fDenyTSConnections') { throw 'simulated registry failure' }; $calls.Add("set $Name=$Value") }
@@ -63,7 +63,7 @@ try {
         function Enable-NetFirewallRule { param($Name, $ErrorAction) $calls.Add("enable $Name") }
         function Add-Type { param($Namespace, $Name, $MemberDefinition)
             if (-not ('AnnexUninstall.Wts' -as [type])) { Microsoft.PowerShell.Utility\Add-Type -Namespace AnnexUninstall -Name Wts -MemberDefinition 'public static string Calls = ""; public static bool WTSEnableChildSessions(bool enable) { Calls += enable; return true; }' } }
-        & (Join-Path $copy 'scripts\setup-admin.ps1') -Uninstall *> $null
+        & (Join-Path $copy 'scripts\uninstall.ps1') -Admin *> $null
         Assert-True ($LASTEXITCODE -eq 1) 'a failed restore was reported as success'
         foreach ($expected in 'remove DWMFRAMEINTERVAL', 'set RemoteDesktop_SuppressWhenMinimized=2', 'set bEnumerateHWBeforeSW=0', 'enable RemoteDesktop-UserMode-In-TCP') { Assert-True ($calls -contains $expected) "skipped after the failure: $expected" }
         Assert-True ($calls -notcontains 'enable NotAnRdpRule') 'enabled a rule outside the Remote Desktop group'
@@ -144,7 +144,6 @@ try {
         $copy = Join-Path $fixture 'host optional setup'
         New-Item -ItemType Directory -Path (Join-Path $copy 'scripts') | Out-Null
         Copy-Item -LiteralPath (Join-Path $root 'scripts\setup.ps1') -Destination (Join-Path $copy 'scripts\setup.ps1')
-        Copy-Item -LiteralPath $common -Destination (Join-Path $copy 'scripts\setup-common.ps1')
         Set-Content -LiteralPath (Join-Path $copy 'Annex.exe') -Value 'never executed'
         Set-Content -LiteralPath (Join-Path $copy 'scripts\build.ps1') -Value 'Write-Output "fixture build"'
         $setupCalls = New-Object 'Collections.Generic.List[object]'

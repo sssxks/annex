@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Downloads the latest portable Sunshine for the Annex desktop into .\Sunshine, verified against
-  GitHub's SHA-256 digest, then protects the folder and adds its firewall rule (setup-admin.ps1).
+  GitHub's SHA-256 digest, then protects the folder and adds its firewall rule (setup.ps1 -Admin).
 .PARAMETER SkipAdmin
   Don't run the admin step (setup.ps1 runs it itself afterwards).
 .PARAMETER Report
@@ -18,7 +18,6 @@ $root = Split-Path $PSScriptRoot -Parent
 $target = Join-Path $root 'Sunshine'
 $exe = Join-Path $target 'Sunshine\sunshine.exe'
 $work = Join-Path ([IO.Path]::GetTempPath()) ('annex-sunshine-' + [guid]::NewGuid().ToString('N'))
-. (Join-Path $PSScriptRoot 'setup-common.ps1')
 
 function Step([string]$text) { if ($Report) { [Console]::Out.WriteLine("STEP $text"); [Console]::Out.Flush() } else { Write-Host "  $text" } }
 function Ok([string]$text) { if ($Report) { [Console]::Out.WriteLine("OK $text"); [Console]::Out.Flush() } else { Write-Host '  ' -NoNewline; Write-Host ([char]0x2713) -ForegroundColor Green -NoNewline; Write-Host " $text" } }
@@ -69,7 +68,8 @@ try {
         $zip = Join-Path $work $name
         Step "Downloading Sunshine $($release.tag_name)..."
         Download $asset.browser_download_url $zip ([long]$asset.size)
-        $actual = Get-FileSha256 -Path $zip
+        $sha = [Security.Cryptography.SHA256]::Create(); $fs = [IO.File]::OpenRead($zip)
+        try { $actual = [BitConverter]::ToString($sha.ComputeHash($fs)).Replace('-', '').ToLowerInvariant() } finally { $fs.Dispose(); $sha.Dispose() }
         if ($actual -cne $expected.ToLowerInvariant()) { throw "Download checksum mismatch (expected $expected, got $actual). Nothing was installed." }
         Ok 'Downloaded and verified (SHA-256)'
 
@@ -87,7 +87,7 @@ try {
         Step 'Protecting the Sunshine folder and adding its firewall rule (approve the Windows prompt)...'
         # -KeepRemoteDesktop: this only protects Sunshine. Setup already applied the user's Remote Desktop firewall choice.
         # Process.Start rather than Start-Process: only it reports a declined prompt as Win32Exception 1223.
-        $start = New-Object Diagnostics.ProcessStartInfo 'powershell.exe', "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\setup-admin.ps1`" -KeepRemoteDesktop"
+        $start = New-Object Diagnostics.ProcessStartInfo 'powershell.exe', "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\setup.ps1`" -Admin -KeepRemoteDesktop"
         $start.Verb = 'runas'; $start.UseShellExecute = $true; $start.WindowStyle = 'Hidden'
         $admin = [Diagnostics.Process]::Start($start)
         $admin.WaitForExit()

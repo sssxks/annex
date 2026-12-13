@@ -1,9 +1,18 @@
-<# Creates release artifacts from git-tracked repository files. Never runs setup. #>
+<# Creates release artifacts from git-tracked repository files, or builds the Inno Setup installer (-Installer). Never runs setup. #>
 [CmdletBinding()]
-param([switch]$SkipBuild)
+param([switch]$SkipBuild, [switch]$Installer, [string]$Version = '1.0.1')
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent)).TrimEnd('\')
-. (Join-Path $PSScriptRoot 'setup-common.ps1')
+if ($Installer) {
+    if (-not $SkipBuild) { & (Join-Path $PSScriptRoot 'build.ps1') }
+    $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+        Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $iscc) { throw 'Inno Setup 6 is not installed (winget install JRSoftware.InnoSetup).' }
+    & $iscc /Q "/DAppVersion=$Version" (Join-Path $root 'installer\annex.iss')
+    if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed (exit code $LASTEXITCODE)." }
+    Get-Item (Join-Path $root "dist\AnnexSetup-$Version.exe") | Select-Object Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 2) } }
+    return
+}
 $gitTop = (& git -C $root rev-parse --show-toplevel 2>$null)
 if ($LASTEXITCODE -ne 0 -or -not $gitTop -or [IO.Path]::GetFullPath($gitTop.Trim()).TrimEnd('\') -ine $root) {
     throw "Release packaging requires a git checkout rooted at $root."
@@ -55,9 +64,14 @@ try {
         finally { $archive.Dispose() }
     }
     $sums = @()
-    for ($i = 0; $i -lt $artifacts.Count; $i++) {
-        $sums += (Get-FileSha256 -Path $temporaryFiles[$i]) + '  ' + $artifacts[$i]
-    }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        for ($i = 0; $i -lt $artifacts.Count; $i++) {
+            $fs = [IO.File]::OpenRead($temporaryFiles[$i])
+            try { $sums += ([BitConverter]::ToString($sha.ComputeHash($fs)).Replace('-', '').ToLowerInvariant()) + '  ' + $artifacts[$i] }
+            finally { $fs.Dispose() }
+        }
+    } finally { $sha.Dispose() }
     $temporarySums = Join-Path $output ($tag + '-SHA256SUMS.txt')
     $temporaryFiles += $temporarySums
     [IO.File]::WriteAllLines($temporarySums, $sums, [Text.Encoding]::ASCII)

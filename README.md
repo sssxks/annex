@@ -62,7 +62,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1 -InstallSunshine
 
 Needs the [.NET SDK](https://dotnet.microsoft.com/download). `scripts\test.ps1` runs the tests,
 `dotnet build Annex.sln` builds and runs Roslyn analyzers, and
-`scripts\build-installer.ps1` builds the installer (needs [Inno Setup](https://jrsoftware.org/isinfo.php)).
+`scripts\package.ps1 -Installer` builds the installer (needs [Inno Setup](https://jrsoftware.org/isinfo.php)).
 
 ## Credits
 

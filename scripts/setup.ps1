@@ -9,6 +9,8 @@
   so child-desktop sound plays only on the client.
 .PARAMETER InstallSunshine
   Also download the latest portable Sunshine into .\Sunshine (scripts\install-sunshine.ps1).
+.PARAMETER Admin
+  Internal elevated step (firewall and Sunshine folder protection).
 .NOTES
   Run from PowerShell in the repo root:
     powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1 -InstallSunshine
@@ -17,9 +19,64 @@
 [CmdletBinding()]
 param([switch]$KeepRemoteDesktop, [switch]$RouteAudio, [switch]$InstallSunshine,
     # Used by the installer: Annex.exe is prebuilt, and the installer makes its own shortcuts.
-    [switch]$NoBuild, [switch]$NoShortcut)
+    [switch]$NoBuild, [switch]$NoShortcut, [switch]$Admin)
 $ErrorActionPreference = 'Stop'
+
+function Initialize-SunshineConfiguration {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$ComputerName)
+    if (Test-Path -LiteralPath $Path) {
+        Write-Host "Preserving existing Sunshine configuration: $Path"
+        return
+    }
+    New-Item -ItemType Directory -Path (Split-Path $Path -Parent) -Force | Out-Null
+    $config = "sunshine_name = $ComputerName-Annex`r`nport = 48989`r`ncapture = wgc`r`n"
+    [IO.File]::WriteAllText($Path, $config, (New-Object Text.UTF8Encoding($false)))
+}
+
+if ($MyInvocation.InvocationName -eq '.') { return }
+
 $root = Split-Path $PSScriptRoot -Parent
+if ($Admin) {
+    Start-Transcript -LiteralPath (Join-Path $root 'setup-admin.log') -Force | Out-Null
+    $sunshineDir = Join-Path $root 'Sunshine'
+    $sunshineExe = Join-Path $sunshineDir 'Sunshine\sunshine.exe'
+    try {
+        # RDP stays loopback-only: loopback traffic bypasses the firewall, so disabling the
+        # inbound Remote Desktop rules keeps RDP closed to the network.
+        if (-not $KeepRemoteDesktop) {
+            Get-NetFirewallRule -Group '@FirewallAPI.dll,-28752' -ErrorAction SilentlyContinue | Disable-NetFirewallRule
+            Write-Host 'Remote Desktop inbound firewall rules disabled (RDP is loopback-only)'
+        }
+
+        if (Test-Path -LiteralPath $sunshineExe) {
+            # Write the starting config before locking the folder; an existing config is kept.
+            Initialize-SunshineConfiguration -Path (Join-Path $sunshineDir 'Sunshine\config\sunshine.conf') -ComputerName $env:COMPUTERNAME
+
+            # The child host runs elevated only when users cannot change its files (see ElevationPolicy.cs).
+            & icacls $sunshineDir /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Taking ownership of the Sunshine folder failed.' }
+            & icacls $sunshineDir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "${env:USERDOMAIN}\${env:USERNAME}:(OI)(CI)RX" /C /Q | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Locking down the Sunshine folder failed.' }
+            & icacls "$sunshineDir\*" /reset /T /C /Q | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Resetting Sunshine file permissions failed.' }
+            Write-Host 'Sunshine folder is admin-write only'
+
+            Get-NetFirewallRule -DisplayName 'ChildStream Sunshine' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+            $ownRules = Get-NetFirewallRule -DisplayName 'Annex Sunshine' -ErrorAction SilentlyContinue |
+                Where-Object { $p = ($_ | Get-NetFirewallApplicationFilter).Program; $p -and $p.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase) }
+            if (-not ($ownRules | Where-Object { ($_ | Get-NetFirewallApplicationFilter).Program -eq $sunshineExe })) {
+                New-NetFirewallRule -DisplayName 'Annex Sunshine' -Direction Inbound -Program $sunshineExe -Action Allow -Profile Any | Out-Null
+            }
+        }
+
+        $common = [Environment]::GetFolderPath('CommonStartup')
+        foreach ($old in 'childstream-sunshine.cmd', 'annex-sunshine.cmd') { Remove-Item -LiteralPath (Join-Path $common $old) -ErrorAction SilentlyContinue }
+    }
+    catch { Write-Error $_; Stop-Transcript | Out-Null; exit 1 }
+    finally { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }
+    exit 0
+}
+
 $launcher = Join-Path $root 'Annex.exe'
 if (-not ($NoBuild -and (Test-Path -LiteralPath $launcher -PathType Leaf))) { & (Join-Path $PSScriptRoot 'build.ps1') }
 if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) { throw 'Annex.exe is missing after build.' }
@@ -59,7 +116,7 @@ if ($InstallSunshine) {
 }
 
 # Firewall, Sunshine folder protection (admin)
-$adminArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\setup-admin.ps1`"")
+$adminArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Admin')
 if ($KeepRemoteDesktop) { $adminArgs += '-KeepRemoteDesktop' }
 $admin = Start-Process -FilePath 'powershell.exe' -ArgumentList $adminArgs -Verb RunAs -Wait -PassThru -WindowStyle Hidden
 if ($admin.ExitCode -ne 0) { throw "Firewall/Sunshine protection step failed (exit code $($admin.ExitCode)). See setup-admin.log." }
@@ -84,9 +141,7 @@ if (-not $NoShortcut) {
 }
 
 if ($RouteAudio) {
-    # Child-session sound is played on the host by the RDP viewer (Annex.exe), while the child's
-    # host captures it from the child's "Remote Audio" endpoint. Route the viewer to the silent
-    # "Steam Streaming Speakers" so audio plays only on the client. Other apps keep the default device.
+    # Route the viewer to the silent "Steam Streaming Speakers" so audio plays only on the client.
     $svcl = "$root\tools\svcl.exe"
     if (-not (Test-Path $svcl)) {
         New-Item -ItemType Directory -Path "$root\tools" -Force | Out-Null
