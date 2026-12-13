@@ -17,10 +17,33 @@ namespace Annex.Hud
         readonly Timer anim = new Timer { Interval = 10 };
         readonly Stopwatch hoverClock = Stopwatch.StartNew();
         string tipText = "", shortcutText = "", cachedText, cachedShortcut;
-        Point anchorScreen, anchorStart, anchorTarget;
+        Point anchorScreen, anchorTarget;
+        Spring horizontal;
+        double lastFrameMs;
         float tipScale = 1f, cachedScale, progress, startProgress;
         bool placeBelow, alignRight, showing;
-        long hoverSinceMs;
+        double hoverSinceMs;
+
+        struct Spring
+        {
+            public double Value;
+            double velocity;
+
+            public Spring(double value) { Value = value; velocity = 0; }
+
+            // Exact critically damped solution. Keep velocity when the target changes.
+            public bool Step(double target, double omega, double seconds)
+            {
+                double offset = Value - target;
+                double c = velocity + omega * offset;
+                double decay = Math.Exp(-omega * seconds);
+                Value = target + (offset + c * seconds) * decay;
+                velocity = (velocity - omega * c * seconds) * decay;
+                if (Math.Abs(Value - target) > 0.1 || Math.Abs(velocity) > 3) return true;
+                this = new Spring(target);
+                return false;
+            }
+        }
         HudCanvas cachedCanvas;
         Size cachedContentSize;
 
@@ -53,33 +76,43 @@ namespace Annex.Hud
                 && Math.Abs(anchorTarget.X - anchor.X) <= 2 && Math.Abs(anchorTarget.Y - anchor.Y) <= 2 && Math.Abs(tipScale - s) < 0.01f)
                 return;
             bool adjacent = progress > 0 && placeBelow == below && alignRight == rightAlign
-                && Math.Abs(anchorScreen.Y - anchor.Y) < 8 * s && Math.Abs(anchorScreen.X - anchor.X) < 150 * s;
-            anchorStart = adjacent ? anchorScreen : anchor;
+                && Math.Abs(anchorScreen.Y - anchor.Y) < 8 * s && Math.Abs(anchorTarget.X - anchor.X) < 150 * s && Math.Abs(tipScale - s) < 0.005f;
+            double now = hoverClock.Elapsed.TotalMilliseconds;
+            bool delay = progress == 0;
+            if (!adjacent) {
+                horizontal = new Spring(anchor.X);
+                progress = 0;
+                if (Visible) Hide();
+            }
+            if (!adjacent || !anim.Enabled) lastFrameMs = now;
             anchorTarget = anchor; tipText = text; shortcutText = sc; tipScale = s; placeBelow = below; alignRight = rightAlign;
             startProgress = progress;
-            hoverSinceMs = hoverClock.ElapsedMilliseconds + (progress == 0 ? HoverDelayMs : 0);
+            hoverSinceMs = now + (delay ? HoverDelayMs : 0);
             showing = true;
             if (!IsHandleCreated) CreateHandle();
             anim.Start();
         }
 
-        public void HideTip()
+        public void HideTip(bool grace = false)
         {
-            if (!showing) return;
-            showing = false; startProgress = progress; hoverSinceMs = hoverClock.ElapsedMilliseconds;
+            if (!showing && (grace || hoverClock.Elapsed.TotalMilliseconds >= hoverSinceMs)) return;
+            showing = false; startProgress = progress; hoverSinceMs = hoverClock.Elapsed.TotalMilliseconds + (grace ? 50 : 0);
             if (progress == 0) anim.Stop(); else anim.Start();
         }
 
         void OnTick(object sender, EventArgs e)
         {
-            long elapsed = hoverClock.ElapsedMilliseconds - hoverSinceMs;
-            if (elapsed < 0) return;
-            float t = Math.Min(1f, elapsed / (float)FadeDurationMs), eased = HudMotion.EaseOut(t);
-            if (showing) {
-                progress = startProgress + (1 - startProgress) * eased;
-                anchorScreen = new Point(anchorStart.X + (int)Math.Round((anchorTarget.X - anchorStart.X) * eased), anchorStart.Y + (int)Math.Round((anchorTarget.Y - anchorStart.Y) * eased));
-            } else progress = startProgress * (1 - eased);
-            if (t >= 1f) anim.Stop();
+            double now = hoverClock.Elapsed.TotalMilliseconds;
+            double dt = (now - lastFrameMs) / 1000;
+            lastFrameMs = now;
+            double elapsed = now - hoverSinceMs;
+            if (elapsed < 0 && showing) return;
+            float t = (float)Math.Max(0, Math.Min(1, elapsed / (showing ? FadeDurationMs : 100)));
+            float eased = HudMotion.EaseOut(t);
+            progress = showing ? startProgress + (1 - startProgress) * eased : startProgress * (1 - eased);
+            bool moving = horizontal.Step(anchorTarget.X, 38, dt);
+            anchorScreen = new Point((int)Math.Round(horizontal.Value), anchorTarget.Y);
+            if (t >= 1f && (!moving || !showing)) anim.Stop();
             if (progress > 0) CommitFrame(progress); else if (Visible) Hide();
         }
 
@@ -373,7 +406,7 @@ namespace Annex.Hud
         {
             base.OnMouseLeave(e);
             if (HoverIndex != -1 || DownIndex != -1) { HoverIndex = DownIndex = -1; RepaintLayered(); }
-            SharedTip?.HideTip();
+            SharedTip?.HideTip(grace: true);
             OnHoverChanged(-1);
         }
 

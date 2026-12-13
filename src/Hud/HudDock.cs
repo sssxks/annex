@@ -130,7 +130,7 @@ namespace Annex.Hud
 
         protected override void OnHoverChanged(int idx)
         {
-            if (idx < 0) { tip.HideTip(); return; }
+            if (idx < 0) { tip.HideTip(grace: true); return; }
             RectangleF r = circles[idx];
             bool rightEdge = idx == (showClose ? 2 : 1);
             string label = idx == 0 ? (pinned ? "Unpin from top" : "Pin on top") : idx == 1 ? "Minimize to tray" : "Close Annex";
@@ -521,12 +521,12 @@ namespace Annex.Hud
                 RepaintLayered();
                 if (idx == 0) tip.ShowFor(LogicalToScreen(new PointF(bootCancelBounds.X + bootCancelBounds.Width / 2f, 44f)), "Cancel attach", "Esc", true, false, OverlayScale);
                 else if (idx == 1 && canBootSetup) tip.ShowFor(LogicalToScreen(new PointF(bootSetupBounds.X + bootSetupBounds.Width / 2f, 44f)), "Setup and repair", null, true, false, OverlayScale);
-                else tip.HideTip();
+                else tip.HideTip(grace: true);
                 return;
             }
             Cursor = grip ? Cursors.SizeAll : idx >= 0 && slots[idx].Proxy.Enabled ? Cursors.Hand : Cursors.Default;
             RepaintLayered();
-            if (idx < 0 || !slots[idx].Proxy.Enabled || string.IsNullOrEmpty(slots[idx].Tip)) { tip.HideTip(); return; }
+            if (idx < 0 || !slots[idx].Proxy.Enabled || string.IsNullOrEmpty(slots[idx].Tip)) { tip.HideTip(grace: true); return; }
             RectangleF r = slots[idx].Bounds;
             if (idx == 0 && splitRelease) tip.ShowFor(LogicalToScreen(new PointF(r.X + (grip ? 14f : 76f), 44f)), grip ? "Move window" : "Release input", grip ? "Drag" : "Hold both Shift keys", true, false, OverlayScale);
             else tip.ShowFor(LogicalToScreen(new PointF(r.X + r.Width / 2f, 44f)), slots[idx].Tip, slots[idx].Shortcut, true, false, OverlayScale);
@@ -537,7 +537,7 @@ namespace Annex.Hud
             base.OnMouseLeave(e);
             if (gesture != MoveGesture.Idle) return;
             if (hoverIndex >= 0 || downIndex >= 0) { hoverIndex = downIndex = -1; RepaintLayered(); }
-            tip.HideTip();
+            tip.HideTip(grace: true);
         }
 
         protected override void OnOverlayHidden()

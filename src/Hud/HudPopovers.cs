@@ -131,7 +131,7 @@ namespace Annex.Hud
         {
             if (p == 1) tip.ShowFor(LogicalToScreen(new PointF(kvRect.X + kvRect.Width / 2f, kvRect.Y)), copyFlashed ? "Copied" : "Copy client address", null, false, false, OverlayScale);
             else if (p == 3) tip.ShowFor(LogicalToScreen(new PointF(webRect.Right, webRect.Y)), webPort > 0 ? ("Open Web UI (" + webPort + ")") : "Open Web UI", null, false, true, OverlayScale);
-            else tip.HideTip();
+            else tip.HideTip(grace: true);
         }
 
         protected override void OnItemActivated(int fire)
