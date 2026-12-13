@@ -1,70 +1,72 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using Annex.Platform;
 using Annex.Core;
-using Annex.Hud;
-using Annex.App;
 
 static class DesktopSetupTests
 {
-    static void Assert(bool value, string message) { if (!value) throw new Exception(message); }
     sealed class Actions : IDesktopSetupActions
     {
         public bool Enabled = true, FailRegistry;
         public string Registered;
         public readonly Dictionary<string, int> Registry = new Dictionary<string, int>(StringComparer.Ordinal);
-        public bool EnableChildSessions() { return Enabled; }
-        public void WriteRegistryDword(string path, string name, int value) {
+        public bool EnableChildSessions() => Enabled;
+        public void WriteRegistryDword(string path, string name, int value)
+        {
             if (FailRegistry) throw new IOException("fixture registry failure");
             Registry[path + "\\" + name] = value;
         }
-        public void WriteInstallationRecord(string root) { Registered = root; }
+        public void WriteInstallationRecord(string root) => Registered = root;
     }
+
     public static void Run(Action<string, Action> check)
     {
-        string root = Path.Combine(Path.GetTempPath(), "annex-setup-" + Guid.NewGuid().ToString("N"));
-        string install = Path.Combine(root, "installed & 100% ' λ");
-        Directory.CreateDirectory(install);
-        File.WriteAllText(Path.Combine(install, "Annex.exe"), "not executed");
-        try {
-            check("desktop setup works without a streaming host", delegate {
-                var plan = DesktopSetup.Create(install); var actions = new Actions();
-                var result = DesktopSetup.Apply(plan, actions);
-                Assert(result.Success, result.Message);
-                Assert(actions.Registered == install, "working desktop was not registered without Sunshine");
-                Assert(!Directory.Exists(Path.Combine(install, "Sunshine")), "setup installed a mandatory host");
-                Assert(actions.Registry[@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Terminal Server\fDenyTSConnections"] == 0, "RDP setup omitted");
-                Assert(actions.Registry[@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\DWMFRAMEINTERVAL"] == 8, "compositor setting omitted");
-                Assert(actions.Registry[@"HKEY_CURRENT_USER\Software\Microsoft\Terminal Server Client\RemoteDesktop_SuppressWhenMinimized"] == 2, "minimized rendering omitted");
-            });
-            check("failed native enable never registers a usable installation", delegate {
-                var actions = new Actions { Enabled = false };
+        using (var root = Test.Temp("setup")) {
+            string install = Path.Combine(root, "installed & 100% ' λ");
+            Directory.CreateDirectory(install);
+            File.WriteAllText(Path.Combine(install, "Annex.exe"), "not executed");
+
+            check("desktop setup works without a streaming host and enables hardware graphics", delegate {
+                var actions = new Actions();
                 var result = DesktopSetup.Apply(DesktopSetup.Create(install), actions);
-                Assert(!result.Success && actions.Registered == null && actions.Registry.Count == 0, "failed enable looked successful or changed later settings");
+                Test.Assert(result.Success, result.Message);
+                Test.Assert(actions.Registered == install && !Directory.Exists(Path.Combine(install, "Sunshine")), "wrong registration or mandatory host");
+                Test.Assert(actions.Registry[@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Terminal Server\fDenyTSConnections"] == 0, "RDP setup omitted");
+                Test.Assert(actions.Registry[@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\DWMFRAMEINTERVAL"] == 8, "compositor setting omitted");
+                Test.Assert(actions.Registry[@"HKEY_CURRENT_USER\Software\Microsoft\Terminal Server Client\RemoteDesktop_SuppressWhenMinimized"] == 2, "minimized rendering omitted");
+                Test.Assert(actions.Registry[HardwareGraphics.PolicyKey + "\\" + HardwareGraphics.ValueName] == 1, "hardware graphics policy not applied");
             });
-            check("partial setup failure is reported without registering success", delegate {
-                var actions = new Actions { FailRegistry = true };
-                var result = DesktopSetup.Apply(DesktopSetup.Create(install), actions);
-                Assert(!result.Success && result.Message.Contains("fixture registry failure") && actions.Registered == null, "partial failure hidden");
+            check("failed native enable or registry write never registers a usable installation", delegate {
+                var failedEnable = new Actions { Enabled = false };
+                Test.Assert(!DesktopSetup.Apply(DesktopSetup.Create(install), failedEnable).Success && failedEnable.Registered == null && failedEnable.Registry.Count == 0, "failed enable looked successful");
+                var failedReg = new Actions { FailRegistry = true };
+                var regResult = DesktopSetup.Apply(DesktopSetup.Create(install), failedReg);
+                Test.Assert(!regResult.Success && regResult.Message.Contains("fixture registry failure") && failedReg.Registered == null, "partial failure hidden");
+                Test.Assert(Test.Refused<IOException>(() => DesktopSetup.Create(Path.Combine(root, "absent"))), "nonexistent install accepted");
             });
-            check("setup refuses a missing executable before native changes", delegate {
-                bool refused = false;
-                try { DesktopSetup.Create(Path.Combine(root, "absent")); } catch (IOException) { refused = true; }
-                Assert(refused, "a nonexistent install could be registered");
-            });
-            check("installation record validates and preserves the canonical folder", delegate {
+            check("installation record validates, canonicalizes, and compares folder paths", delegate {
                 string record = Path.Combine(root, "record", "installation.txt");
                 InstallationIdentity.Save(record, install + Path.DirectorySeparatorChar);
-                Assert(InstallationIdentity.Load(record) == install, "installation path did not round trip");
+                Test.Assert(InstallationIdentity.Load(record) == install, "installation path did not round trip");
                 File.WriteAllText(record, "not an absolute installation path");
-                Assert(InstallationIdentity.Load(record) == null, "corrupt registration accepted");
+                Test.Assert(InstallationIdentity.Load(record) == null, "corrupt registration accepted");
+                Test.Assert(InstallationIdentity.SameRoot(install, install.ToUpperInvariant() + Path.DirectorySeparatorChar), "casing/slash broke equality");
+                Test.Assert(!InstallationIdentity.SameRoot(install, Path.Combine(root, "other")) && !InstallationIdentity.SameRoot(install, "relative"), "wrong folder accepted");
             });
-            check("installation comparison ignores a final separator and path casing", delegate {
-                Assert(InstallationIdentity.SameRoot(install, install.ToUpperInvariant() + Path.DirectorySeparatorChar), "correct installed folder produced a wrong-folder warning");
-                Assert(!InstallationIdentity.SameRoot(install, Path.Combine(root, "other")), "different installation accepted");
-                Assert(!InstallationIdentity.SameRoot(install, "relative"), "invalid registration accepted");
+            check("setup state records each original value once and keeps earlier ones", delegate {
+                string path = Path.Combine(root, "setup-state.json");
+                File.WriteAllText(path, "{\"fDenyTSConnections\":1,\"RemoteDesktopRulesEnabled\":[\"RemoteDesktop-UserMode-In-TCP\"]}");
+                SetupState.RecordMissing(path, new Dictionary<string, Func<object>>(StringComparer.Ordinal) {
+                    { "fDenyTSConnections", () => 0 }, { "bEnumerateHWBeforeSW", () => null }, { "ChildSessions", () => false }
+                });
+                var state = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(File.ReadAllText(path));
+                Test.Assert((int)state["fDenyTSConnections"] == 1, "original value overwritten");
+                Test.Assert(state.ContainsKey("bEnumerateHWBeforeSW") && state["bEnumerateHWBeforeSW"] == null, "absent original not recorded");
+                Test.Assert((bool)state["ChildSessions"] == false && state.ContainsKey("RemoteDesktopRulesEnabled"), "values lost");
+                File.Delete(path);
+                SetupState.RecordMissing(path, new Dictionary<string, Func<object>>(StringComparer.Ordinal) { { "DWMFRAMEINTERVAL", () => 15 } });
+                Test.Assert(File.ReadAllText(path).Contains("\"DWMFRAMEINTERVAL\":15"), "first Setup / repair recorded nothing");
             });
-        } finally { Directory.Delete(root, true); }
+        }
     }
 }
