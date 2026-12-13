@@ -14,6 +14,7 @@ function Test-Case([string]$Name, [scriptblock]$Test) {
 
 . (Join-Path $root 'scripts\setup.ps1')
 . (Join-Path $root 'scripts\uninstall.ps1')
+. (Join-Path $root 'scripts\reload.ps1')
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('annex-tests-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $fixture | Out-Null
 try {
@@ -159,6 +160,24 @@ try {
         catch { $caught = $_.Exception.Message -match 'exit code 5' }
         Assert-True ($setupCalls.Count -eq 1 -and $setupCalls[0].Args -eq '-setup') 'wrapper did not dispatch EXE setup'
         Assert-True ($setupCalls[0].Waited -and $setupCalls[0].Returned -and $caught) 'setup failure was not awaited and reported'
+    }
+    Test-Case 'reload process classifier separates launchers, child agents, locks, and rejects child session execution' {
+        $exe = Join-Path $fixture 'my exec dir\Annex.exe'
+        $otherExe = Join-Path $fixture 'other\Annex.exe'
+        $items = @(
+            [pscustomobject]@{ ProcessId = 10; SessionId = 1; ExecutablePath = $exe; CommandLine = "`"$exe`"" }
+            [pscustomobject]@{ ProcessId = 20; SessionId = 55; ExecutablePath = $exe; CommandLine = "`"$exe`" -agent" }
+            [pscustomobject]@{ ProcessId = 30; SessionId = 1; ExecutablePath = $exe; CommandLine = "`"$exe`" -exec -- whoami" }
+            [pscustomobject]@{ ProcessId = 40; SessionId = 1; ExecutablePath = $otherExe; CommandLine = "`"$otherExe`"" }
+        )
+        $split = Split-AnnexProcesses -Processes $items -ExePath $exe -CurrentSession 1
+        Assert-True ($split.Launchers.Count -eq 1 -and $split.Launchers[0].ProcessId -eq 10) 'launcher misclassified'
+        Assert-True ($split.Agents.Count -eq 1 -and $split.Agents[0].ProcessId -eq 20) 'agent misclassified'
+        Assert-True ($split.OtherLocks.Count -eq 1 -and $split.OtherLocks[0].ProcessId -eq 30) 'subcommand lock misclassified'
+        $rejected = $false
+        try { [void](Split-AnnexProcesses -Processes $items -ExePath $exe -CurrentSession 55) }
+        catch { $rejected = $_.Exception.Message -match 'child session' }
+        Assert-True $rejected 'reload did not refuse running inside the child session'
     }
 }
 finally {

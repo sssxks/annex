@@ -1,6 +1,6 @@
 <# Compiles the launcher without enabling child sessions or changing Windows settings. #>
 [CmdletBinding()]
-param()
+param([string]$OutDir)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
@@ -12,8 +12,10 @@ if (-not (Test-Path -LiteralPath $project -PathType Leaf)) {
     throw "Project file is missing: $project"
 }
 $cliProject = Join-Path $root 'cli\Annex.Cli.csproj'
-$output = Join-Path $root 'Annex.exe'
-$shimOutput = Join-Path $root 'Annex.com'
+$targetDir = if ($OutDir) { [IO.Path]::GetFullPath($OutDir) } else { $root }
+if ($OutDir) { New-Item -ItemType Directory -Path $targetDir -Force | Out-Null }
+$output = Join-Path $targetDir 'Annex.exe'
+$shimOutput = Join-Path $targetDir 'Annex.com'
 $tempDir = Join-Path ([IO.Path]::GetTempPath()) ('Annex-build-' + [guid]::NewGuid().ToString('N'))
 $outDir = Join-Path $tempDir 'out'
 $objDir = (Join-Path $tempDir 'obj') + '\'
