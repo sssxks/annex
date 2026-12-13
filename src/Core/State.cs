@@ -357,12 +357,36 @@ namespace Annex.Core
             if (File.Exists(path) || !HasLegacyFiles(root)) return null;
 
             StateData migrated = ReadLegacyInMemory(root);
+            List<string> migratedReceiptFiles = CollectLegacyReceiptsIfRegistered(root, migrated);
             AtomicFile.WriteAllBytes(path, StateCodec.Encode(migrated));
             DeleteQuietly(Path.Combine(root, "cred.bin"));
             DeleteQuietly(Path.Combine(root, "stage-backdrop.png"));
             DeleteQuietly(Path.Combine(root, "stage-backdrop.png.tmp"));
             DeleteQuietly(Path.Combine(root, "host-selection.txt"));
+            foreach (string receiptFile in migratedReceiptFiles) DeleteQuietly(receiptFile);
             return migrated;
+        }
+
+        static List<string> CollectLegacyReceiptsIfRegistered(string root, StateData target)
+        {
+            var files = new List<string>();
+            string legacyRoot = LegacyReceiptRoot;
+            if (string.IsNullOrEmpty(legacyRoot) || !Directory.Exists(legacyRoot)) return files;
+            string registered = InstallationIdentity.Load();
+            if (registered == null || !InstallationIdentity.SameRoot(registered, root)) return files;
+            try {
+                foreach (string file in Directory.GetFiles(legacyRoot, "launch-*.txt")) {
+                    string name = Path.GetFileNameWithoutExtension(file);
+                    if (name == null || !name.StartsWith("launch-", StringComparison.OrdinalIgnoreCase)) continue;
+                    string key = name.Substring("launch-".Length);
+                    if (key.Length == 0 || key.Length > 64) continue;
+                    HostLaunchReceipt receipt = ParseLegacyReceipt(file);
+                    if (receipt != null && target.LaunchReceipts.Count < StateCodec.MaxReceipts)
+                        target.LaunchReceipts[key] = receipt;
+                    files.Add(file);
+                }
+            } catch (Exception) { }
+            return files;
         }
 
         static StateData ReadLegacyInMemory(string root)
