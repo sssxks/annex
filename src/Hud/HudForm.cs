@@ -48,7 +48,11 @@ namespace Annex.Hud
                 return false;
             }
         }
-        HudCanvas cachedCanvas, label, outgoing;
+
+        // The two most recently used entries can be on screen during a crossfade.
+        readonly List<(string Text, string Shortcut, float Scale, HudCanvas Canvas)> labels =
+            new List<(string, string, float, HudCanvas)>(12);
+        HudCanvas cachedCanvas, label, outgoing, snapshot;
         Spring width, height;
         double contentSinceMs;
         bool labelDirty, morph;
@@ -175,6 +179,24 @@ namespace Annex.Hud
             if (progress > 0) CommitFrame(progress); else if (Visible) Hide();
         }
 
+        HudCanvas GetLabel()
+        {
+            for (int i = 0; i < labels.Count; i++) {
+                var item = labels[i];
+                if (item.Text != tipText || item.Shortcut != shortcutText || item.Scale != tipScale) continue;
+                labels.RemoveAt(i);
+                labels.Add(item);
+                return item.Canvas;
+            }
+            var canvas = RenderLabel(tipScale);
+            if (labels.Count == labels.Capacity) {
+                labels[0].Canvas.Dispose();
+                labels.RemoveAt(0);
+            }
+            labels.Add((tipText, shortcutText, tipScale, canvas));
+            return canvas;
+        }
+
         HudCanvas RenderLabel(float scale)
         {
             SizeF tf = HudText.Measure(tipText, HudFontStyle.Ui, 11.5f);
@@ -223,21 +245,19 @@ namespace Annex.Hud
         {
             bool changed = labelDirty;
             if (labelDirty) {
-                HudCanvas next = RenderLabel(tipScale);
+                HudCanvas next = GetLabel();
+                HudCanvas blend = null;
                 if (morph && outgoing != null) {
                     // Retarget from the visible blend, not a fully opaque intermediate label.
-                    var snapshot = new HudCanvas(cachedContentSize.Width, cachedContentSize.Height);
-                    using (var g = Graphics.FromImage(snapshot.Bitmap))
+                    blend = new HudCanvas(cachedContentSize.Width, cachedContentSize.Height);
+                    using (var g = Graphics.FromImage(blend.Bitmap))
                         DrawContent(g, new Rectangle(Point.Empty, cachedContentSize), labelAge);
-                    label.Dispose();
-                    label = snapshot;
                 }
-                outgoing?.Dispose();
-                outgoing = label;
+                snapshot?.Dispose();
+                snapshot = blend;
+                outgoing = morph ? blend ?? label : null;
                 label = next;
                 if (!morph) {
-                    outgoing?.Dispose();
-                    outgoing = null;
                     width = new Spring(label.Width);
                     height = new Spring(label.Height);
                 }
@@ -250,7 +270,8 @@ namespace Annex.Hud
                 ComposeFrame(size, age);
                 labelAge = age;
                 if (age >= 100) {
-                    outgoing?.Dispose();
+                    snapshot?.Dispose();
+                    snapshot = null;
                     outgoing = null;
                 }
             }
@@ -339,8 +360,9 @@ namespace Annex.Hud
             if (disposing) {
                 running = false;
                 fallback.Dispose();
-                label?.Dispose();
-                outgoing?.Dispose();
+                snapshot?.Dispose();
+                foreach (var item in labels) item.Canvas.Dispose();
+                labels.Clear();
                 cachedCanvas?.Dispose();
             }
             base.Dispose(disposing);
