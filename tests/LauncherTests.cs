@@ -292,17 +292,17 @@ public static class LauncherTests
                 toast.HideOverlay();
             }
             Test.Assert(!WiggleKinematics.Evaluate(0f, 1).IsActive && !WiggleKinematics.Evaluate(WiggleKinematics.DurationMs, 1).IsActive, "wiggle should rest at endpoints");
-            float peak1 = 0f, minY1 = 0f, maxS1 = 1f, peak3 = 0f, minY3 = 0f, maxS3 = 1f;
+            float peak1 = 0f, maxY1 = 0f, maxS1 = 1f, peak3 = 0f, maxY3 = 0f, maxS3 = 1f;
             for (int ms = 4; ms < WiggleKinematics.DurationMs; ms += 4) {
                 TakeoverNudge n1 = WiggleKinematics.Evaluate(ms, 1), n3 = WiggleKinematics.Evaluate(ms, 3);
                 if (Math.Abs(n1.AngleDeg) > peak1) peak1 = Math.Abs(n1.AngleDeg);
-                if (n1.OffsetY < minY1) minY1 = n1.OffsetY;
+                if (n1.OffsetY > maxY1) maxY1 = n1.OffsetY;
                 if (n1.Scale > maxS1) maxS1 = n1.Scale;
                 if (Math.Abs(n3.AngleDeg) > peak3) peak3 = Math.Abs(n3.AngleDeg);
-                if (n3.OffsetY < minY3) minY3 = n3.OffsetY;
+                if (n3.OffsetY > maxY3) maxY3 = n3.OffsetY;
                 if (n3.Scale > maxS3) maxS3 = n3.Scale;
             }
-            Test.Assert(peak1 > 8.2f && peak1 <= 9.05f && minY1 <= -1.4f && maxS1 >= 1.028f && peak3 > peak1 + 5f && minY3 < minY1 && maxS3 > maxS1 && WiggleKinematics.AmplitudeForHit(100) <= 26.01f, "wiggle kinematics out of spec");
+            Test.Assert(peak1 > 8.2f && peak1 <= 9.05f && maxY1 >= 1.4f && maxS1 >= 1.028f && peak3 > peak1 + 5f && maxY3 > maxY1 && maxS3 > maxS1 && WiggleKinematics.AmplitudeForHit(100) <= 26.01f, "wiggle kinematics out of spec");
 
             SizeF sz = HudText.Measure("Takeover", HudFontStyle.Semibold, 12.5f);
             Test.Assert(sz.Width > 30f && sz.Height > 10f, "HudText.Measure invalid: " + sz);

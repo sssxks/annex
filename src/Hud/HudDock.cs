@@ -162,22 +162,22 @@ namespace Annex.Hud
             float p = HudMotion.CubicBezier(elapsedMs / DurationMs, 0.36f, 0.07f, 0.19f, 0.97f);
             int streak = Math.Max(1, hitCount);
             float amplitude = AmplitudeForHit(streak), ratio = amplitude / BaseAmplitudeDeg;
-            float liftY = -1.5f * (1f + (ratio - 1f) * 0.65f), popScale = 1f + 0.03f * (1f + (ratio - 1f) * 0.75f);
+            float dropY = 1.5f * (1f + (ratio - 1f) * 0.65f), popScale = 1f + 0.03f * (1f + (ratio - 1f) * 0.75f);
             float startDir = (streak % 2 == 1) ? -1f : 1f, scaled = p * HalfSteps;
             int idx = Math.Min(HalfSteps - 1, Math.Max(0, (int)Math.Floor(scaled)));
             float local = scaled - idx;
-            Keyframe(idx, amplitude, liftY, popScale, startDir, out float rotA, out float yA, out float sA);
-            Keyframe(idx + 1, amplitude, liftY, popScale, startDir, out float rotB, out float yB, out float sB);
+            Keyframe(idx, amplitude, dropY, popScale, startDir, out float rotA, out float yA, out float sA);
+            Keyframe(idx + 1, amplitude, dropY, popScale, startDir, out float rotB, out float yB, out float sB);
             return new TakeoverNudge { AngleDeg = rotA + (rotB - rotA) * local, OffsetY = yA + (yB - yA) * local, Scale = sA + (sB - sA) * local };
         }
 
-        static void Keyframe(int i, float amplitude, float liftY, float popScale, float startDir, out float rot, out float y, out float scale)
+        static void Keyframe(int i, float amplitude, float dropY, float popScale, float startDir, out float rot, out float y, out float scale)
         {
             if (i <= 0 || i >= HalfSteps) { rot = 0f; y = 0f; scale = 1f; return; }
             float tDecay = (i - 1) / (float)(HalfSteps - 1);
             float decay = (float)(Math.Exp(-0.55 * 2.8 * tDecay) * (1.0 - 0.14 * tDecay));
             rot = ((i % 2 == 1) ? startDir : -startDir) * amplitude * decay;
-            y = i <= 2 ? liftY : 0f;
+            y = i <= 2 ? dropY : 0f;
             scale = i <= 2 ? popScale : 1f;
         }
     }
