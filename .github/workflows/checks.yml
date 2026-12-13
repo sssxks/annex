@@ -9,7 +9,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
       - name: Lint C# (Roslyn analyzers)
         shell: pwsh
         run: dotnet build Annex.sln -c Release --no-incremental --nologo
@@ -31,9 +30,6 @@ jobs:
             $findings | Format-Table ScriptName, Line, Severity, RuleName, Message -AutoSize
             throw "$($findings.Count) PSScriptAnalyzer violation(s) found."
           }
-      - name: Lint Python (Ruff)
-        shell: pwsh
-        run: uvx ruff check --config ruff.toml assets installer
   check:
     runs-on: windows-latest
     strategy:

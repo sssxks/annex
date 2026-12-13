@@ -64,7 +64,6 @@ Name: "desktopicon"; Description: "Add an Annex shortcut to the desktop"; GroupD
 [Files]
 Source: "..\Annex.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\Annex.com"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\app.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\*.md"; DestDir: "{app}\docs"; Flags: ignoreversion
