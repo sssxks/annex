@@ -15,24 +15,21 @@ namespace Annex.App
     // App picker for the Annex desktop: searchable command-palette list with app icons.
     sealed class AppWindow : Form
     {
-        const int WM_DPICHANGED = 0x02E0;
         const string DefaultNote = "Browsers and VS Code use a separate Annex profile; games may share settings.";
 
         readonly Font bodyFont, titleFont;
         readonly ListBox list;
-        readonly Label emptyLabel;
+        readonly Label emptyLabel, detail;
         readonly AnnexButton open, browse, refresh;
-        readonly Label detail;
         readonly TextBox search;
         readonly Dictionary<string, Bitmap> icons = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
         AgentApp[] apps = Array.Empty<AgentApp>();
         int hover = -1;
-        bool available = true, appsLoaded, fontsDisposed;
-        public event Action<string> LaunchRequested; public event EventHandler BrowseRequested, RefreshRequested;
+        bool available = true, appsLoaded;
+        public event Action<string> LaunchRequested;
+        public event EventHandler BrowseRequested, RefreshRequested;
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, string lParam);
-
-        static int S(int px, float scale) { return (int)Math.Round(px * scale); }
 
         public AppWindow()
         {
@@ -41,19 +38,15 @@ namespace Annex.App
             titleFont = new Font("Segoe UI Semibold", 14f);
             Font = bodyFont;
             AutoScaleMode = AutoScaleMode.None;
-            float initScale = Theme.Scale(this);
-            ClientSize = new Size(S(600, initScale), S(520, initScale));
-            MinimumSize = new Size(S(480, initScale), S(440, initScale));
+            float s = Theme.Scale(this);
+            ClientSize = new Size(Theme.Px(600, s), Theme.Px(520, s));
+            MinimumSize = new Size(Theme.Px(480, s), Theme.Px(440, s));
             StartPosition = FormStartPosition.CenterParent;
             BackColor = Theme.Background;
             ForeColor = Theme.Text;
             Theme.DarkChrome(this);
 
-            var layout = new TableLayoutPanel {
-                Dock = DockStyle.Fill,
-                Padding = new Padding(S(22, initScale), S(20, initScale), S(22, initScale), S(18, initScale)),
-                ColumnCount = 1, RowCount = 5, BackColor = Theme.Background
-            };
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(Theme.Px(22, s), Theme.Px(20, s), Theme.Px(22, s), Theme.Px(18, s)), ColumnCount = 1, RowCount = 5, BackColor = Theme.Background };
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -62,20 +55,14 @@ namespace Annex.App
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             Controls.Add(layout);
 
-            var title = new Label {
-                Text = "Open an app", AutoSize = true, Font = titleFont, ForeColor = Theme.Text,
-                Margin = new Padding(0, 0, 0, S(12, initScale)), UseMnemonic = false
-            };
-            layout.Controls.Add(title, 0, 0);
+            layout.Controls.Add(new Label { Text = "Open an app", AutoSize = true, Font = titleFont, ForeColor = Theme.Text, Margin = new Padding(0, 0, 0, Theme.Px(12, s)), UseMnemonic = false }, 0, 0);
 
             search = new TextBox { AccessibleName = "Search apps" };
-            var searchField = new FieldBox(search) { Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, S(10, initScale)) };
-            EventHandler applyCue = delegate { SendMessage(search.Handle, 0x1501, (IntPtr)1, "Search apps"); };
-            search.HandleCreated += applyCue;
-            if (search.IsHandleCreated) applyCue(search, EventArgs.Empty);
+            var searchField = new FieldBox(search) { Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, Theme.Px(10, s)) };
+            search.HandleCreated += delegate { SendMessage(search.Handle, 0x1501, (IntPtr)1, "Search apps"); };
             search.TextChanged += delegate { Filter(); };
-            search.PreviewKeyDown += (s, e) => { if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Escape) e.IsInputKey = true; };
-            search.KeyDown += (s, e) => {
+            search.PreviewKeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) e.IsInputKey = true; };
+            search.KeyDown += (_, e) => {
                 if (e.KeyCode == Keys.Down && list.Items.Count > 0) {
                     list.Focus();
                     list.SelectedIndex = list.SelectedIndex < 0 ? 0 : Math.Min(list.Items.Count - 1, list.SelectedIndex + 1);
@@ -83,58 +70,39 @@ namespace Annex.App
                 } else if (e.KeyCode == Keys.Enter) {
                     if (list.SelectedIndex < 0 && list.Items.Count > 0) list.SelectedIndex = 0;
                     if (available && Selected != null) Launch();
-                    e.Handled = true;
-                    e.SuppressKeyPress = true;
-                } else if (e.KeyCode == Keys.Escape) {
-                    if (search.Text.Length > 0) search.Clear();
-                    else Close();
-                    e.Handled = true;
-                    e.SuppressKeyPress = true;
+                    e.Handled = e.SuppressKeyPress = true;
                 }
             };
             layout.Controls.Add(searchField, 0, 1);
 
-            var listHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Margin = new Padding(0, 0, 0, S(10, initScale)) };
-            list = new ListBox {
-                Dock = DockStyle.Fill, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = (int)Math.Round(54 * initScale),
-                BorderStyle = BorderStyle.None, BackColor = Theme.Background, ForeColor = Theme.Text,
-                IntegralHeight = false, AccessibleName = "Installed apps"
-            };
-            emptyLabel = new Label {
-                Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Muted,
-                BackColor = Theme.Background, UseMnemonic = false, Visible = false,
-                Padding = new Padding(S(24, initScale), 0, S(24, initScale), 0)
-            };
+            var listHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Margin = new Padding(0, 0, 0, Theme.Px(10, s)) };
+            list = new ListBox { Dock = DockStyle.Fill, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = Theme.Px(54, s), BorderStyle = BorderStyle.None, BackColor = Theme.Background, ForeColor = Theme.Text, IntegralHeight = false, AccessibleName = "Installed apps" };
+            emptyLabel = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Muted, BackColor = Theme.Background, UseMnemonic = false, Visible = false, Padding = new Padding(Theme.Px(24, s), 0, Theme.Px(24, s), 0) };
             emptyLabel.Click += delegate { if (search.Enabled) search.Focus(); };
-            HandleCreated += delegate { list.ItemHeight = (int)Math.Round(54 * Theme.Scale(this)); };
+            HandleCreated += delegate { list.ItemHeight = Theme.Px(54, Theme.Scale(this)); };
             Theme.DarkScrollbars(list);
             list.DrawItem += DrawApp;
-            list.MouseMove += (s, e) => { int index = list.IndexFromPoint(e.Location); if (index != hover) { hover = index; list.Invalidate(); } };
+            list.MouseMove += (_, e) => { int index = list.IndexFromPoint(e.Location); if (index != hover) { hover = index; list.Invalidate(); } };
             list.MouseLeave += delegate { hover = -1; list.Invalidate(); };
             list.SelectedIndexChanged += delegate { UpdateOpen(); list.Invalidate(); };
             list.DoubleClick += delegate { Launch(); };
-            list.PreviewKeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) e.IsInputKey = true; };
-            list.KeyDown += (s, e) => {
-                if (e.KeyCode == Keys.Enter) { Launch(); e.Handled = true; e.SuppressKeyPress = true; }
+            list.PreviewKeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) e.IsInputKey = true; };
+            list.KeyDown += (_, e) => {
+                if (e.KeyCode == Keys.Enter) { Launch(); e.Handled = e.SuppressKeyPress = true; }
                 else if (e.KeyCode == Keys.Up && list.SelectedIndex == 0 && search.Enabled) { search.Focus(); search.SelectionStart = search.TextLength; e.Handled = true; }
             };
-            listHost.Controls.Add(list);
-            listHost.Controls.Add(emptyLabel);
+            listHost.Controls.Add(list); listHost.Controls.Add(emptyLabel);
             layout.Controls.Add(listHost, 0, 2);
 
-            detail = new Label {
-                AutoSize = true, Dock = DockStyle.Top, ForeColor = Theme.Faint,
-                Margin = new Padding(0, 0, 0, S(12, initScale)), UseMnemonic = false, AccessibleName = "App result",
-                Text = DefaultNote
-            };
+            detail = new Label { AutoSize = true, Dock = DockStyle.Top, ForeColor = Theme.Faint, Margin = new Padding(0, 0, 0, Theme.Px(12, s)), UseMnemonic = false, AccessibleName = "App result", Text = DefaultNote };
             layout.Controls.Add(detail, 0, 3);
-            layout.Resize += delegate { detail.MaximumSize = new Size(Math.Max(S(200, Theme.Scale(this)), layout.ClientSize.Width - layout.Padding.Horizontal), 0); };
+            layout.Resize += delegate { detail.MaximumSize = new Size(Math.Max(Theme.Px(200, Theme.Scale(this)), layout.ClientSize.Width - layout.Padding.Horizontal), 0); };
 
             var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty, BackColor = Theme.Background };
-            open = MakeButton("Open", ButtonKind.Primary, initScale, delegate { Launch(); });
-            browse = MakeButton("Browse app...", ButtonKind.Secondary, initScale, delegate { if (BrowseRequested != null) BrowseRequested(this, EventArgs.Empty); });
-            refresh = MakeButton("Refresh apps", ButtonKind.Ghost, initScale, delegate { if (RefreshRequested != null) RefreshRequested(this, EventArgs.Empty); });
-            actions.Controls.Add(open); actions.Controls.Add(browse); actions.Controls.Add(refresh);
+            open = MakeButton("Open", ButtonKind.Primary, s, delegate { Launch(); });
+            browse = MakeButton("Browse app...", ButtonKind.Secondary, s, delegate { BrowseRequested?.Invoke(this, EventArgs.Empty); });
+            refresh = MakeButton("Refresh apps", ButtonKind.Ghost, s, delegate { RefreshRequested?.Invoke(this, EventArgs.Empty); });
+            actions.Controls.AddRange(new Control[] { open, browse, refresh });
             layout.Controls.Add(actions, 0, 4);
 
             open.Enabled = false;
@@ -147,9 +115,9 @@ namespace Annex.App
         {
             var button = new AnnexButton {
                 Text = text, AccessibleName = text, Kind = kind, AutoSize = true,
-                MinimumSize = new Size(kind == ButtonKind.Primary ? S(110, scale) : 0, S(36, scale)),
-                Margin = new Padding(0, 0, S(8, scale), 0),
-                Padding = new Padding(S(14, scale), S(2, scale), S(14, scale), S(2, scale))
+                MinimumSize = new Size(kind == ButtonKind.Primary ? Theme.Px(110, scale) : 0, Theme.Px(36, scale)),
+                Margin = new Padding(0, 0, Theme.Px(8, scale), 0),
+                Padding = new Padding(Theme.Px(14, scale), Theme.Px(2, scale), Theme.Px(14, scale), Theme.Px(2, scale))
             };
             button.Click += click;
             return button;
@@ -157,7 +125,7 @@ namespace Annex.App
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            if (keyData == Keys.Escape && !search.Focused) {
+            if (keyData == Keys.Escape) {
                 if (search.Text.Length > 0) { search.Clear(); if (search.Enabled) search.Focus(); }
                 else Close();
                 return true;
@@ -167,21 +135,16 @@ namespace Annex.App
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == WM_DPICHANGED) {
+            if (m.Msg == 0x02E0) { // WM_DPICHANGED
                 int newDpi = (int)(m.WParam.ToInt64() & 0xFFFF);
                 if (newDpi >= 96) {
-                    float newScale = newDpi / 96f;
-                    MinimumSize = new Size(S(480, newScale), S(440, newScale));
+                    float ns = newDpi / 96f;
+                    MinimumSize = new Size(Theme.Px(480, ns), Theme.Px(440, ns));
                     if (m.LParam != IntPtr.Zero) {
                         var suggested = Marshal.PtrToStructure<Win32.RECT>(m.LParam);
-                        int w = Math.Max(MinimumSize.Width, suggested.Right - suggested.Left);
-                        int h = Math.Max(MinimumSize.Height, suggested.Bottom - suggested.Top);
-                        Bounds = new Rectangle(suggested.Left, suggested.Top, w, h);
+                        Bounds = new Rectangle(suggested.Left, suggested.Top, Math.Max(MinimumSize.Width, suggested.Right - suggested.Left), Math.Max(MinimumSize.Height, suggested.Bottom - suggested.Top));
                     }
-                    if (list != null) {
-                        list.ItemHeight = (int)Math.Round(54 * newScale);
-                        list.Invalidate();
-                    }
+                    if (list != null) { list.ItemHeight = Theme.Px(54, ns); list.Invalidate(); }
                 }
                 m.Result = IntPtr.Zero;
                 return;
@@ -189,63 +152,57 @@ namespace Annex.App
             base.WndProc(ref m);
         }
 
-        AgentApp Selected { get { return list.SelectedItem as AgentApp; } }
-        void UpdateOpen() { open.Enabled = available && Selected != null; }
-        void Launch() { var app = Selected; if (available && app != null && LaunchRequested != null) LaunchRequested(app.Id); }
+        AgentApp Selected => list.SelectedItem as AgentApp;
+        void UpdateOpen() => open.Enabled = available && Selected != null;
+        void Launch() { if (available && Selected is AgentApp app) LaunchRequested?.Invoke(app.Id); }
 
         void UpdateEmptyState()
         {
             bool empty = list.Items.Count == 0;
             if (empty) {
                 string query = search.Text.Trim();
-                if (!available) emptyLabel.Text = "Connect the Annex desktop to view apps.";
-                else if (!appsLoaded) emptyLabel.Text = "Loading apps...";
-                else if (query.Length > 0) emptyLabel.Text = "No apps match \"" + query + "\"";
-                else emptyLabel.Text = "No apps found. Use Browse app... to add one.";
+                emptyLabel.Text = !available ? "Connect the Annex desktop to view apps."
+                    : !appsLoaded ? "Loading apps..."
+                    : query.Length > 0 ? "No apps match \"" + query + "\""
+                    : "No apps found. Use Browse app... to add one.";
             }
             emptyLabel.Visible = empty;
             list.Visible = !empty;
         }
 
-        static string Compact(string text) { return (text ?? "").Replace(" ", "").Replace("-", ""); }
+        static string Compact(string text) => (text ?? "").Replace(" ", "").Replace("-", "");
 
         internal static bool MatchesQuery(AgentApp app, string query)
         {
             if (app == null) return false;
             if (string.IsNullOrEmpty(query)) return true;
-            if (app.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 || app.Path.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
-                return true;
+            if (app.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 || app.Path.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
             string compact = Compact(query);
-            return compact.Length > 0 && (Compact(app.Name).IndexOf(compact, StringComparison.OrdinalIgnoreCase) >= 0
-                || Compact(app.Path).IndexOf(compact, StringComparison.OrdinalIgnoreCase) >= 0);
+            return compact.Length > 0 && (Compact(app.Name).IndexOf(compact, StringComparison.OrdinalIgnoreCase) >= 0 || Compact(app.Path).IndexOf(compact, StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
         void Filter()
         {
-            string query = search.Text.Trim();
-            string selectedId = Selected != null ? Selected.Id : null;
+            string query = search.Text.Trim(), selectedId = Selected?.Id;
             hover = -1;
             list.BeginUpdate();
             list.Items.Clear();
-            foreach (AgentApp app in apps)
-                if (MatchesQuery(app, query)) {
-                    list.Items.Add(app);
-                    if (app.Id == selectedId) list.SelectedItem = app;
-                }
-            if (query.Length > 0 && list.SelectedIndex < 0 && list.Items.Count > 0)
-                list.SelectedIndex = 0;
+            foreach (AgentApp app in apps) {
+                if (!MatchesQuery(app, query)) continue;
+                list.Items.Add(app);
+                if (app.Id == selectedId) list.SelectedItem = app;
+            }
+            if (query.Length > 0 && list.SelectedIndex < 0 && list.Items.Count > 0) list.SelectedIndex = 0;
             list.EndUpdate();
-            UpdateOpen();
-            UpdateEmptyState();
+            UpdateOpen(); UpdateEmptyState();
         }
 
         Bitmap IconFor(string path)
         {
-            Bitmap bitmap;
-            if (icons.TryGetValue(path, out bitmap)) return bitmap;
-            try { using (Icon icon = File.Exists(path) ? Icon.ExtractAssociatedIcon(path) : null) bitmap = icon != null ? icon.ToBitmap() : null; }
-            catch (Exception) { bitmap = null; }
-            icons[path] = bitmap; return bitmap;
+            if (icons.TryGetValue(path, out Bitmap bitmap)) return bitmap;
+            try { using (Icon icon = File.Exists(path) ? Icon.ExtractAssociatedIcon(path) : null) bitmap = icon?.ToBitmap(); }
+            catch { bitmap = null; }
+            return icons[path] = bitmap;
         }
 
         void DrawApp(object sender, DrawItemEventArgs e)
@@ -256,42 +213,34 @@ namespace Annex.App
             var app = (AgentApp)list.Items[e.Index];
             float s = Theme.Scale(this);
             bool selected = (e.State & DrawItemState.Selected) != DrawItemState.None;
-            var card = new RectangleF(e.Bounds.X + 0.5f, e.Bounds.Y + 2.5f, e.Bounds.Width - 2f, e.Bounds.Height - 5f);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             if (selected || e.Index == hover)
-                using (var path = Theme.Rounded(card, 9 * s)) {
+                using (var path = Theme.Rounded(new RectangleF(e.Bounds.X + 0.5f, e.Bounds.Y + 2.5f, e.Bounds.Width - 2f, e.Bounds.Height - 5f), 9 * s)) {
                     using (var fill = new SolidBrush(selected ? Theme.SurfaceHover : Theme.Card)) g.FillPath(fill, path);
                     using (var pen = new Pen(selected ? Theme.Accent : Theme.Border, Math.Max(1f, s))) g.DrawPath(pen, path);
                 }
-            int iconSize = (int)Math.Round(32 * s), left = e.Bounds.X + (int)Math.Round(12 * s);
+            int iconSize = Theme.Px(32, s), left = e.Bounds.X + Theme.Px(12, s);
             var iconBox = new Rectangle(left, e.Bounds.Y + (e.Bounds.Height - iconSize) / 2, iconSize, iconSize);
             Bitmap bitmap = IconFor(app.Path);
-            if (bitmap != null) {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(bitmap, iconBox);
-            } else {
-                var tileRect = new RectangleF(iconBox.X + 0.5f, iconBox.Y + 0.5f, iconBox.Width - 1f, iconBox.Height - 1f);
-                using (var path = Theme.Rounded(tileRect, 7 * s)) {
+            if (bitmap != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(bitmap, iconBox); }
+            else {
+                using (var path = Theme.Rounded(new RectangleF(iconBox.X + 0.5f, iconBox.Y + 0.5f, iconBox.Width - 1f, iconBox.Height - 1f), 7 * s)) {
                     using (var fill = new SolidBrush(Theme.Surface)) g.FillPath(fill, path);
                     using (var pen = new Pen(Theme.Border, Math.Max(1f, s))) g.DrawPath(pen, path);
                 }
                 float pad = iconBox.Width * 0.22f;
-                var glyphBox = new RectangleF(iconBox.X + pad, iconBox.Y + pad, iconBox.Width - pad * 2f, iconBox.Height - pad * 2f);
-                HudIcons.Draw(g, HudGlyph.AppWindow, glyphBox, Theme.Muted, false);
+                HudIcons.Draw(g, HudGlyph.AppWindow, new RectangleF(iconBox.X + pad, iconBox.Y + pad, iconBox.Width - pad * 2f, iconBox.Height - pad * 2f), Theme.Muted, false);
             }
-            int textLeft = iconBox.Right + (int)Math.Round(12 * s), width = Math.Max(40, e.Bounds.Right - textLeft - (int)Math.Round(12 * s));
-            Font rowNameFont = HudFonts.Get("Segoe UI Semibold", 13.5f, FontStyle.Regular, s);
-            Font rowPathFont = HudFonts.Get("Segoe UI", 11.5f, FontStyle.Regular, s);
-            TextRenderer.DrawText(g, app.Name, rowNameFont, new Rectangle(textLeft, e.Bounds.Y + (int)Math.Round(8 * s), width, (int)Math.Round(21 * s)), Theme.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
-            TextRenderer.DrawText(g, app.Path, rowPathFont, new Rectangle(textLeft, e.Bounds.Y + (int)Math.Round(29 * s), width, (int)Math.Round(17 * s)), Theme.Faint, TextFormatFlags.PathEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+            int textLeft = iconBox.Right + Theme.Px(12, s), width = Math.Max(40, e.Bounds.Right - textLeft - Theme.Px(12, s));
+            TextRenderer.DrawText(g, app.Name, HudFonts.Get("Segoe UI Semibold", 13.5f, FontStyle.Regular, s), new Rectangle(textLeft, e.Bounds.Y + Theme.Px(8, s), width, Theme.Px(21, s)), Theme.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, app.Path, HudFonts.Get("Segoe UI", 11.5f, FontStyle.Regular, s), new Rectangle(textLeft, e.Bounds.Y + Theme.Px(29, s), width, Theme.Px(17, s)), Theme.Faint, TextFormatFlags.PathEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
         }
 
         public void SetAvailable(bool value)
         {
             available = value;
             list.Enabled = browse.Enabled = refresh.Enabled = search.Enabled = value;
-            UpdateOpen();
-            UpdateEmptyState();
+            UpdateOpen(); UpdateEmptyState();
             if (!value) detail.Text = "Connect the Annex desktop before opening an app.";
         }
 
@@ -300,23 +249,14 @@ namespace Annex.App
             appsLoaded = true;
             apps = (value ?? Array.Empty<AgentApp>()).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
             Filter();
-            if (!string.IsNullOrEmpty(message)) detail.Text = message;
-            else if (apps.Length == 0) detail.Text = "No apps found. Browse to an installed app or game EXE.";
-            else detail.Text = DefaultNote;
+            detail.Text = !string.IsNullOrEmpty(message) ? message : apps.Length == 0 ? "No apps found. Browse to an installed app or game EXE." : DefaultNote;
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) {
-                foreach (var bitmap in icons.Values) if (bitmap != null) bitmap.Dispose();
-                icons.Clear();
-            }
+            if (disposing) { foreach (var bitmap in icons.Values) bitmap?.Dispose(); icons.Clear(); }
             base.Dispose(disposing);
-            if (disposing && !fontsDisposed) {
-                fontsDisposed = true;
-                bodyFont.Dispose();
-                titleFont.Dispose();
-            }
+            if (disposing) { bodyFont.Dispose(); titleFont.Dispose(); }
         }
     }
 }
