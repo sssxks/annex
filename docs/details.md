@@ -4,7 +4,7 @@
 
 Windows Pro can run one *child session* per user: a second logon session that lives inside your own.
 Annex enables it, signs it in through the built-in RDP control over loopback, and shows it in its window.
-A small helper starts with that session and runs Sunshine there when you click **Start Sunshine**.
+A small helper starts with that session and runs Sunshine there when you click **Start Host**.
 The child session only has a display while Annex is attached, which is why Annex has to stay open.
 
 ## Release input without the mouse
@@ -13,7 +13,7 @@ While Annex has focus, hold **both Shift keys together for half a second** to sw
 
 ## What setup changes
 
-- Enables child sessions, allows RDP over loopback only (the Remote Desktop firewall rules stay off),
+- Enables child sessions, uses RDP over loopback,
   and raises the session frame rate (`DWMFRAMEINTERVAL`).
 - Turns on the policy *Use hardware graphics adapters for all Remote Desktop Services sessions*
   (`bEnumerateHWBeforeSW`). Without it Windows 10 draws the Annex desktop on the CPU, which makes it
@@ -38,7 +38,7 @@ backdrop, remembered host, and launch receipts) is stored in `annex.state`.
 ## Troubleshooting
 
 - **"Helper is from a different or older Annex.exe"**: you updated Annex while an Annex desktop was
-  signed in. Click **End session**, then **Start desktop**.
+  signed in. Click **End session**, then **Attach**.
 - **"Started without administrator rights"**: Sunshine's folder isn't protected, so games running as
   administrator won't get input. Run setup again.
 - **Sign-in fails**: use your Windows account password, not the Windows Hello PIN.
@@ -52,12 +52,39 @@ backdrop, remembered host, and launch receipts) is stored in `annex.state`.
   - When Windows refuses a saved password, Annex deletes it and asks again instead of retrying, so it
     can't lock the account. Tray menu → **Forget saved password** clears it by hand.
 - **Slow or laggy Annex desktop (Windows 10, unsupported)**: choose **Setup / repair** to turn on hardware graphics
-  for the Annex desktop, then **End session** and **Start desktop**.
+  for the Annex desktop, then **End session** and **Attach**.
 - **"Windows has the Annex helper turned off in Startup apps"**: turn `annex-helper` back on in
-  Settings → Apps → Startup (or Task Manager → Startup apps), then **End session** and **Start desktop**.
+  Settings → Apps → Startup (or Task Manager → Startup apps), then **End session** and **Attach**.
 - **"Sunshine stopped answering" after Apply or Restart on its web page**: Sunshine restarts itself only when
-  it runs as a Windows service, which the Annex desktop's copy does not. Choose **Start** in Annex: it closes the
+  it runs as a Windows service, which the Annex desktop's copy does not. Choose **Start Host** in Annex: it closes the
   stuck copy (Windows may ask for approval) and starts a fresh one.
 - Logs: `launcher.log` (its `start:` line lists the Windows build, account type and these settings; attach it
   to issues), `autostart.log` and `Sunshine\Sunshine\config\sunshine.log` in the Annex folder
   (`%LOCALAPPDATA%\Programs\Annex` when installed).
+
+## Streaming limits
+
+- One child session per Windows user. The desktop is SDR only, with a practical frame rate limit of about 120 fps.
+- On PCs with two GPUs, check Sunshine's log if hardware encoding is unavailable. Windows may have assigned the desktop to the integrated GPU.
+- Vibepollo cannot run a second instance inside Annex. Use the portable Sunshine installation instead.
+
+## Build and package
+
+The [upstream installers](https://github.com/mattxslv/annex/releases) are for the original project. To use this branch’s picture-in-picture controls and CLI, build from source.
+
+The [README](../README.md) setup command preserves your existing Remote Desktop firewall rules
+with `-KeepRemoteDesktop`. Omit that flag to disable the inbound rules. Add `-InstallSunshine`
+to download portable Sunshine during setup.
+
+Run `scripts\build.ps1` to build without changing Windows settings, `scripts\test.ps1` to run the tests,
+or `scripts\package.ps1 -Installer` to build an installer with [Inno Setup](https://jrsoftware.org/isinfo.php).
+
+## Credits
+
+- [Duo](https://github.com/DuoStream/Duo), for proving the idea.
+- [ocr1n](https://github.com/ocr1n), for the launcher rework in [#2](https://github.com/mattxslv/annex/pull/2):
+  host discovery, the app picker, isolated host settings and the test suite.
+- [Sunshine](https://github.com/LizardByte/Sunshine), [Moonlight](https://moonlight-stream.org) and
+  [Artemis](https://github.com/ClassicOldSong/moonlight-android).
+
+MIT license. Provided as-is.
