@@ -72,7 +72,7 @@ namespace Annex.App
         string selectedHostId = HostSelection.NoneId, hostName = "host", customStageSubtitle = "";
         Control viewer;
 
-        public event EventHandler ConnectRequested, CancelConnectRequested, ReconnectRequested, StartHostRequested, StopHostRequested, SettingsRequested, EndSessionRequested, SetupRequested, MinimizeRequested;
+        public event EventHandler ConnectRequested, CancelConnectRequested, StartHostRequested, StopHostRequested, SettingsRequested, EndSessionRequested, TroubleshootRequested, MinimizeRequested;
         public event EventHandler RefreshHostsRequested, BrowseHostRequested, OpenAppRequested, QuickAppsRequested;
         public event EventHandler ResolutionMenuOpening, CustomResolutionRequested, EditResolutionsRequested;
         public event Action<string> HostSelected, InstallRequested, QuickAppLaunchRequested;
@@ -135,7 +135,7 @@ namespace Annex.App
                 Margin = Padding.Empty,
                 Padding = Padding.Empty
             };
-            stage.StageActionClicked += delegate { Raise(setupReady ? ConnectRequested : SetupRequested); };
+            stage.StageActionClicked += delegate { Raise(setupReady ? ConnectRequested : TroubleshootRequested); };
             stage.MouseDown += OnStageMouseDown;
             stage.MouseMove += OnStageMouseMove;
             stage.MouseUp += OnStageMouseUp;
@@ -150,7 +150,7 @@ namespace Annex.App
                 (s, e) => TogglePopover(ActivePopover.More),
                 (s, e) => { ClosePopovers(); ToggleFullscreen(); });
             pillDock.CancelClicked += delegate { ClosePopovers(); Raise(CancelConnectRequested); };
-            pillDock.SetupClicked += delegate { ClosePopovers(); Raise(SetupRequested); };
+            pillDock.TroubleshootClicked += delegate { ClosePopovers(); Raise(TroubleshootRequested); };
 
             cornerHud = new CornerHudForm(darkTip, proxyHost,
                 (s, e) => SetPinnedOnTop(!pinnedOnTop),
@@ -167,8 +167,7 @@ namespace Annex.App
             streamPopover.OpenWebClicked += delegate { Raise(SettingsRequested); };
 
             morePopover.ResolutionMenuRequested += delegate { OpenResolutionDropdown(); };
-            morePopover.ReconnectClicked += delegate { ClosePopovers(); Raise(ReconnectRequested); };
-            morePopover.SetupClicked += delegate { ClosePopovers(); Raise(SetupRequested); };
+            morePopover.TroubleshootClicked += delegate { ClosePopovers(); Raise(TroubleshootRequested); };
             morePopover.EndSessionClicked += delegate { ClosePopovers(); Raise(EndSessionRequested); };
 
             hostTitle = new Label { Text = "Waiting for desktop" };
@@ -420,7 +419,7 @@ namespace Annex.App
         void OnPrimaryHudClick(object sender, EventArgs e)
         {
             ClosePopovers();
-            if (!setupReady) Raise(SetupRequested);
+            if (!setupReady) Raise(TroubleshootRequested);
             else if (!connected) Raise(ConnectRequested);
             else ToggleTakeover();
         }
@@ -565,7 +564,7 @@ namespace Annex.App
 
         void UpdateMorePopover() =>
             morePopover.Configure(ActiveResolution?.DisplayTag ?? (desktopWidth + "×" + desktopHeight),
-                connected && !ending, (connected || orphanedSession) && !ending);
+                (connected || orphanedSession) && !ending);
 
         void UpdateActions()
         {
@@ -603,7 +602,7 @@ namespace Annex.App
                 if (defaultTitle) stage.StageTitle = setupReady ? "Annex desktop" : "One-time desktop setup";
                 stage.StageSubtitle = !string.IsNullOrEmpty(customStageSubtitle) ? customStageSubtitle
                     : setupReady ? DefaultStageMetadata() : "Enable Windows child sessions once to attach";
-                stage.ActionLabel = ending ? "" : !setupReady ? "Run setup & repair" : orphanedSession ? "Resume desktop" : "Attach desktop";
+                stage.ActionLabel = ending ? "" : !setupReady ? "Troubleshoot…" : orphanedSession ? "Resume desktop" : "Attach desktop";
             }
             stage.Invalidate();
             if (IsHandleCreated && Visible) SyncHud();

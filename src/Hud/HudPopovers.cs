@@ -167,12 +167,12 @@ namespace Annex.Hud
     sealed class MorePopoverForm : InteractiveHudForm
     {
         readonly Timer resHoverTimer = new Timer { Interval = 150 };
-        readonly RectangleF[] rowRects = new RectangleF[4];
+        readonly RectangleF[] rowRects = new RectangleF[3];
         internal string ResolutionName { get; private set; }
-        bool resMenuOpen, canReconnect, canEndSession;
+        bool resMenuOpen, canEndSession;
 
         protected override Padding ShadowPad => new Padding(32, 22, 32, 42);
-        public event EventHandler ResolutionMenuRequested, ReconnectClicked, SetupClicked, EndSessionClicked;
+        public event EventHandler ResolutionMenuRequested, TroubleshootClicked, EndSessionClicked;
 
         public MorePopoverForm()
         {
@@ -185,17 +185,17 @@ namespace Annex.Hud
             set { if (resMenuOpen != value) { resMenuOpen = value; if (value) resHoverTimer.Stop(); RepaintLayered(); } }
         }
 
-        public void Configure(string resolutionName, bool reconnectEnabled, bool endEnabled)
+        public void Configure(string resolutionName, bool endEnabled)
         {
             ResolutionName = resolutionName;
-            canReconnect = reconnectEnabled; canEndSession = endEnabled;
+            canEndSession = endEnabled;
             if (HoverIndex >= 0 && !IsRowEnabled(HoverIndex)) HoverIndex = -1;
             if (DownIndex >= 0 && !IsRowEnabled(DownIndex)) DownIndex = -1;
             RepaintLayered();
         }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Uniform HUD overlay sizing API")]
-        public Size DesiredSize(float scale) => new Size(Theme.Px(224, scale), Theme.Px(157, scale));
+        public Size DesiredSize(float scale) => new Size(Theme.Px(224, scale), Theme.Px(123, scale));
 
         public Rectangle ResolutionRowBoundsScreen()
         {
@@ -209,10 +209,9 @@ namespace Annex.Hud
             const float pad = 8f, rowH = 32f, gap = 2f;
             float y = pad, w = size.Width - pad * 2f;
             DrawRow(g, 0, new RectangleF(pad, y, w, rowH), HudGlyph.Monitor, "Resolution", ResolutionName, true, false, true, resMenuOpen); y += rowH + gap;
-            DrawRow(g, 1, new RectangleF(pad, y, w, rowH), HudGlyph.Refresh, "Reconnect", null, canReconnect, false, false, false); y += rowH + gap;
-            DrawRow(g, 2, new RectangleF(pad, y, w, rowH), HudGlyph.ShieldCheck, "Setup and repair", null, true, false, false, false); y += rowH;
+            DrawRow(g, 1, new RectangleF(pad, y, w, rowH), HudGlyph.Pulse, "Troubleshoot…", null, true, false, false, false); y += rowH;
             HudMenuDraw.Separator(g, pad, size.Width, ref y);
-            DrawRow(g, 3, new RectangleF(pad, y, w, rowH), HudGlyph.Power, "End session", null, canEndSession, true, false, false);
+            DrawRow(g, 2, new RectangleF(pad, y, w, rowH), HudGlyph.Power, "End session", null, canEndSession, true, false, false);
         }
 
         void DrawRow(Graphics g, int index, RectangleF r, HudGlyph glyph, string text, string meta, bool enabled, bool danger, bool showChevron, bool active)
@@ -238,7 +237,7 @@ namespace Annex.Hud
             if (showChevron) HudIcons.Draw(g, HudGlyph.ChevronRight, new RectangleF(r.Right - 18f, r.Y + (r.Height - 11f) / 2f, 11f, 11f), hov ? Theme.Muted : Theme.Faint, false);
         }
 
-        bool IsRowEnabled(int idx) => idx >= 0 && idx < rowRects.Length && (idx == 1 ? canReconnect : idx == 3 ? canEndSession : true);
+        bool IsRowEnabled(int idx) => idx >= 0 && idx < rowRects.Length && (idx != 2 || canEndSession);
 
         protected override int HitTest(PointF pt)
         {
@@ -260,9 +259,8 @@ namespace Annex.Hud
             resHoverTimer.Stop();
             if (fire == 0) { RepaintLayered(); ResolutionMenuRequested?.Invoke(this, EventArgs.Empty); return; }
             HideOverlay();
-            if (fire == 1) ReconnectClicked?.Invoke(this, EventArgs.Empty);
-            else if (fire == 2) SetupClicked?.Invoke(this, EventArgs.Empty);
-            else if (fire == 3) EndSessionClicked?.Invoke(this, EventArgs.Empty);
+            if (fire == 1) TroubleshootClicked?.Invoke(this, EventArgs.Empty);
+            else if (fire == 2) EndSessionClicked?.Invoke(this, EventArgs.Empty);
         }
 
         public bool HandleKey(Keys key)

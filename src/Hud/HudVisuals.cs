@@ -13,7 +13,7 @@ namespace Annex.Hud
     enum HudGlyph
     {
         None, Pointer, LockOpen, AppWindowPlus, AppGrid, Cast, Ellipsis, Maximize, Minimize,
-        Pin, Minus, Close, Copy, ExternalLink, Check, ChevronDown, Monitor, Refresh, ShieldCheck,
+        Pin, Minus, Close, Copy, ExternalLink, Check, ChevronDown, Monitor, Refresh, Pulse, ShieldCheck,
         Play, AppWindow, ChevronRight, Power
     }
 
@@ -219,6 +219,7 @@ namespace Annex.Hud
             [HudGlyph.Check] = "M 4.5 12.5 9.5 17.5 19.5 6.5",
             [HudGlyph.ChevronDown] = "M 6.5 9.5 12 15 17.5 9.5",
             [HudGlyph.Monitor] = "R 2.5 3.5 19 13 2;L 8 20.5 16 20.5;L 12 16.5 12 20.5",
+            [HudGlyph.Pulse] = "M 2 12 7 12 10 4 14 20 17 12 22 12",
             [HudGlyph.Refresh] = "A 3.5 3.5 17 17 205 135;M 16.5 3.5 20.5 4.2 19.8 8.2;A 3.5 3.5 17 17 25 135;M 7.5 20.5 3.5 19.8 4.2 15.8",
             [HudGlyph.ShieldCheck] = "P 12 2.8 19.5 5.8 19 13 12 21 5 13 4.5 5.8;M 8.8 12 11.2 14.5 15.6 9.5",
             [HudGlyph.Play] = "F 7.2 4.5 19.5 12 7.2 19.5",

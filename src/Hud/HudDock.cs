@@ -235,7 +235,7 @@ namespace Annex.Hud
         float shadowScale;
 
         protected override Padding ShadowPad => new Padding(28, 24, 28, 36);
-        public event EventHandler CancelClicked, SetupClicked;
+        public event EventHandler CancelClicked, TroubleshootClicked;
         public bool MovingWindow => gesture == MoveGesture.Grip || gesture == MoveGesture.Dragging;
         public bool ResizingPill => resizeClock.IsRunning;
         public bool HasVisiblePrimary => isConnected && !isBooting;
@@ -323,7 +323,7 @@ namespace Annex.Hud
             }
             isConnected = connected; isBooting = nextBooting; canBootSetup = !ending;
 
-            if (!setupReady) SetPrimary("Setup", "Setup / repair", HudGlyph.ShieldCheck, false, !ending, "Run one-time setup");
+            if (!setupReady) SetPrimary("Troubleshoot", "Troubleshoot", HudGlyph.Pulse, false, !ending, "Check Windows settings");
             else if (!connected) SetPrimary("Attach", "Start desktop", HudGlyph.Play, false, !ending, "Attach Annex desktop");
             else if (inputMode == ViewerInputMode.ViewOnly) SetPrimary("Takeover", "Takeover", HudGlyph.Pointer, false, !ending, "Control Annex desktop");
             else SetPrimary("Release", "Release", HudGlyph.LockOpen, true, true, "Release input", "Hold both Shift keys");
@@ -424,7 +424,7 @@ namespace Annex.Hud
                 DrawText("Cancel", HudFontStyle.Semibold, 12.5f, Theme.Text, bootCancelBounds, StringAlignment.Center);
                 if (canBootSetup && (hoverIndex == 1 || downIndex == 1))
                     using (var fill = new SolidBrush(downIndex == 1 ? HudPalette.IconActive : HudPalette.IconHover)) g.FillEllipse(fill, bootSetupBounds);
-                HudIcons.Draw(g, HudGlyph.ShieldCheck, RectangleF.Inflate(bootSetupBounds, -7.5f, -7.5f), canBootSetup ? Theme.Text : Theme.Faint, false);
+                HudIcons.Draw(g, HudGlyph.Pulse, RectangleF.Inflate(bootSetupBounds, -7.5f, -7.5f), canBootSetup ? Theme.Text : Theme.Faint, false);
                 return;
             }
 
@@ -527,7 +527,7 @@ namespace Annex.Hud
                 Cursor = idx == 0 || (idx == 1 && canBootSetup) ? Cursors.Hand : Cursors.Default;
                 RepaintLayered();
                 if (idx == 0) ShowDockTip("Cancel attach", "Esc");
-                else if (idx == 1 && canBootSetup) ShowDockTip("Setup and repair");
+                else if (idx == 1 && canBootSetup) ShowDockTip("Troubleshoot");
                 else tip.HideTip(grace: true);
                 return;
             }
@@ -584,7 +584,7 @@ namespace Annex.Hud
             downIndex = -1;
             RepaintLayered();
             if (fire < 0) return;
-            if (isBooting) { if (fire == 0) CancelClicked?.Invoke(this, EventArgs.Empty); else if (fire == 1) SetupClicked?.Invoke(this, EventArgs.Empty); }
+            if (isBooting) { if (fire == 0) CancelClicked?.Invoke(this, EventArgs.Empty); else if (fire == 1) TroubleshootClicked?.Invoke(this, EventArgs.Empty); }
             else slots[fire].Proxy.PerformClick();
         }
     }

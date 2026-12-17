@@ -244,11 +244,11 @@ namespace Annex.Core
             } catch (UnauthorizedAccessException) {
                 return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, OutdatedAgent, 0), Diagnostic = "" };
             } catch (InvalidDataException) {
-                return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, "Annex helper upgrade/repair required. Restart this folder's Annex.exe -agent inside the Annex desktop, or use Setup / repair and reconnect after saving work. Folder: " + root, 0) };
+                return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, "Annex helper upgrade/repair required. Check Apps in Troubleshoot. Folder: " + root, 0) };
             } catch (Exception ex) {
                 if (ForeignAgentRunning(childSessionId)) return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, OutdatedAgent, 0), Diagnostic = "" };
                 if (AgentStartup.Disabled()) return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, AgentStartup.DisabledMessage, 0), Diagnostic = "" };
-                return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, "Annex helper unavailable for " + root + ". Use Setup / repair, then restart this folder's helper inside the Annex desktop. " + ex.Message, 0) };
+                return new AgentReply { Status = new HostSnapshot(HostState.Unavailable, "Annex helper unavailable for " + root + ". Check Apps in Troubleshoot. " + ex.Message, 0) };
             }
         }
 

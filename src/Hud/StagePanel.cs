@@ -196,7 +196,7 @@ namespace Annex.Hud
                         using (var fill = new SolidBrush(downAction ? Theme.AccentHeld : hoverAction ? Theme.AccentHover : Theme.Accent))
                             g.FillPath(fill, bpath);
                         float startX = bx + (bw - (iconSz + 7f + textW)) / 2f;
-                        HudIcons.Draw(g, SetupRequired ? HudGlyph.ShieldCheck : HudGlyph.Play, new RectangleF(startX * s, (drawY + (bh - iconSz) / 2f) * s, iconSz * s, iconSz * s), Theme.OnAccent, false);
+                        HudIcons.Draw(g, SetupRequired ? HudGlyph.Pulse : HudGlyph.Play, new RectangleF(startX * s, (drawY + (bh - iconSz) / 2f) * s, iconSz * s, iconSz * s), Theme.OnAccent, false);
                         AddText(ActionLabel, HudFontStyle.Semibold, 13f, Theme.OnAccent, new RectangleF(startX + iconSz + 7f, drawY, textW + 4f, bh), StringAlignment.Near, StringAlignment.Center);
                     } else actionBounds = RectangleF.Empty;
                 }

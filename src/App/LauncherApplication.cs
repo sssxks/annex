@@ -28,7 +28,7 @@ namespace Annex.App
         readonly Timer watch = new Timer { Interval = 250 };
         readonly NotifyIcon tray;
         readonly ContextMenuStrip menu = new ContextMenuStrip();
-        readonly ToolStripMenuItem showItem, minimizeItem, reconnectItem, forgetPasswordItem, endSessionItem, exitItem;
+        readonly ToolStripMenuItem showItem, minimizeItem, troubleshootItem, forgetPasswordItem, endSessionItem, exitItem;
         readonly Icon ownedIcon, ownedTrayIcon;
         readonly System.Threading.EventWaitHandle detachSignal;
         RdpBox rdp;
@@ -41,7 +41,7 @@ namespace Annex.App
         AgentHost[] knownHosts = Array.Empty<AgentHost>();
         AgentApp[] knownApps = Array.Empty<AgentApp>();
         AppWindow appWindow;
-        bool explicitExit, detachExit, settingUp, installing, loginComplete, trayBalloonShown;
+        bool explicitExit, detachExit, installing, loginComplete, trayBalloonShown;
         HostSnapshot host = new HostSnapshot(HostState.Waiting, "Start the Annex desktop to check its Sunshine instance.", 0);
 
         uint ActiveChild => phase is SessionPhase.Connected live ? live.Child : 0;
@@ -64,7 +64,7 @@ namespace Annex.App
             menu.Renderer = Theme.MenuRenderer();
             showItem = new ToolStripMenuItem("Show Annex", null, delegate { Show(); });
             minimizeItem = new ToolStripMenuItem("Minimize to tray", null, delegate { MinimizeToTray(); });
-            reconnectItem = new ToolStripMenuItem("Reconnect", null, delegate { Reconnect(); });
+            troubleshootItem = new ToolStripMenuItem("Troubleshoot…", null, delegate { Troubleshoot(); });
             forgetPasswordItem = new ToolStripMenuItem("Forget saved password", null, delegate {
                 bool cleared = Program.ClearPassword();
                 password = null;
@@ -77,13 +77,13 @@ namespace Annex.App
                 explicitExit = true;
                 if (!window.IsDisposed) { if (window.IsHandleCreated) window.BeginInvoke(new Action(window.Close)); else window.Close(); }
             });
-            menu.Items.AddRange(new ToolStripItem[] { showItem, minimizeItem, reconnectItem, new ToolStripSeparator(), forgetPasswordItem, endSessionItem, exitItem });
+            menu.Items.AddRange(new ToolStripItem[] { showItem, minimizeItem, troubleshootItem, new ToolStripSeparator(), forgetPasswordItem, endSessionItem, exitItem });
             menu.Opening += (s, e) => {
                 if (window.IsDisposed || phase == null) { e.Cancel = true; return; }
                 bool hidden = window.ParkedInTray || !window.Visible || window.WindowState == FormWindowState.Minimized;
                 showItem.Visible = hidden;
                 minimizeItem.Visible = !hidden;
-                reconnectItem.Enabled = phase.Kind != PhaseKind.SetupRequired && phase.Kind != PhaseKind.Prompting && !phase.IsEnding && (State() != 0 || phase.Kind == PhaseKind.Reconnecting);
+                troubleshootItem.Enabled = modalDepth == 0 && phase.Kind != PhaseKind.Prompting && !phase.IsEnding;
                 endSessionItem.Enabled = !phase.IsEnding && (StillConnected(ActiveChild) || HasOrphanChild());
                 forgetPasswordItem.Enabled = Program.HasSavedPassword() || password != null;
             };
@@ -91,7 +91,6 @@ namespace Annex.App
 
             window.ConnectRequested += delegate { Connect(); };
             window.CancelConnectRequested += delegate { CancelConnect(); };
-            window.ReconnectRequested += delegate { Reconnect(); };
             window.InputModeChanged += allow => { if (ocx != null && State() == 1) RdpInputSettings.Apply(ocx, allow); };
             window.StartHostRequested += delegate { StartHost(); };
             window.StopHostRequested += delegate {
@@ -102,7 +101,7 @@ namespace Annex.App
                 }
             };
             window.SettingsRequested += delegate { string url = LauncherPolicy.SettingsUrl(host); if (url != null && StillConnected(ActiveChild)) TryOpen(url); };
-            window.SetupRequested += delegate { SetupRepair(); };
+            window.TroubleshootRequested += delegate { Troubleshoot(); };
             window.RefreshHostsRequested += delegate {
                 if (phase is SessionPhase.Connected live) live.SyncedNoneChild = 0;
                 DispatchAgent(AgentOperation.Host(new AgentRequest { Command = "STATUS" }, false));
@@ -198,11 +197,10 @@ namespace Annex.App
             var account = SignInAccount.Current(); bool gpu = HardwareGraphics.Enabled();
             AppLog.Write("start: " + WindowsVersion() + ", child sessions " + (known ? enabled.ToString() : "unknown") + ", hardware graphics policy " + gpu + ", Microsoft account " + account.MicrosoftAccount + ", Hello-only sign-in " + account.PasswordlessOnly + ", helper startup disabled " + AgentStartup.Disabled());
             if (RdpGraphicsHealth.IsPoolRestricted()) AppLog.Write(RdpGraphicsHealth.WarningMessage);
-            if (setupReady && !gpu) window.ShowToast(ToastKind.Warning, "GPU acceleration may be off. Run Setup / repair.");
             if (setupReady && HasOrphanChild()) window.SetOrphanedSession(true);
             if (!setupReady) {
                 window.SetSession("Setup required", false, false);
-                window.ShowGuidance("One-time desktop setup", "Run scripts\\setup.ps1 once: it enables the Windows Annex desktop and registers the Annex helper. Setup / repair re-applies the Windows settings later. Windows may ask for administrator approval. A streaming host is optional.");
+                window.ShowGuidance("One-time desktop setup", "Check Windows child sessions and helper startup in Troubleshoot.");
                 window.SetHost(new HostSnapshot(HostState.Waiting, "A streaming host is optional. Set up Windows, then start the desktop.", 0));
             }
         }
@@ -660,7 +658,7 @@ namespace Annex.App
                 }
                 string registered = InstallationIdentity.Load();
                 if (registered != null && !InstallationIdentity.SameRoot(registered, root))
-                    window.ShowToast(ToastKind.Error, "The helper is registered for " + registered + ". Open that folder's EXE, or use Setup / repair to register this folder.");
+                    window.ShowToast(ToastKind.Error, "Annex is registered in another folder. Check Apps in Troubleshoot.");
             } catch (Exception ex) { if (!window.IsDisposed) window.ShowToast(ToastKind.Error, "Host discovery did not finish: " + ex.Message); }
         }
 
@@ -712,22 +710,23 @@ namespace Annex.App
             finally { installing = false; progress.Dispose(); }
         }
 
-        async void SetupRepair()
+        void Troubleshoot()
         {
-            if (settingUp || phase.IsEnding) return;
-            settingUp = true;
-            try {
-                using (var process = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "-setup") { UseShellExecute = true, WorkingDirectory = root, WindowStyle = ProcessWindowStyle.Hidden })) {
-                    if (process == null) throw new IOException("Windows did not start setup.");
-                    await Task.Run(() => process.WaitForExit());
-                    if (phase.IsEnding || window.IsDisposed) return;
-                    bool ready = process.ExitCode == 0 && Win32.ChildSessionsEnabled(out bool enabled) && enabled;
-                    if (ready && phase.Kind == PhaseKind.SetupRequired) phase = SessionPhase.Idle;
-                    if (ready && State() == 0) { window.SetSession("Ready", false, true); window.ShowGuidance("Ready for a second desktop", "Choose Start desktop. If a helper is already running from an older EXE, restart it inside the Annex desktop after saving your work."); }
-                    if (!ready) window.ShowToast(ToastKind.Error, "Setup did not finish. See launcher.log.");
+            if (modalDepth != 0 || phase.IsEnding || phase.Kind == PhaseKind.Prompting) return;
+            if (window.ParkedInTray || !window.Visible || window.WindowState == FormWindowState.Minimized) Show();
+            using (var dialog = new TroubleshootWindow(new Troubleshooting(root, client),
+                () => StillConnected(ActiveChild) ? ActiveChild : 0)) {
+                DialogResult result = RunModal(() => dialog.ShowDialog(window));
+                if (window.IsDisposed || phase.IsEnding) return;
+                if (phase.Kind == PhaseKind.SetupRequired && Win32.ChildSessionsEnabled(out bool enabled) && enabled) {
+                    phase = SessionPhase.Idle;
+                    window.SetSession("Ready", false, true);
                 }
-            } catch (Exception ex) { if (!window.IsDisposed) window.ShowToast(ToastKind.Error, "Setup failed: " + ex.Message); }
-            finally { settingUp = false; }
+                if (result == DialogResult.OK && dialog.ReconnectTarget != 0) {
+                    if (StillConnected(dialog.ReconnectTarget)) Reconnect();
+                    else window.ShowToast(ToastKind.Warning, "The desktop changed. Check the connection again.");
+                }
+            }
         }
 
         string PickExe(IWin32Window owner, string title, string filter, uint targetChild)
