@@ -186,7 +186,7 @@ namespace Annex.App
 
             DisplaySettings initialDisplay = ConfigStore.Load(root).Display;
             RefreshResolutionOptions();
-            window.SetDisplayResolution(initialDisplay.Width, initialDisplay.Height);
+            window.SetDisplayResolution(initialDisplay.Width, initialDisplay.Height, initialDisplay.Scale);
             window.SetBackdrop(StateStore.GetBackdrop(root));
             if (StateStore.GetHostSelection(root) == HostSelection.NoneId) {
                 selection = HostSelection.NoneId;
@@ -284,7 +284,7 @@ namespace Annex.App
                 try { ConfigStore.AddPreset(root, chosen.Width, chosen.Height); RefreshResolutionOptions(); }
                 catch (Exception ex) { AppLog.Write("annex.toml save: " + ex.Message); }
             }
-            ApplyDisplayPreset(chosen.Width, chosen.Height);
+            ApplyDisplayPreset(new ResolutionPreset(chosen.Width, chosen.Height));
         }
 
         void EditResolutionPresets()
@@ -303,13 +303,14 @@ namespace Annex.App
             window.SetBackdrop(png);
         }
 
-        void ApplyDisplayPreset(int width, int height)
+        void ApplyDisplayPreset(ResolutionPreset preset)
         {
             try {
-                DisplaySettings updated = ConfigStore.Load(root).Display.WithResolution(width, height);
+                DisplaySettings updated = ConfigStore.Load(root).Display.WithResolution(preset.Width, preset.Height, preset.Scale);
                 ConfigStore.SetDisplay(root, updated);
-                window.SetDisplayResolution(updated.Width, updated.Height);
-                if (State() == 1 && ocx != null) {
+                window.SetDisplayResolution(updated.Width, updated.Height, updated.Scale);
+                // An explicit reset needs the original RDP scale properties restored on connect.
+                if (preset.Scale != 0 && State() == 1 && ocx != null) {
                     try {
                         uint desktopScale = updated.Scale > 0 ? (uint)updated.Scale : 100u;
                         // Proportional 96-DPI physical mm required by IMsRdpClient9::UpdateSessionDisplaySettings.
@@ -389,7 +390,7 @@ namespace Annex.App
 
                 ocx.Server = "localhost"; ocx.UserName = account; ocx.AdvancedSettings2.ClearTextPassword = password;
                 DisplaySettings display = ConfigStore.Load(root).Display;
-                window.SetDisplayResolution(display.Width, display.Height);
+                window.SetDisplayResolution(display.Width, display.Height, display.Scale);
                 ocx.DesktopWidth = display.Width; ocx.DesktopHeight = display.Height;
                 TrySet(() => ocx.AdvancedSettings2.SmartSizing = true);
                 try { scale.Apply(display.Scale); } catch (Exception ex) { AppLog.Write("scale: " + ex.Message); }

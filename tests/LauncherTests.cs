@@ -377,6 +377,11 @@ public static class LauncherTests
             DisplaySettings scaled = DisplaySettings.Parse("1920x1080x150").WithResolution(1280, 720);
             Test.Assert(scaled.Format() == "1280x720x150" && Math.Abs(scaled.AspectRatio - (16.0 / 9.0)) < 0.001 && DisplaySettings.Parse("1920x1080").WithResolution(2560, 1440).Format() == "2560x1440", "display preset formatting wrong");
 
+            ResolutionPreset[] options = ResolutionPresets.FromLines(new[] { "1920x1080", "1920x1080x125", "1920x1080x0" });
+            Test.Assert(ResolutionPresets.FindActive(options, 1920, 1080, 125) == options[1]
+                && ResolutionPresets.FindActive(options, 1920, 1080, 0) == options[2]
+                && ResolutionPresets.FindActive(options, 1920, 1080, 150) == options[0]
+                && ResolutionPresets.FindActive(options, 1280, 720, 125) == null, "wrong preset checked");
             ResolutionPreset[] parsed = ResolutionPresets.Parse("# user header\n2560x1600\n2560 × 1080\n1600x1200 Retro\n1080x1920\n2560x1600 Duplicate\n99x99\ngarbage line\n3840x2160\n");
             Test.Assert(parsed.Length == 5 && parsed[0].DisplayTag == "16:10" && parsed[1].DisplayTag == "21:9" && parsed[2].DisplayTag == "Retro" && parsed[3].DisplayTag == "9:16" && parsed[4].DisplayTag == "4K" && ResolutionPresets.Parse("# empty\nbad").Length == 3, "preset parsing mismatch");
 

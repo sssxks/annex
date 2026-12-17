@@ -121,6 +121,17 @@ namespace Annex.Core
             return true;
         }
 
+        public static ResolutionPreset FindActive(ResolutionPreset[] options, int width, int height, int scale)
+        {
+            ResolutionPreset inherited = null;
+            foreach (ResolutionPreset option in options) {
+                if (option == null || option.Width != width || option.Height != height) continue;
+                if (option.Scale == scale) return option;
+                if (!option.Scale.HasValue) inherited = option;
+            }
+            return inherited;
+        }
+
         public static ResolutionPreset[] FromLines(IEnumerable<string> lines)
         {
             if (lines == null) return Defaults();

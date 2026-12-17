@@ -30,9 +30,29 @@ finish (for example an administrator prompt was declined), the installer says so
 
 ## Resolution and scale
 
-The Annex desktop is 1920x1080 at 100% by default. To match your device, edit `annex.toml` next to
-`Annex.exe` (for example `width = 2560`, `height = 1600`, `scale = 200` under `[display]`, plus your
-`presets` list), then **Reconnect**. Machine-managed runtime state (saved DPAPI credential, blurred
+Edit the `[display]` section in `annex.toml` next to `Annex.exe`. Reopen the resolution menu to
+see saved presets. Select one to apply it and save the current width, height and scale.
+
+```toml
+[display]
+width = 1920
+height = 1080
+scale = 100
+presets = [
+  "1280x720 720p",
+  "1920x1080x100 Full HD",
+  "1920x1080x125 Full HD",
+  "2560x1440x150 QHD",
+  "3840x2160x0 4K"
+]
+```
+
+The optional third number sets the Windows desktop scale in percent (100–500). Omit it
+to keep the current scale, including the value set by the previous preset. Use `x0` to
+reconnect with RDP's default scaling. The label after the numbers is optional.
+If you edit `width`, `height` or `scale` directly, choose **Reconnect**.
+
+Machine-managed runtime state (saved DPAPI credential, blurred
 backdrop, remembered host, and launch receipts) is stored in `annex.state`.
 
 ## Troubleshooting

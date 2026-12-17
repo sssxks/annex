@@ -64,7 +64,7 @@ namespace Annex.App
         long releaseHeldSince = -1, lastHudTickMs = -1, revealUntilMs, noticeShownAtMs, noticeUntilMs, popoverOpenAtMs, nudgeStartMs, lastNudgeHitMs;
         Point dragCursorOrigin, dragFormOrigin;
         float hudProgress, takeoverGlowProgress, liftProgress;
-        int nudgeHitCount, desktopWidth = 1280, desktopHeight = 720;
+        int nudgeHitCount, desktopWidth = 1280, desktopHeight = 720, desktopScale;
         double aspectRatio = 16.0 / 9.0;
         ResolutionPreset[] resolutionOptions = ResolutionPresets.Defaults();
         Rectangle parkedBounds, windowedBounds;
@@ -76,7 +76,7 @@ namespace Annex.App
         public event EventHandler RefreshHostsRequested, BrowseHostRequested, OpenAppRequested, QuickAppsRequested;
         public event EventHandler ResolutionMenuOpening, CustomResolutionRequested, EditResolutionsRequested;
         public event Action<string> HostSelected, InstallRequested, QuickAppLaunchRequested;
-        public event Action<int, int> ResolutionSelected;
+        public event Action<ResolutionPreset> ResolutionSelected;
         public event Action<bool> InputModeChanged;
 
         public ViewerInputMode InputMode => inputMode;
@@ -367,14 +367,14 @@ namespace Annex.App
             Raise(ResolutionMenuOpening);
             ResolutionPreset[] list = resolutionOptions ?? ResolutionPresets.Defaults();
             var items = new List<DropdownEntry>();
+            ResolutionPreset active = ResolutionPresets.FindActive(list, desktopWidth, desktopHeight, desktopScale);
             foreach (ResolutionPreset opt in list) {
                 if (opt == null || opt.Width < 200 || opt.Height < 200) continue;
-                int pw = opt.Width, ph = opt.Height;
                 items.Add(new DropdownEntry {
-                    Label = string.IsNullOrEmpty(opt.Label) ? (pw + " \u00D7 " + ph) : opt.Label,
-                    Meta = opt.DisplayTag ?? "",
-                    Checked = desktopWidth == pw && desktopHeight == ph,
-                    OnClick = () => ChooseResolution(pw, ph)
+                    Label = opt.Label,
+                    Meta = opt.DisplayTag,
+                    Checked = opt == active,
+                    OnClick = () => { ClosePopovers(); ResolutionSelected?.Invoke(opt); }
                 });
             }
             items.Add(new DropdownEntry { Label = "Custom...", SeparatorBefore = items.Count > 0, OnClick = () => { ClosePopovers(); Raise(CustomResolutionRequested); } });
@@ -492,11 +492,11 @@ namespace Annex.App
             SyncHud();
         }
 
-        public void SetDisplayResolution(int width, int height)
+        public void SetDisplayResolution(int width, int height, int scale = 0)
         {
             if (width >= 200 && height >= 200) {
                 double prevRatio = aspectRatio;
-                desktopWidth = width; desktopHeight = height; aspectRatio = (double)width / height;
+                desktopWidth = width; desktopHeight = height; desktopScale = scale; aspectRatio = (double)width / height;
                 if (Math.Abs(aspectRatio - prevRatio) > 0.001) {
                     float s = Theme.Scale(this);
                     Size min = MinimumSize = ScaledMinimumSize(s, aspectRatio);
@@ -513,8 +513,6 @@ namespace Annex.App
             if (stage.IsBooting) { stage.StageSubtitle = desktopWidth + " × " + desktopHeight; stage.Invalidate(); }
             UpdateActions();
         }
-
-        void ChooseResolution(int width, int height) { ClosePopovers(); SetDisplayResolution(width, height); ResolutionSelected?.Invoke(width, height); }
 
         string DefaultStageMetadata()
         {
