@@ -24,6 +24,20 @@ static class StorageTests
                 Test.Assert(fb.Display.Width == 1920 && fb.Display.Height == 1080 && fb.Display.Scale == 0, "invalid display did not fall back");
             }
         });
+        check("Scaled presets round trip and distinguish inherited, automatic and fixed scale", delegate {
+            Config cfg = Config.Parse("[display]\nscale = 125\npresets = ['1920x1080', '1920x1080x0', '1920x1080x150 HD', '1920x1080x150 Duplicate', '1920x1080x99', '1920x1080x501']");
+            ResolutionPreset[] presets = Config.Parse(cfg.Format()).Presets;
+            Test.Assert(presets.Length == 3 && presets[0].Scale == null && presets[1].Scale == 0
+                && presets[2].Scale == 150 && presets[2].Tag == "HD", "preset scale or tag lost");
+            using (var root = Test.Temp("scaled-presets")) {
+                File.WriteAllText(ConfigStore.FilePath(root), cfg.Format());
+                foreach (int i in new[] { 2, 0, 1 }) {
+                    ResolutionPreset p = presets[i];
+                    ConfigStore.SetDisplay(root, ConfigStore.Load(root).Display.WithResolution(p.Width, p.Height, p.Scale));
+                    Test.Assert(ConfigStore.Load(root).Display.Scale == (i == 1 ? 0 : 150), "wrong persisted scale");
+                }
+            }
+        });
         check("ConfigStore surgical updates preserve comments and enforce 16-app cap", delegate {
             using (var root = Test.Temp("cfg-comments")) {
                 string path = ConfigStore.FilePath(root);

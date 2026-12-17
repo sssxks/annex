@@ -552,11 +552,12 @@ namespace Annex.Core
                 ? Array.Empty<string>()
                 : raw.Where(p => !string.IsNullOrWhiteSpace(p) && p.Length <= 2048).Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxRegisteredApps).ToArray();
 
-        public static string FormatPresetEntry(int width, int height, string tag)
+        public static string FormatPresetEntry(int width, int height, string tag, int? scale = null)
         {
             string cleanTag = (tag ?? "").Trim();
             if (cleanTag.Length > 24) cleanTag = cleanTag.Substring(0, 24).Trim();
             string dims = width.ToString(CultureInfo.InvariantCulture) + "x" + height.ToString(CultureInfo.InvariantCulture);
+            if (scale.HasValue) dims += "x" + scale.Value.ToString(CultureInfo.InvariantCulture);
             return cleanTag.Length > 0 ? dims + " " + cleanTag : dims;
         }
 
@@ -569,7 +570,8 @@ namespace Annex.Core
                 + "width = " + Display.Width.ToString(CultureInfo.InvariantCulture) + nl
                 + "height = " + Display.Height.ToString(CultureInfo.InvariantCulture) + nl
                 + "scale = " + Display.Scale.ToString(CultureInfo.InvariantCulture) + nl
-                + "presets = " + Toml.FormatStringArray(Presets.Select(p => FormatPresetEntry(p.Width, p.Height, p.Tag)), false, nl) + nl + nl
+                + "# Example: 1920x1080x125 Full HD sets 125% scaling. Omit x125 to keep the current scale." + nl
+                + "presets = " + Toml.FormatStringArray(Presets.Select(p => FormatPresetEntry(p.Width, p.Height, p.Tag, p.Scale)), false, nl) + nl + nl
                 + "[apps]" + nl
                 + "# Use single quotes for Windows paths, e.g. 'C:\\Games\\game.exe'" + nl
                 + "registered = " + Toml.FormatStringArray(RegisteredApps, true, nl) + nl;
@@ -622,9 +624,9 @@ namespace Annex.Core
             return FileLock.WithLock(path, () => {
                 string existing = ReadOrDefault(path);
                 Config current = Config.Parse(existing);
-                if (current.Presets.Any(p => p.Width == width && p.Height == height)) return false;
+                if (current.Presets.Any(p => p.Width == width && p.Height == height && !p.Scale.HasValue)) return false;
                 string entry = Config.FormatPresetEntry(width, height, tag);
-                IEnumerable<string> fallbackAll = current.Presets.Select(p => Config.FormatPresetEntry(p.Width, p.Height, p.Tag)).Concat(new[] { entry });
+                IEnumerable<string> fallbackAll = current.Presets.Select(p => Config.FormatPresetEntry(p.Width, p.Height, p.Tag, p.Scale)).Concat(new[] { entry });
                 AtomicFile.WriteAllText(path, Toml.AppendArrayString(existing, "display", "presets", Toml.FormatString(entry, false), fallbackAll, false));
                 return true;
             });

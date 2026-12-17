@@ -15,11 +15,13 @@ namespace Annex.Core
 
         DisplaySettings(int width, int height, int scale) { Width = width; Height = height; Scale = scale; }
 
-        public DisplaySettings WithResolution(int width, int height) =>
+        internal static bool ValidScale(int scale) => scale == 0 || (scale >= 100 && scale <= 500);
+
+        public DisplaySettings WithResolution(int width, int height, int? scale = null) =>
             width < ResolutionPresets.MinDimension || width > ResolutionPresets.MaxDimension
             || height < ResolutionPresets.MinDimension || height > ResolutionPresets.MaxDimension
                 ? throw new ArgumentOutOfRangeException(nameof(width))
-                : new DisplaySettings(width, height, Scale);
+                : new DisplaySettings(width, height, scale ?? Scale);
 
         public string Format()
         {
@@ -38,7 +40,7 @@ namespace Annex.Core
                 || !int.TryParse(parts[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int height)
                 || width < ResolutionPresets.MinDimension || width > ResolutionPresets.MaxDimension
                 || height < ResolutionPresets.MinDimension || height > ResolutionPresets.MaxDimension
-                || (parts.Length == 3 && (!int.TryParse(parts[2].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out scale) || (scale != 0 && (scale < 100 || scale > 500)))))
+                || (parts.Length == 3 && (!int.TryParse(parts[2].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out scale) || !ValidScale(scale))))
                 return defaults;
             return new DisplaySettings(width, height, scale);
         }
@@ -48,8 +50,10 @@ namespace Annex.Core
     {
         public readonly int Width, Height;
         public readonly string Tag;
-        public ResolutionPreset(int width, int height, string tag = "") { Width = width; Height = height; Tag = (tag ?? "").Trim(); }
-        public string Label => Width.ToString(CultureInfo.InvariantCulture) + " \u00D7 " + Height.ToString(CultureInfo.InvariantCulture);
+        public readonly int? Scale;
+        public ResolutionPreset(int width, int height, string tag = "", int? scale = null) { Scale = scale; Width = width; Height = height; Tag = (tag ?? "").Trim(); }
+        public string Label => Width.ToString(CultureInfo.InvariantCulture) + " \u00D7 " + Height.ToString(CultureInfo.InvariantCulture)
+            + (Scale == null ? "" : Scale == 0 ? " (Auto)" : " (" + Scale.Value.ToString(CultureInfo.InvariantCulture) + "%)");
         public string DisplayTag => Tag.Length > 0 ? Tag : ResolutionPresets.FormatTag(Width, Height);
     }
 
@@ -58,7 +62,7 @@ namespace Annex.Core
         public const int MinDimension = 200;
         public const int MaxDimension = 8192;
         public const int MaxCount = 20;
-        static readonly Regex LinePattern = new Regex(@"^(\d+)\s*[xX\u00D7*,]\s*(\d+)(?:\s+(.+))?$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        static readonly Regex LinePattern = new Regex(@"^(\d+)\s*[xX\u00D7*,]\s*(\d+)(?:[xX](\d+))?(?:\s+(.+))?$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
         public static ResolutionPreset[] Defaults() => new[] {
             new ResolutionPreset(1280, 720, "720p"),
@@ -105,9 +109,15 @@ namespace Annex.Core
                 || !int.TryParse(m.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int height)
                 || width < MinDimension || width > MaxDimension || height < MinDimension || height > MaxDimension)
                 return false;
-            string tag = m.Groups[3].Success ? m.Groups[3].Value.Trim() : "";
+            int? scale = null;
+            if (m.Groups[3].Success) {
+                if (!int.TryParse(m.Groups[3].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int value)
+                    || !DisplaySettings.ValidScale(value)) return false;
+                scale = value;
+            }
+            string tag = m.Groups[4].Value.Trim();
             if (tag.Length > 24) tag = tag.Substring(0, 24).Trim();
-            preset = new ResolutionPreset(width, height, tag);
+            preset = new ResolutionPreset(width, height, tag, scale);
             return true;
         }
 
@@ -115,10 +125,10 @@ namespace Annex.Core
         {
             if (lines == null) return Defaults();
             var list = new List<ResolutionPreset>();
-            var seen = new HashSet<long>();
+            var seen = new HashSet<(int Width, int Height, int? Scale)>();
             foreach (string raw in lines) {
                 if (list.Count >= MaxCount) break;
-                if (TryParseLine(raw, out ResolutionPreset item) && seen.Add(((long)item.Width << 32) | (uint)item.Height))
+                if (TryParseLine(raw, out ResolutionPreset item) && seen.Add((item.Width, item.Height, item.Scale)))
                     list.Add(item);
             }
             return list.Count > 0 ? list.ToArray() : Defaults();
