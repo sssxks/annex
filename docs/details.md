@@ -75,8 +75,13 @@ the result before reporting success.
 
 - **"Helper is from a different or older Annex.exe"**: you updated Annex while an Annex desktop was
   signed in. Click **End session**, then **Attach**.
-- **"Started without administrator rights"**: Sunshine's folder isn't protected, so games running as
-  administrator won't get input. Run setup again.
+- **Touch or controller input fails in a game running as administrator.** Setup protects the
+  selected external Apollo or Sunshine profile when it is new. For an existing profile, check
+  that you trust the paired devices and their commands, then stop the streaming host.
+  Choose **Troubleshoot… → Apps → Game input permissions → Protect** and start the host again.
+  This lets the host run as administrator and restricts edits to its Annex profile to administrators.
+  You can leave the desktop and game running. Review custom apps or settings manually if Annex
+  declines to protect them. For the bundled Sunshine installation, run setup again.
 - **Sign-in fails**: use your Windows account password, not the Windows Hello PIN.
   - **Microsoft account**: use your Microsoft account password. If you have only ever signed in with a
     PIN on this PC, lock the PC and sign in once with the password so Windows learns it.
