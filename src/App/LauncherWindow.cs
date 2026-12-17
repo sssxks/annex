@@ -210,8 +210,6 @@ namespace Annex.App
 
             overlays = new HudForm[] { liftShadow, takeoverFrame, noticeToast, pillDock, cornerHud, appsPopover, streamPopover, morePopover, floatingDropdown };
             foreach (HudForm overlay in overlays) AddOwnedForm(overlay);
-            takeoverFrame.Prepared += SyncHud;
-            liftShadow.Prepared += SyncHud;
 
             Shown += delegate {
                 PulseHud(2200);
@@ -940,6 +938,9 @@ namespace Annex.App
             bool revealing = current != null;
             if (revealing && !current.Tick() && current == focus) EndFocus();
             bool needSync = pillDock.TickMotion(dt) || revealing;
+            float scale = Theme.Scale(this);
+            needSync |= takeoverFrame.Publish(Size, scale);
+            needSync |= liftShadow.Publish(Size, scale);
 
             if (nudgeActive) {
                 if (!connected || inputMode != ViewerInputMode.ViewOnly) ClearTakeoverNudge(true);

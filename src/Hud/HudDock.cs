@@ -13,10 +13,9 @@ namespace Annex.Hud
     abstract class WindowEffect : HudForm
     {
         readonly Action<Graphics, SizeF, Padding> paint;
-        (Size Size, float Scale) ready, requested;
-        bool preparing;
+        (Size Size, float Scale) ready, rendering;
         (Size Size, float Scale)? failed;
-        public event Action Prepared;
+        Task<HudCanvas> pending;
 
         protected WindowEffect(Action<Graphics, SizeF, Padding> paint) { this.paint = paint; }
         protected override bool ClickThrough => true;
@@ -24,34 +23,47 @@ namespace Annex.Hud
 
         public bool Prepare(Size size, float scale)
         {
-            requested = (size, scale);
-            if (ready == requested) return true;
+            var key = (size, scale);
+            if (ready == key) return true;
             HideOverlay();
-            if (!preparing && failed != requested) PrepareAsync();
-            return ready == requested;
+            if (pending == null && failed != key) {
+                rendering = key;
+                failed = null;
+                var pad = ShadowPad;
+                var draw = paint;
+                pending = Task.Run(() => Render(size, scale, pad, draw));
+            }
+            return false;
         }
 
-        async void PrepareAsync()
+        // Called only from the launcher's frame callback. A WinForms synchronization
+        // context need not be installed when a resize starts.
+        public bool Publish(Size size, float scale)
         {
-            preparing = true;
-            failed = null;
-            var key = requested;
-            var pad = ShadowPad;
-            var draw = paint;
-            try {
-                var surface = await Task.Run(() => Render(key.Size, key.Scale, pad, draw));
-                if (IsDisposed || requested != key) surface.Dispose();
-                else {
-                    AdoptSurface(surface, key.Scale);
-                    ready = key;
-                }
-            } catch (Exception ex) when (ex is InvalidOperationException || ex is ArgumentException ||
-                ex is System.Runtime.InteropServices.ExternalException || ex is OutOfMemoryException) {
-                failed = key;
-                Trace.WriteLine(ex);
-            } finally { preparing = false; }
-            // Re-evaluate current geometry and input mode, including changes during the wait.
-            if (!IsDisposed && failed != requested) Prepared?.Invoke();
+            if (pending == null || !pending.IsCompleted) return false;
+            var task = pending;
+            pending = null;
+            if (task.Status != TaskStatus.RanToCompletion) {
+                failed = rendering;
+                Trace.WriteLine(task.Exception);
+            } else if (rendering != (size, scale)) task.Result.Dispose();
+            else {
+                AdoptSurface(task.Result, scale);
+                ready = rendering;
+            }
+            return true;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && pending != null) {
+                _ = pending.ContinueWith(task => {
+                    if (task.Status == TaskStatus.RanToCompletion) task.Result.Dispose();
+                    else Trace.WriteLine(task.Exception);
+                }, TaskScheduler.Default);
+                pending = null;
+            }
+            base.Dispose(disposing);
         }
 
         static HudCanvas Render(Size size, float scale, Padding pad, Action<Graphics, SizeF, Padding> draw)
