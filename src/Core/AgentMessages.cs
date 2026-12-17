@@ -34,7 +34,7 @@ namespace Annex.Core
 
     static class AgentCodec
     {
-        static readonly string[] Commands = { "STATUS", "SELECT_HOST", "START_HOST", "STOP_HOST", "LIST_APPS", "REGISTER_APP", "LAUNCH_APP" };
+        static readonly string[] Commands = { "PING", "STATUS", "SELECT_HOST", "START_HOST", "STOP_HOST", "LIST_APPS", "REGISTER_APP", "LAUNCH_APP" };
         static readonly string[] HostNames = Enum.GetNames(typeof(HostKind));
 
         static JavaScriptSerializer Serializer() => new JavaScriptSerializer { MaxJsonLength = 4096, RecursionLimit = 8 };
@@ -174,6 +174,8 @@ namespace Annex.Core
         public AgentReply Handle(AgentRequest request)
         {
             AgentCodec.Validate(request);
+            if (request.Command == "PING")
+                return new AgentReply { Status = new HostSnapshot(HostState.Waiting, "PONG", 0) };
             lock (gate) {
                 if (request.Command == "LIST_APPS" || request.Command == "REGISTER_APP" || request.Command == "LAUNCH_APP") return HandleApps(request);
                 var found = HostDiscovery.Find(root, source);

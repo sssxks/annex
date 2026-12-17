@@ -35,6 +35,10 @@ static class AgentMessageTests
             using (var root = Test.Temp("agent")) {
                 var source = new Source(); int launches = 0;
                 var service = new AgentService(root, 7, source, _ => Array.Empty<ProcessInfo>(), _ => { launches++; throw new IOException("fixture"); }, () => true);
+                source.Fail = true;
+                var ping = AgentCodec.DecodeRequest(AgentCodec.Encode(new AgentRequest { Command = "PING" }));
+                Test.Assert(AgentCodec.DecodeReply(AgentCodec.Encode(service.Handle(ping))).Status.Message == "PONG" && launches == 0, "ping touched host discovery");
+                source.Fail = false;
                 Test.Assert(service.Handle(new AgentRequest { Command = "STATUS" }).Status.State == HostState.Missing, "missing host became missing helper");
 
                 string exe = Path.Combine(root, "sunshine.exe"); File.WriteAllText(exe, "fixture");
