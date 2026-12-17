@@ -331,6 +331,7 @@ namespace Annex.App
             if (popoverAnimating) {
                 popoverOpenAtMs = hudClock.ElapsedMilliseconds;
                 if (activePopover == ActivePopover.Apps) Raise(QuickAppsRequested);
+                if (activePopover == ActivePopover.More) Raise(ResolutionMenuOpening);
             }
             UpdateActions();
             SyncHud();
@@ -367,7 +368,8 @@ namespace Annex.App
             Raise(ResolutionMenuOpening);
             ResolutionPreset[] list = resolutionOptions ?? ResolutionPresets.Defaults();
             var items = new List<DropdownEntry>();
-            ResolutionPreset active = ResolutionPresets.FindActive(list, desktopWidth, desktopHeight, desktopScale);
+            ResolutionPreset active = ActiveResolution;
+            UpdateMorePopover();
             foreach (ResolutionPreset opt in list) {
                 if (opt == null || opt.Width < 200 || opt.Height < 200) continue;
                 items.Add(new DropdownEntry {
@@ -559,6 +561,12 @@ namespace Annex.App
                 addrDisplay, copyOk, primaryLabel, primaryOk, host.State == HostState.Running, webOk, webPort);
         }
 
+        ResolutionPreset ActiveResolution => ResolutionPresets.FindActive(resolutionOptions, desktopWidth, desktopHeight, desktopScale);
+
+        void UpdateMorePopover() =>
+            morePopover.Configure(ActiveResolution?.DisplayTag ?? (desktopWidth + "×" + desktopHeight),
+                connected && !ending, (connected || orphanedSession) && !ending);
+
         void UpdateActions()
         {
             if (!connected && inputMode == ViewerInputMode.Takeover) { inputMode = ViewerInputMode.ViewOnly; ApplyViewerInputState(); }
@@ -580,7 +588,7 @@ namespace Annex.App
             cornerHud.ShowClose = !connected && !isBooting;
             pillDock.Configure(connected, setupReady, isBooting, busy, ending, inputMode,
                 hostRunning, activePopover == ActivePopover.Apps, activePopover == ActivePopover.Stream, activePopover == ActivePopover.More, isFullscreen);
-            morePopover.Configure(desktopWidth, desktopHeight, connected && !ending, (connected || orphanedSession) && !ending);
+            UpdateMorePopover();
             SyncStreamPopoverState();
 
             stage.IsBooting = isBooting;

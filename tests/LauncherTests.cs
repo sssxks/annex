@@ -263,9 +263,21 @@ public static class LauncherTests
                 form.SetInputMode(ViewerInputMode.ViewOnly); Application.DoEvents();
                 Test.Assert(form.CornerHudVisible && form.MorePopoverVisible, "corner HUD did not reappear");
 
-                // Clicking Guest resolution twice keeps the same submenu open.
+                // Clicking Resolution twice keeps the same submenu open.
                 var menu = (MorePopoverForm)Array.Find(form.OwnedForms, f => f is MorePopoverForm);
                 var dropdown = (DropdownForm)Array.Find(form.OwnedForms, f => f is DropdownForm);
+                form.SetDisplayResolution(3840, 2160, 150);
+                form.ResolutionMenuOpening += delegate {
+                    form.SetResolutionOptions(ResolutionPresets.FromLines(new[] { "3840x2160x150 4k full", "3840x2160x200 4k mini" }));
+                };
+                FindButton(form, "Session").PerformClick();
+                FindButton(form, "Session").PerformClick();
+                Application.DoEvents();
+                Test.Assert(menu.ResolutionName == "4k full", "150% preset name ignored");
+                form.SetDisplayResolution(3840, 2160, 200);
+                Test.Assert(menu.ResolutionName == "4k mini", "scale change did not update preset name");
+                form.SetDisplayResolution(1920, 1080, 100);
+                Test.Assert(menu.ResolutionName == "1920×1080", "unmatched resolution mislabeled");
                 int openings = 0, hides = 0;
                 form.ResolutionMenuOpening += delegate { openings++; };
                 dropdown.VisibleChanged += delegate { if (!dropdown.Visible) hides++; };
@@ -336,14 +348,7 @@ public static class LauncherTests
             queue.DeferAutoStart(); queue.ClearPending();
             Test.Assert(!queue.TakeAutoStart() && ReferenceEquals(LauncherPolicy.LocalOnlySnapshot(), LauncherPolicy.LocalOnlySnapshot()), "ClearPending or snapshot cache wrong");
         });
-        check("MorePopoverForm formats ultrawide resolution and DropdownForm handles keyboard navigation", delegate {
-            var resField = typeof(MorePopoverForm).GetField("resMeta", BindingFlags.Instance | BindingFlags.NonPublic);
-            Test.Assert(resField != null, "MorePopoverForm.resMeta missing");
-            using (var pop = new MorePopoverForm()) {
-                pop.Configure(2560, 1080, true, true); Test.Assert((string)resField.GetValue(pop) == "2560\u00D71080", "ultrawide mislabeled");
-                pop.Configure(1920, 1080, true, true); Test.Assert((string)resField.GetValue(pop) == "1080p", "1080p mislabeled");
-                pop.Configure(3840, 2160, true, true); Test.Assert((string)resField.GetValue(pop) == "4K", "4K mislabeled");
-            }
+        check("DropdownForm handles keyboard navigation", delegate {
             using (var dd = new DropdownForm()) {
                 int picked = 0;
                 dd.Open(new[] {

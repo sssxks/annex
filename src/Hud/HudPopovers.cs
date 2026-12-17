@@ -168,7 +168,7 @@ namespace Annex.Hud
     {
         readonly Timer resHoverTimer = new Timer { Interval = 150 };
         readonly RectangleF[] rowRects = new RectangleF[4];
-        string resMeta = "1080p";
+        internal string ResolutionName { get; private set; }
         bool resMenuOpen, canReconnect, canEndSession;
 
         protected override Padding ShadowPad => new Padding(32, 22, 32, 42);
@@ -185,9 +185,9 @@ namespace Annex.Hud
             set { if (resMenuOpen != value) { resMenuOpen = value; if (value) resHoverTimer.Stop(); RepaintLayered(); } }
         }
 
-        public void Configure(int desktopW, int desktopH, bool reconnectEnabled, bool endEnabled)
+        public void Configure(string resolutionName, bool reconnectEnabled, bool endEnabled)
         {
-            resMeta = (desktopW, desktopH) switch { (1280, 720) => "720p", (1920, 1080) => "1080p", (2560, 1440) => "1440p", (3840, 2160) => "4K", _ => desktopW + "\u00D7" + desktopH };
+            ResolutionName = resolutionName;
             canReconnect = reconnectEnabled; canEndSession = endEnabled;
             if (HoverIndex >= 0 && !IsRowEnabled(HoverIndex)) HoverIndex = -1;
             if (DownIndex >= 0 && !IsRowEnabled(DownIndex)) DownIndex = -1;
@@ -208,8 +208,8 @@ namespace Annex.Hud
             DrawCard(g, size);
             const float pad = 8f, rowH = 32f, gap = 2f;
             float y = pad, w = size.Width - pad * 2f;
-            DrawRow(g, 0, new RectangleF(pad, y, w, rowH), HudGlyph.Monitor, "Guest resolution", resMeta, true, false, true, resMenuOpen); y += rowH + gap;
-            DrawRow(g, 1, new RectangleF(pad, y, w, rowH), HudGlyph.Refresh, "Reconnect viewer", null, canReconnect, false, false, false); y += rowH + gap;
+            DrawRow(g, 0, new RectangleF(pad, y, w, rowH), HudGlyph.Monitor, "Resolution", ResolutionName, true, false, true, resMenuOpen); y += rowH + gap;
+            DrawRow(g, 1, new RectangleF(pad, y, w, rowH), HudGlyph.Refresh, "Reconnect", null, canReconnect, false, false, false); y += rowH + gap;
             DrawRow(g, 2, new RectangleF(pad, y, w, rowH), HudGlyph.ShieldCheck, "Setup and repair", null, true, false, false, false); y += rowH;
             HudMenuDraw.Separator(g, pad, size.Width, ref y);
             DrawRow(g, 3, new RectangleF(pad, y, w, rowH), HudGlyph.Power, "End session", null, canEndSession, true, false, false);
@@ -225,11 +225,16 @@ namespace Annex.Hud
             if (glyph != HudGlyph.None)
                 HudIcons.Draw(g, glyph, new RectangleF(left, r.Y + (r.Height - 14f) / 2f, 14f, 14f), !enabled ? Theme.Faint : danger ? Theme.Bad : hov ? Theme.Accent : Theme.Muted, false);
             left += 22f;
-            float metaW = !string.IsNullOrEmpty(meta) ? HudText.Measure(meta, HudFontStyle.Mono, 11f).Width : 0f;
-            float metaRight = showChevron ? 22f : 10f;
-            float rightReserve = metaW > 0f ? (metaRight + metaW + 8f) : (showChevron ? 24f : 8f);
-            DrawText(text, danger ? HudFontStyle.Semibold : HudFontStyle.Ui, 12.5f, ink, new RectangleF(left, r.Y, Math.Max(0f, r.Right - left - rightReserve), r.Height), StringAlignment.Near, true);
-            if (!string.IsNullOrEmpty(meta)) DrawText(meta, HudFontStyle.Mono, 11f, enabled ? Theme.Muted : Theme.Faint, new RectangleF(r.X, r.Y, r.Width - metaRight, r.Height), StringAlignment.Far);
+            float right = r.Right - (showChevron ? 22f : 10f);
+            HudFontStyle style = danger ? HudFontStyle.Semibold : HudFontStyle.Ui;
+            float width = right - left;
+            if (!string.IsNullOrEmpty(meta)) {
+                width = Math.Min(width, (float)Math.Ceiling(HudText.Measure(text, style, 12.5f).Width) + 2f);
+                float metaLeft = left + width + 8f;
+                DrawText(meta, HudFontStyle.Mono, 11f, enabled ? Theme.Muted : Theme.Faint,
+                    new RectangleF(metaLeft, r.Y, Math.Max(0f, right - metaLeft), r.Height), StringAlignment.Far, true);
+            }
+            DrawText(text, style, 12.5f, ink, new RectangleF(left, r.Y, width, r.Height), StringAlignment.Near, true);
             if (showChevron) HudIcons.Draw(g, HudGlyph.ChevronRight, new RectangleF(r.Right - 18f, r.Y + (r.Height - 11f) / 2f, 11f, 11f), hov ? Theme.Muted : Theme.Faint, false);
         }
 
@@ -278,7 +283,7 @@ namespace Annex.Hud
         public Action OnClick;
     }
 
-    // Shared rounded dark-glass floating dropdown for Host selector and Guest Resolution.
+    // Shared rounded dark-glass floating dropdown for Host selector and Resolution.
     sealed class DropdownForm : InteractiveHudForm
     {
         readonly List<DropdownEntry> entries = new List<DropdownEntry>();
