@@ -31,7 +31,6 @@ namespace Annex.App
         readonly ToolStripMenuItem showItem, minimizeItem, reconnectItem, forgetPasswordItem, endSessionItem, exitItem;
         readonly Icon ownedIcon, ownedTrayIcon;
         readonly System.Threading.EventWaitHandle detachSignal;
-        readonly bool preserveSession = string.Equals(Environment.GetEnvironmentVariable("ANNEX_NO_RECLAIM"), "1", StringComparison.Ordinal);
         RdpBox rdp;
         dynamic ocx;
         RdpScaleSettings scale;
@@ -343,7 +342,6 @@ namespace Annex.App
             if (phase.Kind == PhaseKind.Canceling) { if (State() != 0) return; phase = SessionPhase.Idle; }
             if (!phase.CanConnect || State() != 0) return;
 
-            bool reclaimedOrphan = phase is SessionPhase.Reconnecting r && r.ReclaimedOrphan;
             string account = Environment.MachineName + @"\" + Environment.UserName;
             if (password == null) password = Program.LoadPassword();
             bool unverified = false;
@@ -357,7 +355,7 @@ namespace Annex.App
                 unverified = true;
             }
             disconnectReason = 0; loginComplete = false;
-            phase = new SessionPhase.Connecting(clock.ElapsedMilliseconds, unverified, reclaimedOrphan);
+            phase = new SessionPhase.Connecting(clock.ElapsedMilliseconds, unverified);
             try {
                 if (rdp == null) {
                     rdp = new RdpBox(); window.AttachViewer(rdp); ocx = rdp.EnsureOcx();
@@ -442,7 +440,7 @@ namespace Annex.App
                 if (State() != 0) {
                     if (phase.Kind == PhaseKind.Connected) CaptureBackdropSnapshot();
                     ocx.Disconnect();
-                    phase = new SessionPhase.Reconnecting(true, clock.ElapsedMilliseconds + 350, false);
+                    phase = new SessionPhase.Reconnecting(true, clock.ElapsedMilliseconds + 350);
                     window.SetSession("Reconnecting...", false, true);
                     window.ShowGuidance("Reconnecting...", "Checking the Annex desktop.");
                 } else { phase = SessionPhase.Idle; Connect(); }
@@ -487,10 +485,10 @@ namespace Annex.App
                         var live = new SessionPhase.Connected(now); phase = live; PollConnected(live, now);
                     } else if (st == 0) {
                         if (SignInFailure.IsSignInFailure(disconnectReason)) { SignInRefused(disconnectReason, connecting.PasswordUnverified); return; }
-                        if (connecting.SawRdpProgress && HandleDisconnect(false, connecting.ReclaimedOrphan)) return;
+                        if (connecting.SawRdpProgress && HandleDisconnect(false)) return;
                         if (connecting.PasswordUnverified && now - connecting.StartedAt > 3000) { SignInRefused(0, true); return; }
                         window.SetOrphanedSession(HasOrphanChild());
-                        if (now - connecting.StartedAt > 6000) { phase = new SessionPhase.Reconnecting(false, now, connecting.ReclaimedOrphan); Connect(); }
+                        if (now - connecting.StartedAt > 6000) { phase = new SessionPhase.Reconnecting(false, now); Connect(); }
                     } else {
                         connecting.SawRdpProgress = true;
                         window.SetSession("Connecting...", false, true);
@@ -511,8 +509,8 @@ namespace Annex.App
                     requests.Update(0, false); rpc.ClearPending();
                     if (appWindow != null && !appWindow.IsDisposed) appWindow.SetAvailable(false);
                     UpdateHostForChild(oldChild, 0);
-                    if (HandleDisconnect(true, false)) return;
-                    phase = new SessionPhase.Reconnecting(false, now + 6000, false);
+                    if (HandleDisconnect(true)) return;
+                    phase = new SessionPhase.Reconnecting(false, now + 6000);
                     window.SetOrphanedSession(HasOrphanChild());
                     window.SetSession("Reconnecting...", false, true);
                     return;
@@ -780,24 +778,15 @@ namespace Annex.App
             DispatchAgent(AgentOperation.QuickAppLaunch(appId));
         }
 
-        // Signed-out desktop returns to Idle instead of reconnecting. Wedged DisconnectedLoggedOn child sessions
-        // that reject attachment (reason 12/18/5) are automatically reclaimed once and retried.
-        bool HandleDisconnect(bool wasConnected, bool reclaimedOrphan)
+        // A failed attachment must never sign out a desktop with unsaved work.
+        bool HandleDisconnect(bool wasConnected)
         {
             int reason = -1;
             try { reason = (int)ocx.ExtendedDisconnectReason; } catch { }
             AppLog.Write("viewer disconnected, extended reason " + reason);
-            if (!wasConnected && !reclaimedOrphan && (reason == 12 || reason == 18 || reason == 5) && HasOrphanChild()) {
-                if (preserveSession) {
-                    AppLog.Write("preserving child session instead of reclaiming after extended reason " + reason);
-                    ReturnToIdle();
-                    return true;
-                }
-                AppLog.Write("reclaiming wedged child session after extended reason " + reason);
-                window.ShowToast(ToastKind.Warning, "Restarting an unresponsive desktop.");
-                Program.LogoffAllUserChildSessions(true);
-                window.SetOrphanedSession(false);
-                phase = new SessionPhase.Reconnecting(false, clock.ElapsedMilliseconds, true);
+            if (!wasConnected && (reason == 12 || reason == 18 || reason == 5) && HasOrphanChild()) {
+                ReturnToIdle();
+                window.ShowGuidance("Could not resume this desktop", "Try Resume desktop again. End session closes all its apps.");
                 return true;
             }
             if (reason != 2 && reason != 12) return false;

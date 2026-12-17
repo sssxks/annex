@@ -5,15 +5,13 @@
   Skip compilation and restart only the parent launcher (leaves the child -agent untouched).
 .PARAMETER NoStart
   Detach the parent launcher (and hot-swap binaries unless -NoBuild) without relaunching the UI.
-.PARAMETER AllowReclaim
-  Do not set ANNEX_NO_RECLAIM=1 on the restarted launcher.
 .NOTES
   Run from PowerShell in the main desktop session (not inside the child session):
     powershell -ExecutionPolicy Bypass -File .\scripts\reload.ps1
     powershell -ExecutionPolicy Bypass -File .\scripts\reload.ps1 -NoBuild
 #>
 [CmdletBinding()]
-param([switch]$NoBuild, [switch]$NoStart, [switch]$AllowReclaim)
+param([switch]$NoBuild, [switch]$NoStart)
 $ErrorActionPreference = 'Stop'
 
 function Split-AnnexProcesses {
@@ -145,15 +143,12 @@ function Stop-AnnexLaunchers {
 function Start-DetachedLauncher {
     param(
         [Parameter(Mandatory)][string]$ExePath,
-        [Parameter(Mandatory)][string]$WorkingDir,
-        [switch]$AllowReclaim
+        [Parameter(Mandatory)][string]$WorkingDir
     )
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $ExePath
     $psi.WorkingDirectory = $WorkingDir
     $psi.UseShellExecute = $false
-    if (-not $AllowReclaim) { $psi.EnvironmentVariables['ANNEX_NO_RECLAIM'] = '1' }
-    else { [void]$psi.EnvironmentVariables.Remove('ANNEX_NO_RECLAIM') }
     $proc = [Diagnostics.Process]::Start($psi)
     if ($null -eq $proc) { throw "Windows did not start $ExePath." }
     try { return $proc.Id }
@@ -181,7 +176,7 @@ if ($NoBuild) {
         Start-Sleep -Milliseconds 350
     }
     if (-not $NoStart) {
-        $newPid = Start-DetachedLauncher -ExePath $exe -WorkingDir $root -AllowReclaim:$AllowReclaim
+        $newPid = Start-DetachedLauncher -ExePath $exe -WorkingDir $root
         Write-Host "Started Annex launcher (PID $newPid); child session untouched"
     }
     return
@@ -323,7 +318,7 @@ catch {
             $elapsedMs = ([DateTime]::UtcNow - $detachedAt).TotalMilliseconds
             if ($elapsedMs -lt 350) { Start-Sleep -Milliseconds ([int][Math]::Ceiling(350 - $elapsedMs)) }
         }
-        $newPid = Start-DetachedLauncher -ExePath $exe -WorkingDir $root -AllowReclaim:$AllowReclaim
+        $newPid = Start-DetachedLauncher -ExePath $exe -WorkingDir $root
         Write-Host "Started Annex launcher (PID $newPid); child session preserved"
     }
 }

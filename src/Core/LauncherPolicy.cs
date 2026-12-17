@@ -319,10 +319,10 @@ namespace Annex.Core
         public sealed class Connecting : SessionPhase
         {
             public readonly long StartedAt;
-            public readonly bool PasswordUnverified, ReclaimedOrphan;
+            public readonly bool PasswordUnverified;
             public bool SawRdpProgress;
-            public Connecting(long startedAt, bool passwordUnverified, bool reclaimedOrphan) : base(PhaseKind.Connecting)
-            { StartedAt = startedAt; PasswordUnverified = passwordUnverified; ReclaimedOrphan = reclaimedOrphan; }
+            public Connecting(long startedAt, bool passwordUnverified) : base(PhaseKind.Connecting)
+            { StartedAt = startedAt; PasswordUnverified = passwordUnverified; }
         }
 
         public sealed class Connected : SessionPhase
@@ -336,10 +336,10 @@ namespace Annex.Core
 
         public sealed class Reconnecting : SessionPhase
         {
-            public readonly bool UserInitiated, ReclaimedOrphan;
+            public readonly bool UserInitiated;
             public readonly long ReadyAt;
-            public Reconnecting(bool userInitiated, long readyAt, bool reclaimedOrphan) : base(PhaseKind.Reconnecting)
-            { UserInitiated = userInitiated; ReadyAt = readyAt; ReclaimedOrphan = reclaimedOrphan; }
+            public Reconnecting(bool userInitiated, long readyAt) : base(PhaseKind.Reconnecting)
+            { UserInitiated = userInitiated; ReadyAt = readyAt; }
         }
 
         public sealed class SigningOut : SessionPhase
