@@ -518,9 +518,9 @@ namespace Annex.App
         string DefaultStageMetadata()
         {
             string res = desktopWidth + " × " + desktopHeight;
-            if (localOnlyHost) return res + "  ·  Local desktop";
+            if (localOnlyHost) return "Local desktop  ·  " + res;
             string label = (!string.IsNullOrEmpty(hostName) && hostName != "host" && hostName != "No host") ? hostName : "Streaming";
-            return res + "  ·  " + label + " ready";
+            return label + "  ·  " + res;
         }
 
         string SelectedProfileLabel()
@@ -597,12 +597,13 @@ namespace Annex.App
                 stage.StageSubtitle = desktopWidth + " × " + desktopHeight;
                 stage.ActionLabel = "";
             } else if (!connected) {
-                bool defaultTitle = string.IsNullOrEmpty(stage.StageTitle) || stage.StageTitle == "Annex desktop"
+                bool defaultTitle = string.IsNullOrEmpty(stage.StageTitle) || stage.StageTitle == StagePanel.DefaultTitle
                     || stage.StageTitle == "Attaching Annex desktop" || stage.StageTitle == "Signing out Annex desktop" || stage.StageTitle == "One-time desktop setup";
-                if (defaultTitle) stage.StageTitle = setupReady ? "Annex desktop" : "One-time desktop setup";
+                if (defaultTitle) stage.StageTitle = setupReady ? StagePanel.DefaultTitle : "One-time desktop setup";
+                stage.ShowMetadata = setupReady && string.IsNullOrEmpty(customStageSubtitle);
                 stage.StageSubtitle = !string.IsNullOrEmpty(customStageSubtitle) ? customStageSubtitle
                     : setupReady ? DefaultStageMetadata() : "Enable Windows child sessions once to attach";
-                stage.ActionLabel = ending ? "" : !setupReady ? "Troubleshoot…" : orphanedSession ? "Resume desktop" : "Attach desktop";
+                stage.ActionLabel = ending ? "" : !setupReady ? "Troubleshoot…" : orphanedSession ? "Resume" : "Attach";
             }
             stage.Invalidate();
             if (IsHandleCreated && Visible) SyncHud();
@@ -640,7 +641,7 @@ namespace Annex.App
             if (titleSigningOut) signingOut = true;
             else if (attached || !ending) signingOut = false;
             if (!attached && !connecting && !ending && !signingOut) {
-                stage.StageTitle = ready ? "Annex desktop" : "One-time desktop setup";
+                stage.StageTitle = ready ? StagePanel.DefaultTitle : "One-time desktop setup";
                 customStageSubtitle = "";
             }
             ApplyViewerInputState();

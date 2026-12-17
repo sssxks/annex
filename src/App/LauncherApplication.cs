@@ -815,7 +815,7 @@ namespace Annex.App
             host = selection == HostSelection.NoneId ? LauncherPolicy.LocalOnlySnapshot() : new HostSnapshot(HostState.Waiting, "Start the Annex desktop to check its host.", 0);
             window.SetHost(host); window.SetEnding(false);
             window.SetSession("Not connected", false, true);
-            window.ShowGuidance("Annex desktop", "");
+            window.ShowGuidance("", "");
             if (appWindow != null && !appWindow.IsDisposed) appWindow.Close();
         }
 

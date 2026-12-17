@@ -16,9 +16,10 @@ namespace Annex.Hud
         readonly Control scaleTarget;
         readonly Func<Point, int> hitResizeGrip;
 
-        public bool IsBooting, SetupRequired;
-        public string StageTitle = "Annex desktop";
-        public string StageSubtitle = "1920 × 1080  ·  Local desktop";
+        public const string DefaultTitle = "Annex";
+        public bool IsBooting, SetupRequired, ShowMetadata;
+        public string StageTitle = DefaultTitle;
+        public string StageSubtitle = "";
         public string ActionLabel = "";
         readonly Stopwatch bootClock = new Stopwatch();
         bool wasBooting, hoverAction, downAction;
@@ -49,21 +50,6 @@ namespace Annex.Hud
         public bool HitsAction(Point clientPt) => !string.IsNullOrEmpty(ActionLabel) && !IsBooting && actionBounds.Contains(clientPt);
         protected override void OnPaintBackground(PaintEventArgs e) { }
 
-        static bool TrySplitMetadata(string subtitle, out string left, out string right)
-        {
-            left = right = null;
-            if (string.IsNullOrEmpty(subtitle)) return false;
-            foreach (string sep in new[] { "  \u00B7  ", " \u00B7 " }) {
-                int idx = subtitle.IndexOf(sep, StringComparison.Ordinal);
-                if (idx >= 0) {
-                    left = subtitle.Substring(0, idx).Trim();
-                    right = subtitle.Substring(idx + sep.Length).Trim();
-                    return left.Length > 0 && right.Length > 0;
-                }
-            }
-            return false;
-        }
-
         protected override void OnPaint(PaintEventArgs e)
         {
             if (Width <= 0 || Height <= 0) return;
@@ -87,7 +73,7 @@ namespace Annex.Hud
                     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                     g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                     g.DrawImage(backdropBitmap, new RectangleF((Width - dw) / 2f, (Height - dh) / 2f, dw, dh));
-                    using (var baseTint = new SolidBrush(Color.FromArgb(110, 9, 12, 18))) g.FillRectangle(baseTint, 0, 0, Width, Height);
+                    using (var baseTint = new SolidBrush(Color.FromArgb(145, 9, 15, 28))) g.FillRectangle(baseTint, 0, 0, Width, Height);
 
                     float vx = Width * 1.45f, vy = Height * 1.45f;
                     using (var vp = new GraphicsPath()) {
@@ -131,54 +117,38 @@ namespace Annex.Hud
                 } else {
                     if (wasBooting) { wasBooting = false; bootClock.Stop(); }
                     bool hasBtn = !string.IsNullOrEmpty(ActionLabel), hasSubtitle = !string.IsNullOrEmpty(StageSubtitle);
-                    bool isMetadata = TrySplitMetadata(StageSubtitle, out string metaLeft, out string metaRight);
-                    const float tileSz = 44f, titleH = 24f, metaPillH = 22f;
+                    bool compact = lh < 280f;
+                    float logoSize = compact ? 36f : 52f, logoGap = compact ? 4f : 8f;
+                    float titleH = ShowMetadata ? 32f : 24f;
+                    float buttonGap = compact ? 12f : 22f;
+                    const float bh = 36f;
                     float maxSubW = Math.Max(80f, Math.Min(lw - 72f, 460f)), subH = 0f;
                     if (hasSubtitle) {
-                        if (isMetadata) subH = metaPillH;
+                        if (ShowMetadata) subH = 20f;
                         else {
                             float lineH = Math.Max(17.5f, HudText.Measure("Ag", HudFontStyle.Ui, 12.5f).Height + 0.5f);
                             subH = Math.Min(lineH * 3f + 4f, Math.Max(20f, HudText.MeasureWrappedHeight(StageSubtitle, HudFontStyle.Ui, 12.5f, maxSubW)));
                         }
                     }
-                    float blockH = tileSz + 14f + titleH + (hasSubtitle ? 5f + subH : 0f) + (hasBtn ? 52f : 0f);
-                    float y = Math.Max(18f, cy - blockH / 2f);
+                    float blockH = logoSize + logoGap + titleH + (hasSubtitle ? 4f + subH : 0f) + (hasBtn ? buttonGap + bh : 0f);
+                    float y = Math.Max(12f, (lh - blockH) / 2f - (compact ? 0f : 6f));
+                    LogoMark.Draw(g, Rectangle.Round(new RectangleF((Width - logoSize * s) / 2f, y * s, logoSize * s, logoSize * s)));
+                    y += logoSize + logoGap;
 
-                    var tileRectPx = new RectangleF((Width - tileSz * s) / 2f, y * s, tileSz * s, tileSz * s);
-                    using (var tp = Theme.Rounded(tileRectPx, 12f * s)) {
-                        using (var tf = new SolidBrush(HudPalette.AccentSoft)) g.FillPath(tf, tp);
-                        HudChrome.DrawGlassBorder(g, tp, tileRectPx, Math.Max(1f, s));
-                    }
-                    LogoMark.Draw(g, Rectangle.Round(RectangleF.Inflate(tileRectPx, -9f * s, -9f * s)));
-                    y += tileSz + 14f;
-
-                    AddText(StageTitle, HudFontStyle.Display, 18f, Theme.Text, new RectangleF(32f, y, lw - 64f, titleH), ellipsis: true);
+                    AddText(StageTitle, HudFontStyle.Display, ShowMetadata ? 24f : 18f, Theme.HighContrast ? Theme.Text : Color.White,
+                        new RectangleF(24f, y, lw - 48f, titleH), vAlign: StringAlignment.Center, ellipsis: true);
                     y += titleH;
                     if (hasSubtitle) {
-                        y += 5f;
-                        if (isMetadata) {
-                            const float metaGap = 8f;
-                            float pillW = HudText.Measure(metaLeft, HudFontStyle.Mono, 11.5f).Width + 18f;
-                            float labelW = Math.Min(HudText.Measure(metaRight, HudFontStyle.Ui, 12.5f).Width + 2f, Math.Max(32f, Math.Max(80f, lw - 64f) - pillW - metaGap));
-                            float startX = (lw - (pillW + metaGap + labelW)) / 2f;
-                            var pillRectPx = new RectangleF(startX * s, y * s, pillW * s, metaPillH * s);
-                            using (var pp = Theme.Rounded(pillRectPx, (metaPillH * s) / 2f)) {
-                                using (var pf = new SolidBrush(Theme.HighContrast ? SystemColors.Window : Color.FromArgb(16, 255, 255, 255))) g.FillPath(pf, pp);
-                                using (var ppen = new Pen(Theme.HighContrast ? SystemColors.WindowText : Color.FromArgb(22, 255, 255, 255), Math.Max(1f, s))) g.DrawPath(ppen, pp);
-                            }
-                            AddText(metaLeft, HudFontStyle.Mono, 11.5f, Theme.Text, new RectangleF(startX, y, pillW, metaPillH), StringAlignment.Center, StringAlignment.Center);
-                            AddText(metaRight, HudFontStyle.Ui, 12.5f, Theme.Muted, new RectangleF(startX + pillW + metaGap, y, labelW, metaPillH), StringAlignment.Near, StringAlignment.Center, ellipsis: true);
-                        } else {
-                            AddText(StageSubtitle, HudFontStyle.Ui, 12.5f, Theme.Muted, new RectangleF((lw - maxSubW) / 2f, y, maxSubW, subH), wrap: true);
-                        }
+                        y += 4f;
+                        AddText(StageSubtitle, HudFontStyle.Ui, 12.5f, Theme.Text, new RectangleF((lw - maxSubW) / 2f, y, maxSubW, subH),
+                            vAlign: StringAlignment.Center, ellipsis: ShowMetadata, wrap: !ShowMetadata);
                         y += subH;
                     }
 
                     if (hasBtn) {
-                        y += 16f;
+                        y += buttonGap;
                         float iconSz = SetupRequired ? 14f : 12f, textW = HudText.Measure(ActionLabel, HudFontStyle.Semibold, 13f).Width;
-                        const float bh = 36f;
-                        float bw = Math.Max(148f, 36f + iconSz + 7f + textW), bx = (lw - bw) / 2f;
+                        float bw = Math.Max(128f, 36f + iconSz + 7f + textW), bx = (lw - bw) / 2f;
                         actionBounds = new RectangleF(bx * s, y * s, bw * s, bh * s);
                         float drawY = y + (downAction ? 0.5f : hoverAction ? -0.5f : 0f);
                         var drawBoundsPx = new RectangleF(bx * s, drawY * s, bw * s, bh * s);
