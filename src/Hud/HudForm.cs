@@ -23,6 +23,7 @@ namespace Annex.Hud
         string tipText = "", shortcutText = "";
         Point anchorScreen, anchorTarget;
         Rectangle dockBounds;
+        public int DockRightLimit { get; set; } = int.MaxValue;
         Spring horizontal;
         double lastFrameMs;
         float tipScale = 1f, progress, startProgress;
@@ -318,15 +319,14 @@ namespace Annex.Hud
             surfaceChanged = true;
         }
 
-        // The dock opens menus downward. Keep its tips above or beside it, even in fullscreen.
-        internal static Point? DockTipLocation(Rectangle dock, Rectangle area, int x, Size size, int gap)
+        // Pick the roomier side independently of label width so adjacent tips stay on the same side.
+        internal static Point? DockTipLocation(Rectangle dock, Rectangle area, int rightLimit, Size size, int gap)
         {
-            int top = dock.Top - gap - size.Height;
-            if (top >= area.Top + 4) return new Point(x, top);
-            int middle = dock.Top + (dock.Height - size.Height) / 2;
-            if (dock.Right + gap + size.Width <= area.Right - 4) return new Point(dock.Right + gap, middle);
-            int left = dock.Left - gap - size.Width;
-            return left >= area.Left + 4 ? new Point(left, middle) : (Point?)null;
+            int left = dock.Left - area.Left - 4;
+            int right = Math.Min(area.Right, rightLimit) - dock.Right - 4;
+            if (Math.Max(left, right) < gap + size.Width) return null;
+            int x = right >= left ? dock.Right + gap : dock.Left - gap - size.Width;
+            return new Point(x, dock.Top + (dock.Height - size.Height) / 2);
         }
 
         void CommitFrame(float eased)
@@ -342,10 +342,10 @@ namespace Annex.Hud
             bool effectiveBelow = placeBelow;
             int cy = effectiveBelow ? anchorScreen.Y + gapBelow : anchorScreen.Y - ch - gapAbove;
             if (!dockBounds.IsEmpty) {
-                Point? locationInDock = DockTipLocation(dockBounds, area, cx, cachedContentSize, gapAbove);
-                if (!locationInDock.HasValue) { if (Visible) Hide(); return; }
-                cx = locationInDock.Value.X;
-                cy = locationInDock.Value.Y;
+                Point? besideDock = DockTipLocation(dockBounds, area, DockRightLimit, cachedContentSize, gapAbove);
+                if (!besideDock.HasValue) { if (Visible) Hide(); return; }
+                cx = besideDock.Value.X;
+                cy = besideDock.Value.Y;
             } else if (effectiveBelow && cy + ch > area.Bottom - 4 && area.Bottom - ch - 4 <= anchorScreen.Y) {
                 int flipped = anchorScreen.Y - ch - gapAbove;
                 if (flipped >= area.Top + 4 || (anchorScreen.Y - area.Top) > (area.Bottom - anchorScreen.Y)) { effectiveBelow = false; cy = flipped; }
@@ -356,7 +356,8 @@ namespace Annex.Hud
             cy = Math.Max(area.Top + 4, Math.Min(area.Bottom - ch - 4, cy));
 
             int bx = cx - Theme.Px((int)ShadowPadL, scale);
-            int by = cy + (int)Math.Round((effectiveBelow ? -4f : 4f) * (1f - eased) * scale) - Theme.Px((int)ShadowPadT, scale);
+            int slide = dockBounds.IsEmpty ? (int)Math.Round((effectiveBelow ? -4f : 4f) * (1f - eased) * scale) : 0;
+            int by = cy + slide - Theme.Px((int)ShadowPadT, scale);
             byte masterAlpha = (byte)Math.Max(1, Math.Min(255, (int)Math.Round(eased * 250f)));
             var location = new Point(bx, by);
             if (surfaceChanged || submittedAlpha != masterAlpha || !Visible) {

@@ -296,6 +296,13 @@ namespace Annex.Hud
 
         public void SetTakeoverNudge(TakeoverNudge value) { if (!nudge.NearlyEquals(value)) { nudge = value; RepaintLayered(); } }
 
+        void ShowDockTip(string text, string shortcut = null)
+        {
+            Rectangle dock = ContentBounds;
+            var center = new Point(dock.Left + dock.Width / 2, dock.Top + dock.Height / 2);
+            tip.ShowFor(center, text, shortcut, false, false, OverlayScale, dock);
+        }
+
         void SetPrimary(string label, string proxyName, HudGlyph glyph, bool armed, bool enabled, string tipText, string shortcut = "")
         {
             primarySlot.Label = label; primarySlot.Proxy.Text = primarySlot.Proxy.AccessibleName = proxyName;
@@ -519,19 +526,16 @@ namespace Annex.Hud
             if (isBooting) {
                 Cursor = idx == 0 || (idx == 1 && canBootSetup) ? Cursors.Hand : Cursors.Default;
                 RepaintLayered();
-                if (idx == 0) tip.ShowFor(LogicalToScreen(new PointF(bootCancelBounds.X + bootCancelBounds.Width / 2f, 44f)), "Cancel attach", "Esc", true, false, OverlayScale);
-                else if (idx == 1 && canBootSetup) tip.ShowFor(LogicalToScreen(new PointF(bootSetupBounds.X + bootSetupBounds.Width / 2f, 44f)), "Setup and repair", null, true, false, OverlayScale);
+                if (idx == 0) ShowDockTip("Cancel attach", "Esc");
+                else if (idx == 1 && canBootSetup) ShowDockTip("Setup and repair");
                 else tip.HideTip(grace: true);
                 return;
             }
             Cursor = grip ? Cursors.SizeAll : idx >= 0 && slots[idx].Proxy.Enabled ? Cursors.Hand : Cursors.Default;
             RepaintLayered();
             if (idx < 0 || !slots[idx].Proxy.Enabled || string.IsNullOrEmpty(slots[idx].Tip)) { tip.HideTip(grace: true); return; }
-            RectangleF r = slots[idx].Bounds;
-            bool split = idx == 0 && splitRelease;
-            float x = r.X + (split ? (grip ? 14f : 76f) : r.Width / 2f);
-            tip.ShowFor(LogicalToScreen(new PointF(x, 0f)), split && grip ? "Move window" : slots[idx].Tip,
-                split && grip ? "Drag" : slots[idx].Shortcut, false, false, OverlayScale, ContentBounds);
+            if (grip) ShowDockTip("Move window", "Drag");
+            else ShowDockTip(slots[idx].Tip, slots[idx].Shortcut);
         }
 
         protected override void OnMouseLeave(EventArgs e)

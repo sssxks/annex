@@ -972,6 +972,7 @@ namespace Annex.App
                     if (dockLeft + dsz.Width > maxDockRight) dockLeft = Math.Max(Left + Theme.Px(8, s), maxDockRight - dsz.Width);
                 }
                 int dockTop = Math.Max(Top, Top + Theme.Px(12, s) + (int)Math.Round(-5f * (1f - eased) * s));
+                darkTip.DockRightLimit = showCorner ? cornerLeft : int.MaxValue;
                 pillDock.ShowOverlay(new Rectangle(dockLeft, dockTop, dsz.Width, dsz.Height), alpha, s);
 
                 // 5. Centered Popovers below Top Pill Dock (clamped to monitor bounds / WorkingArea)
