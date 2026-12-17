@@ -344,7 +344,8 @@ namespace Annex.App
             CloseDropdown();
             popoverAnimating = activePopover != ActivePopover.None;
             if (popoverAnimating) {
-                popoverOpenAtMs = hudClock.ElapsedMilliseconds;
+                popoverAnimating = HudMotion.Enabled;
+                popoverOpenAtMs = hudClock.ElapsedMilliseconds - (popoverAnimating ? 0 : PopoverAnimMs);
                 if (activePopover == ActivePopover.Apps) Raise(QuickAppsRequested);
             }
             UpdateActions();
@@ -548,7 +549,7 @@ namespace Annex.App
         ResolutionTransition PrepareResolutionTransition(DisplaySettings display, Rectangle target, Func<Bitmap> capture)
         {
             if (!connected || !viewerRevealed || !Visible || parkedInTray || !chromeRevealed
-                || WindowState == FormWindowState.Minimized || !StagePanel.MotionEnabled || !hudTimer.Enabled) return null;
+                || WindowState == FormWindowState.Minimized || !HudMotion.Enabled || !hudTimer.Enabled) return null;
             ResolutionTransition transition = null;
             try {
                 using (Bitmap previous = capture()) {
@@ -838,7 +839,7 @@ namespace Annex.App
             if (viewer == null) return;
             EndFocus();
             if (sample != null && stage.Attaching && !viewerRevealed && Visible && !parkedInTray
-                && WindowState != FormWindowState.Minimized && StagePanel.MotionEnabled && hudTimer.Enabled) {
+                && WindowState != FormWindowState.Minimized && HudMotion.Enabled && hudTimer.Enabled) {
                 stage.Refresh();
                 if (stage.BackgroundFrame != null && stage.ControlsFrame != null) {
                     focus = new FocusTransition(this, stage, cornerHud, sample, RdpBox.SoftenFocusFrame);
@@ -890,6 +891,7 @@ namespace Annex.App
 
         void TriggerTakeoverNudge()
         {
+            if (!HudMotion.Enabled) { PulseHud(1800); return; }
             long now = hudClock.ElapsedMilliseconds;
             nudgeHitCount = (nudgeHitCount > 0 && now - lastNudgeHitMs <= WiggleKinematics.ComboWindowMs) ? nudgeHitCount + 1 : 1;
             lastNudgeHitMs = nudgeStartMs = now;
@@ -928,6 +930,7 @@ namespace Annex.App
             float dt = lastHudTickMs < 0 ? 16f : Math.Max(0f, Math.Min(64f, (float)(now - lastHudTickMs)));
             lastHudTickMs = now;
 
+            if (!HudMotion.Enabled) dt = 500;
             bool stageMoving = !viewerRevealed && stage.TickMotion();
             var current = focus;
             bool revealing = current != null;
@@ -946,7 +949,7 @@ namespace Annex.App
             if (noticeUntilMs != 0) {
                 if (now >= noticeUntilMs) { noticeUntilMs = 0; noticeEnterSettled = true; needSync = true; }
                 else {
-                    if (now - noticeShownAtMs < NoticeEnterMs || noticeUntilMs - now <= NoticeExitMs) needSync = true;
+                    if (HudMotion.Enabled && (now - noticeShownAtMs < NoticeEnterMs || noticeUntilMs - now <= NoticeExitMs)) needSync = true;
                     else if (!noticeEnterSettled) { noticeEnterSettled = true; needSync = true; }
                 }
             }
@@ -1048,11 +1051,11 @@ namespace Annex.App
             if (noticeUntilMs != 0 && now < noticeUntilMs) {
                 long nElapsed = now - noticeShownAtMs, nRemain = noticeUntilMs - now;
                 float nAlphaF = 245f, nOffsetLogicalY = 0f;
-                bool entering = nElapsed < NoticeEnterMs;
+                bool entering = HudMotion.Enabled && nElapsed < NoticeEnterMs;
                 if (entering) {
                     float ee = EaseOutCubic(Math.Max(0f, nElapsed / (float)NoticeEnterMs));
                     nAlphaF = 245f * ee; nOffsetLogicalY = 5f * (1f - ee);
-                } else if (nRemain < NoticeExitMs) {
+                } else if (HudMotion.Enabled && nRemain < NoticeExitMs) {
                     float xt = Math.Max(0f, Math.Min(1f, 1f - nRemain / (float)NoticeExitMs)), xe = xt * xt * (3f - 2f * xt);
                     nAlphaF = 245f * (1f - xe); nOffsetLogicalY = 3f * xe;
                 }

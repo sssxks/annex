@@ -145,6 +145,11 @@ namespace Annex.Hud
             double elapsed = now - hoverSinceMs;
             if (elapsed < 0 && showing) return;
             float t = (float)Math.Max(0, Math.Min(1, elapsed / (showing ? FadeDurationMs : 100)));
+            if (!HudMotion.Enabled) {
+                t = 1;
+                horizontal = new Spring(anchorTarget.X);
+                morph = false;
+            }
             float eased = HudMotion.EaseOut(t);
             progress = showing ? startProgress + (1 - startProgress) * eased : startProgress * (1 - eased);
             bool moving = horizontal.Step(anchorTarget.X, 38, dt);

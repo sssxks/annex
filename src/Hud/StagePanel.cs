@@ -34,7 +34,6 @@ namespace Annex.Hud
             return bounds;
         }
         public Rectangle ActionBounds => ToClient(Rectangle.Round(actionBounds));
-        public static bool MotionEnabled => !Theme.HighContrast && SystemInformation.IsMenuAnimationEnabled;
 
         static bool Approach(ref float value, bool active, float step)
         {
@@ -47,7 +46,7 @@ namespace Annex.Hud
         public bool TickMotion()
         {
             long now = clock.ElapsedMilliseconds;
-            float dt = lastFrame == 0 || !MotionEnabled ? 500 : Math.Min(64, now - lastFrame);
+            float dt = lastFrame == 0 || !HudMotion.Enabled ? 500 : Math.Min(64, now - lastFrame);
             lastFrame = now;
             if (wasAttaching != Attaching) {
                 wasAttaching = Attaching;
@@ -63,7 +62,7 @@ namespace Annex.Hud
             changed |= Approach(ref highlight, active, dt / 140f);
             changed |= Approach(ref press, pressed == Target.Action, dt / 90f);
             if (active) Cursor = !IsBooting || CancelReady ? Cursors.Hand : Cursors.Default;
-            if (!changed && !(IsBooting && MotionEnabled)) return false;
+            if (!changed && (!IsBooting || !HudMotion.Enabled || spinnerBox.IsEmpty)) return false;
             if (!changed && !spinnerBox.IsEmpty) {
                 var dirty = Rectangle.Ceiling(RectangleF.Inflate(spinnerBox, spinnerStroke + 2, spinnerStroke + 2));
                 dirty.Offset(ControlsOrigin);
@@ -280,7 +279,7 @@ namespace Annex.Hud
         {
             using (var track = new Pen(Fade(ink, .22f), stroke)) g.DrawEllipse(track, box);
             using (var arc = new Pen(ink, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round })
-                g.DrawArc(arc, box, MotionEnabled ? clock.ElapsedMilliseconds % 800 * .45f : -90, 95);
+                g.DrawArc(arc, box, HudMotion.Enabled ? clock.ElapsedMilliseconds % 800 * .45f : -90, 95);
         }
 
         protected override void OnPaint(PaintEventArgs e)

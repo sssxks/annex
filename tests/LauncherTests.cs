@@ -291,7 +291,7 @@ public static class LauncherTests
             }
         });
         check("Live resolution masks blank frames, handles aspect changes and releases overlays", delegate {
-            if (!StagePanel.MotionEnabled) return;
+            if (!HudMotion.Enabled) return;
             using (var form = new LauncherWindow()) using (var viewer = new Panel()) {
                 form.ShowInTaskbar = false;
                 form.Size = form.MinimumSize;
@@ -327,7 +327,7 @@ public static class LauncherTests
             }
         });
         check("Focus waits for a desktop sample, releases its layers, and aborts on disconnect", delegate {
-            if (!StagePanel.MotionEnabled) return;
+            if (!HudMotion.Enabled) return;
             using (var form = new LauncherWindow()) using (var viewer = new Panel()) {
                 form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Location = new Point(80, 80);
                 form.Size = form.MinimumSize;

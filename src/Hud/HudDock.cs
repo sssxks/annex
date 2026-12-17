@@ -229,6 +229,7 @@ namespace Annex.Hud
 
     static class HudMotion
     {
+        public static bool Enabled => !Theme.HighContrast && SystemInformation.IsMenuAnimationEnabled;
         public static float EaseOut(float t) => CubicBezier(t, 0.16f, 1f, 0.3f, 1f);
 
         public static float CubicBezier(float t, float x1, float y1, float x2, float y2)
@@ -382,7 +383,7 @@ namespace Annex.Hud
             else if (inputMode == ViewerInputMode.ViewOnly) SetPrimary("Takeover", "Takeover", HudGlyph.Pointer, false, !ending, "Control Annex desktop");
             else SetPrimary("Release", "Release", HudGlyph.LockOpen, true, true, "Release input", "Hold both Shift keys");
 
-            BeginResize(animate);
+            BeginResize(animate && HudMotion.Enabled);
             primarySlot.Visible = appSlot.Visible = connected;
             appSlot.IsActive = appsPopoverOpen; appSlot.Proxy.Enabled = connected && !busy && !ending;
             hostSlot.Visible = sessionSlot.Visible = true;
@@ -609,7 +610,7 @@ namespace Annex.Hud
             if (e.Button != MouseButtons.Left) return;
             if (gesture != MoveGesture.Idle) {
                 TrackMove();
-                if (gesture == MoveGesture.Grip) nudgeRemaining = 340f;
+                if (gesture == MoveGesture.Grip && HudMotion.Enabled) nudgeRemaining = 340f;
                 if (MovingWindow || IsGrip(0, PointToLogical(e.Location))) downIndex = -1;
                 gesture = MoveGesture.Idle;
             }
