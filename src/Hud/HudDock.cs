@@ -15,6 +15,8 @@ namespace Annex.Hud
         readonly Action<Graphics, SizeF, Padding> paint;
         (Size Size, float Scale) ready, requested;
         bool preparing;
+        (Size Size, float Scale)? failed;
+        public event Action Prepared;
 
         protected WindowEffect(Action<Graphics, SizeF, Padding> paint) { this.paint = paint; }
         protected override bool ClickThrough => true;
@@ -25,13 +27,14 @@ namespace Annex.Hud
             requested = (size, scale);
             if (ready == requested) return true;
             HideOverlay();
-            if (!preparing) PrepareAsync();
-            return false;
+            if (!preparing && failed != requested) PrepareAsync();
+            return ready == requested;
         }
 
         async void PrepareAsync()
         {
             preparing = true;
+            failed = null;
             var key = requested;
             var pad = ShadowPad;
             var draw = paint;
@@ -44,8 +47,11 @@ namespace Annex.Hud
                 }
             } catch (Exception ex) when (ex is InvalidOperationException || ex is ArgumentException ||
                 ex is System.Runtime.InteropServices.ExternalException || ex is OutOfMemoryException) {
+                failed = key;
                 Trace.WriteLine(ex);
             } finally { preparing = false; }
+            // Re-evaluate current geometry and input mode, including changes during the wait.
+            if (!IsDisposed && failed != requested) Prepared?.Invoke();
         }
 
         static HudCanvas Render(Size size, float scale, Padding pad, Action<Graphics, SizeF, Padding> draw)
@@ -392,7 +398,7 @@ namespace Annex.Hud
             sessionSlot.IsActive = sessionPopoverOpen; sessionSlot.Proxy.Enabled = true;
             fullscreenSlot.Glyph = isFullscreen ? HudGlyph.Minimize : HudGlyph.Maximize;
             fullscreenSlot.Tip = fullscreenSlot.Proxy.Text = fullscreenSlot.Proxy.AccessibleName = isFullscreen ? "Exit fullscreen" : "Fullscreen";
-            RepaintLayered();
+            InvalidateSurface();
         }
 
         SizeF LayoutLogical()

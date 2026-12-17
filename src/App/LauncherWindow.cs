@@ -210,6 +210,8 @@ namespace Annex.App
 
             overlays = new HudForm[] { liftShadow, takeoverFrame, noticeToast, pillDock, cornerHud, appsPopover, streamPopover, morePopover, floatingDropdown };
             foreach (HudForm overlay in overlays) AddOwnedForm(overlay);
+            takeoverFrame.Prepared += SyncHud;
+            liftShadow.Prepared += SyncHud;
 
             Shown += delegate {
                 PulseHud(2200);
@@ -345,6 +347,7 @@ namespace Annex.App
             popoverAnimating = activePopover != ActivePopover.None;
             if (popoverAnimating) {
                 popoverAnimating = HudMotion.Enabled;
+                if (popoverAnimating) frames.Request();
                 popoverOpenAtMs = hudClock.ElapsedMilliseconds - (popoverAnimating ? 0 : PopoverAnimMs);
                 if (activePopover == ActivePopover.Apps) Raise(QuickAppsRequested);
             }
@@ -711,6 +714,7 @@ namespace Annex.App
             noticeShownAtMs = hudClock.ElapsedMilliseconds;
             noticeUntilMs = noticeShownAtMs + (kind == ToastKind.Confirmation ? 1800 : 3800);
             noticeEnterSettled = false;
+            frames.Request();
             if (IsHandleCreated && Visible) SyncHud();
         }
 
@@ -961,8 +965,7 @@ namespace Annex.App
 
             bool wantTakeoverGlow = connected && inputMode == ViewerInputMode.Takeover && !isFullscreen;
             needSync |= StepToward(ref liftProgress, wantTakeoverGlow && pillDock.MovingWindow ? 1f : 0f, dt, 180f, 180f);
-            bool glowMoved = StepToward(ref takeoverGlowProgress, wantTakeoverGlow ? 1f : 0f, dt, 145f, 130f);
-            needSync |= glowMoved || (wantTakeoverGlow && !resizingWindow && (!takeoverFrame.Visible || takeoverFrame.ContentBounds != Bounds || (liftProgress > 0 && !liftShadow.Visible)));
+            needSync |= StepToward(ref takeoverGlowProgress, wantTakeoverGlow ? 1f : 0f, dt, 145f, 130f);
             needSync |= StepToward(ref hudProgress, ShouldShowHud() ? 1f : 0f, dt, 145f, 180f);
 
             if (needSync) SyncHud();
