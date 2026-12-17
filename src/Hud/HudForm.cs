@@ -454,6 +454,15 @@ namespace Annex.Hud
             }
         }
 
+        protected void AdoptSurface(HudCanvas surface, float scale)
+        {
+            cachedSurface?.Dispose();
+            cachedSurface = surface;
+            cachedPixelSize = surface.Size;
+            cachedScale = scale;
+            surfaceDirty = false;
+        }
+
         protected void InvalidateSurface() { surfaceDirty = true; }
         protected virtual void OnOverlayHidden() { }
 

@@ -3,29 +3,76 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Annex.Hud
 {
-    // Soft feathered #89b4fa outward glow radiating strictly outside the window's 8px Win11 rounded corners.
-    sealed class TakeoverFrameForm : HudForm
+    // A window-sized effect can be prepared before its first visible frame. Only
+    // immutable geometry and a private DIB cross the UI thread boundary.
+    abstract class WindowEffect : HudForm
     {
-        bool glowSuspended;
-        public bool RoundedCorners = true;
+        readonly Action<Graphics, SizeF, Padding> paint;
+        (Size Size, float Scale) ready, requested;
+        bool preparing;
+
+        protected WindowEffect(Action<Graphics, SizeF, Padding> paint) { this.paint = paint; }
         protected override bool ClickThrough => true;
-        protected override Padding ShadowPad => new Padding(14);
+        protected override void PaintSurface(Graphics g, SizeF size) => paint(g, size, ShadowPad);
 
-        public bool GlowSuspended { get => glowSuspended; set { if (glowSuspended != value) { glowSuspended = value; if (value) HideOverlay(); } } }
-
-        public new void ShowOverlay(Rectangle contentScreenRect, byte alpha, float scale)
+        public bool Prepare(Size size, float scale)
         {
-            if (glowSuspended) HideOverlay(); else base.ShowOverlay(contentScreenRect, alpha, scale);
+            requested = (size, scale);
+            if (ready == requested) return true;
+            HideOverlay();
+            if (!preparing) PrepareAsync();
+            return false;
         }
 
-        protected override void PaintSurface(Graphics g, SizeF size)
+        async void PrepareAsync()
         {
-            if (glowSuspended) return;
-            float radius = RoundedCorners ? 8f : 0f;
+            preparing = true;
+            var key = requested;
+            var pad = ShadowPad;
+            var draw = paint;
+            try {
+                var surface = await Task.Run(() => Render(key.Size, key.Scale, pad, draw));
+                if (IsDisposed || requested != key) surface.Dispose();
+                else {
+                    AdoptSurface(surface, key.Scale);
+                    ready = key;
+                }
+            } catch (Exception ex) when (ex is InvalidOperationException || ex is ArgumentException ||
+                ex is System.Runtime.InteropServices.ExternalException || ex is OutOfMemoryException) {
+                Trace.WriteLine(ex);
+            } finally { preparing = false; }
+        }
+
+        static HudCanvas Render(Size size, float scale, Padding pad, Action<Graphics, SizeF, Padding> draw)
+        {
+            var surface = new HudCanvas(size.Width + Theme.Px(pad.Left, scale) + Theme.Px(pad.Right, scale),
+                size.Height + Theme.Px(pad.Top, scale) + Theme.Px(pad.Bottom, scale));
+            try {
+                using (var g = Graphics.FromImage(surface.Bitmap)) {
+                    g.Clear(Color.Transparent);
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.ScaleTransform(scale, scale);
+                    g.TranslateTransform(pad.Left, pad.Top);
+                    draw(g, new SizeF(size.Width / scale, size.Height / scale), pad);
+                }
+                return surface;
+            } catch { surface.Dispose(); throw; }
+        }
+    }
+
+    sealed class TakeoverFrameForm : WindowEffect
+    {
+        public TakeoverFrameForm() : base(DrawGlow) { }
+        protected override Padding ShadowPad => new Padding(14);
+
+        static void DrawGlow(Graphics g, SizeF size, Padding pad)
+        {
+            const float radius = 8f;
             var winRect = new RectangleF(0f, 0f, size.Width, size.Height);
             GraphicsState saved = g.Save();
             try {
@@ -43,15 +90,14 @@ namespace Annex.Hud
         }
     }
 
-    sealed class LiftShadowForm : HudForm
+    sealed class LiftShadowForm : WindowEffect
     {
-        protected override bool ClickThrough => true;
+        public LiftShadowForm() : base(DrawShadow) { }
         protected override Padding ShadowPad => new Padding(112, 80, 112, 144);
 
-        protected override void PaintSurface(Graphics g, SizeF size)
+        static void DrawShadow(Graphics g, SizeF size, Padding pad)
         {
             const float scale = 0.25f;
-            Padding pad = ShadowPad;
             int w = (int)Math.Ceiling((size.Width + pad.Horizontal) * scale), h = (int)Math.Ceiling((size.Height + pad.Vertical) * scale);
             using (var mask = new Bitmap(w, h, PixelFormat.Format32bppPArgb)) {
                 using (var layer = Graphics.FromImage(mask)) {
@@ -233,6 +279,8 @@ namespace Annex.Hud
         float shadowScale;
 
         protected override Padding ShadowPad => new Padding(28, 24, 28, 36);
+        (bool Connected, bool Setup, bool Busy, bool Ending, ViewerInputMode Mode, bool Running,
+            bool Apps, bool Host, bool Session, bool Fullscreen)? configuration;
         public bool MovingWindow => gesture == MoveGesture.Grip || gesture == MoveGesture.Dragging;
         public bool ResizingPill => resizeClock.IsRunning;
         public bool HasVisiblePrimary => isConnected;
@@ -267,6 +315,7 @@ namespace Annex.Hud
             InvalidateSurface();
         }
 
+        bool coordinatesDirty;
         public bool TickMotion(float dt)
         {
             bool resizing = ResizingPill;
@@ -281,7 +330,8 @@ namespace Annex.Hud
                 }
             }
             float target = MovingWindow ? 1f : 0f;
-            if (!resizing && nudgeRemaining <= 0 && moveProgress == target) return false;
+            if (!coordinatesDirty && !resizing && nudgeRemaining <= 0 && moveProgress == target) return false;
+            coordinatesDirty = false;
             moveProgress = MovingWindow ? Math.Min(1f, moveProgress + dt / 120f) : Math.Max(0f, moveProgress - dt / 120f);
             nudgeRemaining = Math.Max(0, nudgeRemaining - dt);
             float phase = 1f - nudgeRemaining / 340f;
@@ -314,6 +364,10 @@ namespace Annex.Hud
         public void Configure(bool connected, bool setupReady, bool busy, bool ending, ViewerInputMode inputMode,
             bool hostRunning, bool appsPopoverOpen, bool hostPopoverOpen, bool sessionPopoverOpen, bool isFullscreen)
         {
+            var next = (connected, setupReady, busy, ending, inputMode, hostRunning, appsPopoverOpen,
+                hostPopoverOpen, sessionPopoverOpen, isFullscreen);
+            if (configuration == next) return;
+            configuration = next;
             bool animate = Visible && isConnected && connected;
             bool split = connected && setupReady && !isFullscreen && inputMode == ViewerInputMode.Takeover;
             if (split != splitRelease || isConnected != connected) {
@@ -497,7 +551,8 @@ namespace Annex.Hud
             target.X = Math.Max(area.Left + margin - gripCenter, Math.Min(area.Right - margin - gripCenter, target.X));
             target.Y = Math.Max(area.Top, Math.Min(area.Bottom - ContentBounds.Height - (int)(12 * dragScale), target.Y));
             if (Owner.Location == target) return;
-            InvalidateSurface();
+            // Position changes are immediate. Coalesce coordinate text updates to the next frame.
+            coordinatesDirty = true;
             Owner.Location = target;
         }
 

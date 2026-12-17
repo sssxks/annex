@@ -29,6 +29,7 @@ namespace Annex.App
 
         const int PopoverAnimMs = 135, NoticeEnterMs = 120, NoticeExitMs = 200;
 
+        bool resizingWindow;
         readonly FrameClock frames;
         readonly HudTip darkTip;
         readonly PillDockForm pillDock;
@@ -218,8 +219,8 @@ namespace Annex.App
                 SyncHud();
             };
             Move += delegate { EndFocus(); SyncHud(); };
-            ResizeBegin += delegate { stage.BeginResize(); takeoverFrame.GlowSuspended = true; };
-            ResizeEnd += delegate { stage.EndResize(); takeoverFrame.GlowSuspended = false; if (!IsDisposed && Visible) SyncHud(); };
+            ResizeBegin += delegate { stage.BeginResize(); resizingWindow = true; takeoverFrame.HideOverlay(); liftShadow.HideOverlay(); };
+            ResizeEnd += delegate { stage.EndResize(); resizingWindow = false; if (!IsDisposed && Visible) SyncHud(); };
             Resize += delegate {
                 EndFocus();
                 if (viewer != null && stage != null && viewer.Bounds != stage.ClientRectangle) {
@@ -520,7 +521,6 @@ namespace Annex.App
                 if (IsHandleCreated && !Theme.HighContrast) Win32.SetCornerPreference(Handle, true);
                 if (windowedBounds.Width >= MinimumSize.Width && windowedBounds.Height >= MinimumSize.Height) Bounds = windowedBounds;
             }
-            takeoverFrame.RoundedCorners = !isFullscreen;
             UpdateWindowChromeBorder();
             PulseHud(1600);
             UpdateActions();
@@ -959,7 +959,7 @@ namespace Annex.App
             bool wantTakeoverGlow = connected && inputMode == ViewerInputMode.Takeover && !isFullscreen;
             needSync |= StepToward(ref liftProgress, wantTakeoverGlow && pillDock.MovingWindow ? 1f : 0f, dt, 180f, 180f);
             bool glowMoved = StepToward(ref takeoverGlowProgress, wantTakeoverGlow ? 1f : 0f, dt, 145f, 130f);
-            needSync |= glowMoved || (wantTakeoverGlow && !takeoverFrame.GlowSuspended && (!takeoverFrame.Visible || takeoverFrame.ContentBounds != Bounds));
+            needSync |= glowMoved || (wantTakeoverGlow && !resizingWindow && (!takeoverFrame.Visible || takeoverFrame.ContentBounds != Bounds || (liftProgress > 0 && !liftShadow.Visible)));
             needSync |= StepToward(ref hudProgress, ShouldShowHud() ? 1f : 0f, dt, 145f, 180f);
 
             if (needSync) SyncHud();
@@ -1035,10 +1035,13 @@ namespace Annex.App
 
             // 1. Soft feathered outward accent glow (windowed Takeover, smoothly faded on arm/disarm)
             float lift = EaseOutCubic(liftProgress);
-            if (!isFullscreen && lift > 0 && !takeoverFrame.GlowSuspended) liftShadow.ShowOverlay(Bounds, (byte)Math.Round(lift * 255f), s);
+            bool windowed = !isFullscreen && !resizingWindow;
+            if (windowed && (lift > 0 || inputMode == ViewerInputMode.Takeover) && liftShadow.Prepare(Size, s) && lift > 0)
+                liftShadow.ShowOverlay(Bounds, (byte)Math.Round(lift * 255f), s);
             else liftShadow.HideOverlay();
             byte glowAlpha = !isFullscreen && takeoverGlowProgress > 0f ? (byte)Math.Round(EaseOutCubic(takeoverGlowProgress) * (255f - 120f * lift)) : (byte)0;
-            if (glowAlpha > 0) { takeoverFrame.RoundedCorners = true; takeoverFrame.ShowOverlay(Bounds, glowAlpha, s); }
+            if (windowed && (glowAlpha > 0 || inputMode == ViewerInputMode.Takeover) && takeoverFrame.Prepare(Size, s) && glowAlpha > 0)
+                takeoverFrame.ShowOverlay(Bounds, glowAlpha, s);
             else takeoverFrame.HideOverlay();
 
             // 2. Selective action/error notice toast (bottom-center, enter rise + hold + smooth fade-out)
