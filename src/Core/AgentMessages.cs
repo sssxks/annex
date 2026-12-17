@@ -241,7 +241,7 @@ namespace Annex.Core
                 if (!isChild()) throw new IOException("Reconnect the actual Annex desktop before opening apps.");
                 var apps = new Dictionary<string, App>(StringComparer.Ordinal);
                 var candidates = AppCatalog.Find().ToList();
-                foreach (string path in ConfigStore.Load(root).RegisteredApps) {
+                foreach (string path in ConfigStore.LoadRegisteredApps(root)) {
                     try { var app = AppCatalog.Register(path); if (!candidates.Any(a => HostController.SamePath(a.ExecutablePath, path))) candidates.Add(app); }
                     catch (Exception ex) when (ex is IOException || ex is ArgumentException) { }
                 }

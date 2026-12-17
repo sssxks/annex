@@ -55,7 +55,7 @@ namespace Annex.Core
             return ResolutionPresets.FromLines(array.Items.Select(item => (item.Value as StringValueSyntax)?.Value));
         }
 
-        static string[] ParseRegisteredApps(ConfigDocument doc) =>
+        internal static string[] ParseRegisteredApps(ConfigDocument doc) =>
             doc.Strings("apps", "registered").Where(p => !string.IsNullOrWhiteSpace(p) && p.Length <= 2048)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxRegisteredApps).ToArray();
 
@@ -77,7 +77,7 @@ namespace Annex.Core
                 + "width = " + Display.Width.ToString(CultureInfo.InvariantCulture) + nl
                 + "height = " + Display.Height.ToString(CultureInfo.InvariantCulture) + nl
                 + "scale = " + Display.TomlScale + nl
-                + "# Example: 1920x1080x125 Full HD sets 125% scaling. Omit x125 to keep the current scale." + nl
+                + "# Example: 1920x1080x125 Full HD sets 125% scaling. Use xAuto for RDP defaults." + nl
                 + "presets = " + ConfigDocument.FormatStringArray(Presets.Select(p => FormatPresetEntry(p.Width, p.Height, p.Tag, p.Scale)), false, nl) + nl + nl
                 + "[apps]" + nl
                 + "# Use single quotes for Windows paths, e.g. 'C:\\Games\\game.exe'" + nl
@@ -99,12 +99,10 @@ namespace Annex.Core
             return Config.Parse(text, requireDisplay: true);
         }
 
-        public static Config Load(string root)
+        public static string[] LoadRegisteredApps(string root)
         {
-            try {
-                string text = AtomicFile.TryReadAllText(FilePath(root), MaxFileBytes);
-                return text != null ? Config.Parse(text) : Config.Default();
-            } catch (Exception) { return Config.Default(); }
+            string text = AtomicFile.TryReadAllText(FilePath(root), MaxFileBytes);
+            return text == null ? Array.Empty<string>() : Config.ParseRegisteredApps(ConfigDocument.Parse(text));
         }
 
         public static string EnsureFile(string root)
@@ -152,13 +150,15 @@ namespace Annex.Core
             string path = FilePath(root);
             return FileLock.WithLock(path, () => {
                 string existing = ReadOrDefault(path);
-                var list = new List<string>(Config.Parse(existing).RegisteredApps);
+                var list = new List<string>(Config.ParseRegisteredApps(ConfigDocument.Parse(existing)));
                 bool alreadyPresent = list.Contains(executablePath, StringComparer.OrdinalIgnoreCase);
                 if (list.Count >= Config.MaxRegisteredApps && !alreadyPresent)
                     throw new IOException("The child app list is full (16). Remove an entry from annex.toml before adding another.");
                 if (!alreadyPresent) {
                     list.Add(executablePath);
-                    WriteValidated(path, ConfigDocument.AppendArrayString(existing, "apps", "registered", ConfigDocument.FormatString(executablePath, true), list, true));
+                    string updated = ConfigDocument.AppendArrayString(existing, "apps", "registered", ConfigDocument.FormatString(executablePath, true), list, true);
+                    ConfigDocument.Parse(updated);
+                    AtomicFile.WriteAllText(path, updated);
                 }
                 return list.ToArray();
             });

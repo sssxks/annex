@@ -31,12 +31,12 @@ static class StorageTests
             Test.Assert(cfg.Format().Contains("scale = \"auto\"") && cfg.Format().Contains("1280x800xAuto"), "Auto serialized as a number");
             using (var root = Test.Temp("scaled-presets")) {
                 File.WriteAllText(ConfigStore.FilePath(root), cfg.Format());
-                ResolutionPreset[] presets = ConfigStore.Load(root).Presets;
+                ResolutionPreset[] presets = ConfigStore.ReadDisplayConfig(root).Presets;
                 Test.Assert(presets.Length == 2 && presets[1].Tag == "HD", "deduplication failed");
                 foreach (int i in new[] { 1, 0 }) {
                     ResolutionPreset p = presets[i];
                     ConfigStore.SetDisplay(root, new DisplaySettings(p.Width, p.Height, p.Scale));
-                    Test.Assert(ConfigStore.Load(root).Display.Scale == (i == 0 ? DisplaySettings.AutoScale : 150), "wrong persisted scale");
+                    Test.Assert(ConfigStore.ReadDisplayConfig(root).Display.Scale == (i == 0 ? DisplaySettings.AutoScale : 150), "wrong persisted scale");
                 }
             }
         });
@@ -61,6 +61,9 @@ static class StorageTests
                 File.WriteAllText(path, source.Replace("scale = 100", "scale = 0"));
                 Await(() => errors == 1);
                 Test.Assert(monitor.Current.Display.Scale == 100 && changes == 1, "invalid file changed display");
+                ConfigStore.RegisterApp(root, @"C:\Games\Tool.exe");
+                Test.Assert(ConfigStore.LoadRegisteredApps(root).Single() == @"C:\Games\Tool.exe", "display error hid registered apps");
+                Test.Assert(File.ReadAllText(path).Contains("scale = 0"), "app edit rewrote invalid display");
                 File.WriteAllText(path, "");
                 Await(() => errors == 2);
                 File.WriteAllText(path + ".tmp", source.Replace("scale = 100", "scale = \"auto\""));
@@ -88,7 +91,7 @@ static class StorageTests
                 string text = File.ReadAllText(path, Encoding.UTF8);
                 foreach (string keep in new[] { "# Keep this header", "width = 2560 # keep width note", "# My monitor", "# no trailing comma", "# My games", "'C:\\Games\\Celeste.exe'" })
                     Test.Assert(text.Contains(keep), "missing preserved text: " + keep);
-                Config reloaded = ConfigStore.Load(root);
+                Config reloaded = ConfigStore.ReadDisplayConfig(root);
                 Test.Assert(reloaded.Display.Width == 2560 && reloaded.Display.Scale == 125 && reloaded.Presets.Length == 2 && reloaded.RegisteredApps.Length == 2, "reload mismatch");
             }
             using (var root = Test.Temp("cfg-cap")) {
@@ -173,7 +176,7 @@ static class StorageTests
                     Task.Run(() => { for (int i = 0; i < 8; i++) ConfigStore.SetDisplay(root, DisplaySettings.Parse((1600 + i * 16) + "x900x100")); }),
                     Task.Run(() => { for (int i = 0; i < 6; i++) ConfigStore.AddPreset(root, 1200 + i * 100, 800, 100); }),
                     Task.Run(() => { for (int i = 0; i < 6; i++) ConfigStore.RegisterApp(root, @"C:\Games\App" + i + ".exe"); }));
-                Config c = ConfigStore.Load(root);
+                Config c = ConfigStore.ReadDisplayConfig(root);
                 Test.Assert(c.Display.Width == 1600 + 7 * 16 && c.Presets.Length == 9 && c.RegisteredApps.Length == 6, "lost concurrent config write");
             }
         });
