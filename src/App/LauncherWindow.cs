@@ -218,8 +218,8 @@ namespace Annex.App
                 SyncHud();
             };
             Move += delegate { EndFocus(); SyncHud(); };
-            ResizeBegin += delegate { takeoverFrame.GlowSuspended = true; };
-            ResizeEnd += delegate { takeoverFrame.GlowSuspended = false; if (!IsDisposed && Visible) SyncHud(); };
+            ResizeBegin += delegate { stage.BeginResize(); takeoverFrame.GlowSuspended = true; };
+            ResizeEnd += delegate { stage.EndResize(); takeoverFrame.GlowSuspended = false; if (!IsDisposed && Visible) SyncHud(); };
             Resize += delegate {
                 EndFocus();
                 if (viewer != null && stage != null && viewer.Bounds != stage.ClientRectangle) {

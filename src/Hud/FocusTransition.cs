@@ -90,7 +90,7 @@ namespace Annex.Hud
             owner.AddOwnedForm(haze);
             owner.AddOwnedForm(controls);
             background.SetFrame(stage.BackgroundFrame, bounds, 255);
-            controls.SetFrame(stage.ControlsFrame, center, 255);
+            using (var snapshot = stage.SnapshotControls()) controls.SetFrame(snapshot, center, 255);
             corner.RaiseOverlay();
         }
 

@@ -86,6 +86,23 @@ namespace Annex.Hud
         [DllImport("gdi32.dll", ExactSpelling = true, SetLastError = true)] static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
         [DllImport("gdi32.dll", ExactSpelling = true, SetLastError = true)] static extern bool DeleteObject(IntPtr obj);
 
+        [DllImport("gdi32.dll", ExactSpelling = true)]
+        static extern bool StretchBlt(IntPtr dest, int x, int y, int width, int height,
+            IntPtr src, int sx, int sy, int sw, int sh, uint operation);
+        [DllImport("gdi32.dll", ExactSpelling = true)]
+        static extern int SetStretchBltMode(IntPtr dc, int mode);
+
+        // Only for opaque images and an unclipped, untransformed destination.
+        public bool StretchOpaque(Graphics target, Size size)
+        {
+            IntPtr dc = target.GetHdc();
+            try {
+                int previous = SetStretchBltMode(dc, 3); // COLORONCOLOR
+                try { return StretchBlt(dc, 0, 0, size.Width, size.Height, Hdc, 0, 0, Width, Height, 0x00CC0020); }
+                finally { SetStretchBltMode(dc, previous); }
+            } finally { target.ReleaseHdc(dc); }
+        }
+
         IntPtr hdc, hbmp, oldBmp, bits;
         Bitmap bitmap;
         bool disposed;

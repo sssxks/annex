@@ -28,7 +28,12 @@ namespace Annex.Hud
         float setup, busy, resume, cancel, press, highlight;
         public bool Attaching => IsBooting && ActionLabel.Length > 0;
         public bool CanCancel;
-        public Rectangle ActionBounds => Rectangle.Round(actionBounds);
+        Rectangle ToClient(Rectangle bounds)
+        {
+            if (!bounds.IsEmpty && foreground != null) bounds.Offset(ControlsOrigin);
+            return bounds;
+        }
+        public Rectangle ActionBounds => ToClient(Rectangle.Round(actionBounds));
         public static bool MotionEnabled => !Theme.HighContrast && SystemInformation.IsMenuAnimationEnabled;
 
         static bool Approach(ref float value, bool active, float step)
@@ -59,7 +64,11 @@ namespace Annex.Hud
             changed |= Approach(ref press, pressed == Target.Action, dt / 90f);
             if (active) Cursor = !IsBooting || CancelReady ? Cursors.Hand : Cursors.Default;
             if (!changed && !(IsBooting && MotionEnabled)) return false;
-            Invalidate(foreground == null ? ClientRectangle : new Rectangle(ControlsOrigin, foreground.Size));
+            if (!changed && !spinnerBox.IsEmpty) {
+                var dirty = Rectangle.Ceiling(RectangleF.Inflate(spinnerBox, spinnerStroke + 2, spinnerStroke + 2));
+                dirty.Offset(ControlsOrigin);
+                Invalidate(dirty);
+            } else Invalidate(foreground == null ? ClientRectangle : new Rectangle(ControlsOrigin, foreground.Size));
             return true;
         }
 
@@ -70,7 +79,7 @@ namespace Annex.Hud
         Target hover, pressed;
         bool resolutionMenuOpen;
         Rectangle resolutionBounds;
-        public Rectangle ResolutionBoundsScreen => RectangleToScreen(resolutionBounds);
+        public Rectangle ResolutionBoundsScreen => RectangleToScreen(ToClient(resolutionBounds));
         public event EventHandler ResolutionClicked;
         public bool ResolutionMenuOpen
         {
@@ -78,9 +87,22 @@ namespace Annex.Hud
             set { if (resolutionMenuOpen != value) { resolutionMenuOpen = value; Invalidate(); } }
         }
         Bitmap backdropBitmap;
-        Bitmap background;
+        HudCanvas background;
+        Bitmap actionShadow;
+        float shadowScale;
+        float? resizeUnit;
+        public void BeginResize() => resizeUnit = LayoutUnit(Theme.Scale(scaleTarget ?? this));
+        public void EndResize() { resizeUnit = null; Invalidate(); }
+        float LayoutUnit(float s) => Math.Min(Math.Min(Width / s, Height / s * 16 / 9), 1184);
+        (int Aspect, int GlowWidth, int GlowHeight) backdropKey;
+        (Size Size, float Scale, float Unit, string Title, string Subtitle, string Action,
+            bool Booting, bool Setup, bool Resolution, bool Menu, Target Hover, Target Pressed,
+            float SetupAmount, float Busy, float Resume, float Cancel, float Press, float Highlight) controlsKey;
+        RectangleF spinnerBox;
+        Color spinnerInk;
+        float spinnerStroke;
         HudCanvas foreground;
-        internal Bitmap BackgroundFrame => background;
+        internal Bitmap BackgroundFrame => background?.Bitmap;
         internal Bitmap ControlsFrame => foreground?.Bitmap;
         internal Point ControlsOrigin => new Point((Width - foreground.Width) / 2, (Height - foreground.Height) / 2);
         RectangleF actionBounds;
@@ -109,8 +131,8 @@ namespace Annex.Hud
         Target HitTest(Point pt)
         {
             if (IsBooting && !CanCancel) return Target.None;
-            if (!IsBooting && ShowResolution && resolutionBounds.Contains(pt)) return Target.Resolution;
-            return !string.IsNullOrEmpty(ActionLabel) && actionBounds.Contains(pt) ? Target.Action : Target.None;
+            if (!IsBooting && ShowResolution && ToClient(resolutionBounds).Contains(pt)) return Target.Resolution;
+            return !string.IsNullOrEmpty(ActionLabel) && ActionBounds.Contains(pt) ? Target.Action : Target.None;
         }
 
         HudTextCall DrawResolution(Graphics g, float s, float centerX, float y, float opacity)
@@ -142,30 +164,39 @@ namespace Annex.Hud
 
         void EnsureBackground(float s)
         {
-            if (background?.Size == ClientSize) return;
+            // The source is already blurred at 96x54. Keep the tint and vignette at
+            // a fixed sampling density, independent of the physical output size.
+            const int width = 384;
+            int height = Math.Max(1, Math.Min(768, (int)Math.Round(width * (double)Height / Width)));
+            float ratio = (float)width / Width;
+            int glowWidth = backdropBitmap == null ? (int)Math.Round(Math.Min(width * .8f, 520 * s * ratio)) : 0;
+            int glowHeight = backdropBitmap == null ? (int)Math.Round(Math.Min(height * .72f, 300 * s * ratio)) : 0;
+            var key = (height, glowWidth, glowHeight);
+            if (background != null && backdropKey == key) return;
+            backdropKey = key;
             background?.Dispose();
-            background = new Bitmap(Width, Height);
-            using (var g = Graphics.FromImage(background)) {
+            background = new HudCanvas(width, height);
+            using (var g = Graphics.FromImage(background.Bitmap)) {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.Clear(Color.FromArgb(11, 14, 20));
 
                 if (backdropBitmap != null) {
-                    float cover = Math.Max((float)Width / backdropBitmap.Width, (float)Height / backdropBitmap.Height);
+                    float cover = Math.Max((float)width / backdropBitmap.Width, (float)height / backdropBitmap.Height);
                     float dw = backdropBitmap.Width * cover, dh = backdropBitmap.Height * cover;
                     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                     g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    g.DrawImage(backdropBitmap, new RectangleF((Width - dw) / 2f, (Height - dh) / 2f, dw, dh));
-                    using (var baseTint = new SolidBrush(Color.FromArgb(145, 9, 15, 28))) g.FillRectangle(baseTint, 0, 0, Width, Height);
+                    g.DrawImage(backdropBitmap, new RectangleF((width - dw) / 2f, (height - dh) / 2f, dw, dh));
+                    using (var baseTint = new SolidBrush(Color.FromArgb(145, 9, 15, 28))) g.FillRectangle(baseTint, 0, 0, width, height);
 
-                    float vx = Width * 1.45f, vy = Height * 1.45f;
+                    float vx = width * 1.45f, vy = height * 1.45f;
                     using (var vp = new GraphicsPath()) {
-                        vp.AddEllipse(new RectangleF((Width - vx) / 2f, (Height - vy) / 2f, vx, vy));
+                        vp.AddEllipse(new RectangleF((width - vx) / 2f, (height - vy) / 2f, vx, vy));
                         using (var pgb = new PathGradientBrush(vp) { CenterColor = Color.FromArgb(24, 11, 14, 20), SurroundColors = new[] { Color.FromArgb(228, 7, 9, 13) } })
-                            g.FillRectangle(pgb, 0, 0, Width, Height);
+                            g.FillRectangle(pgb, 0, 0, width, height);
                     }
                 } else {
-                    float gw = Math.Min(Width * 0.80f, 520f * s), gh = Math.Min(Height * 0.72f, 300f * s);
-                    var glowRect = new RectangleF((Width - gw) / 2f, (Height - gh) / 2f - 10f * s, gw, gh);
+                    float gw = glowWidth, gh = glowHeight;
+                    var glowRect = new RectangleF((width - gw) / 2f, (height - gh) / 2f - 10f * s * ratio, gw, gh);
                     if (glowRect.Width > 10 && glowRect.Height > 10) {
                         using (var gp = new GraphicsPath()) {
                             gp.AddEllipse(glowRect);
@@ -190,9 +221,22 @@ namespace Annex.Hud
             float x = cx - w / 2f, y = cy - h / 2f;
             actionBounds = new RectangleF(x * s, y * s, w * s, h * s);
             GraphicsState saved = g.Save();
-            g.ScaleTransform(s, s);
             var bounds = new RectangleF(x, y, w, h);
-            HudShadow.DrawLayeredRounded(g, bounds, h / 2f, 3f, 9f, 68);
+            if (width == 126 && press == 0) {
+                const int pad = 18;
+                if (actionShadow == null || shadowScale != s) {
+                    actionShadow?.Dispose();
+                    actionShadow = new Bitmap(Theme.Px(126 + 2 * pad, s), Theme.Px(40 + 2 * pad, s), System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                    using (var layer = Graphics.FromImage(actionShadow)) {
+                        layer.ScaleTransform(s, s);
+                        HudShadow.DrawLayeredRounded(layer, new RectangleF(pad, pad, 126, 40), 20, 3, 9, 68);
+                    }
+                    shadowScale = s;
+                }
+                g.DrawImageUnscaled(actionShadow, (int)Math.Round((x - pad) * s), (int)Math.Round((y - pad) * s));
+            }
+            g.ScaleTransform(s, s);
+            if (width != 126 || press != 0) HudShadow.DrawLayeredRounded(g, bounds, h / 2f, 3f, 9f, 68);
             using (var path = Theme.Rounded(bounds, h / 2f)) {
                 Color top = Color.FromArgb(177, 212, 255);
                 using (Brush fill = Theme.HighContrast ? (Brush)new SolidBrush(Theme.Accent)
@@ -212,7 +256,12 @@ namespace Annex.Hud
                 float left = cx - (tw + icon + 9) / 2 - 1;
                 var box = new RectangleF(left, cy - icon / 2, icon, icon);
                 Color ink = Fade(Theme.OnAccent, opacity);
-                if (spinner) DrawSpinner(g, RectangleF.Inflate(box, -1, -1), ink, 2);
+                if (spinner) {
+                    spinnerBox = RectangleF.Inflate(box, -1, -1);
+                    spinnerBox = new RectangleF(spinnerBox.X * s, spinnerBox.Y * s, spinnerBox.Width * s, spinnerBox.Height * s);
+                    spinnerInk = ink;
+                    spinnerStroke = 2 * s;
+                }
                 else HudIcons.Draw(g, glyph, box, ink, false);
                 text.Add(new HudTextCall { Text = label, Style = HudFontStyle.Semibold, CssPx = px, Color = ink,
                     Scale = size, RotateCenterLogical = new PointF(cx, cy),
@@ -240,15 +289,55 @@ namespace Annex.Hud
             float s = Theme.Scale(scaleTarget ?? this);
             if (lastFrame == 0) TickMotion();
             EnsureBackground(s);
-            e.Graphics.DrawImageUnscaled(background, 0, 0);
-            float lw = Width / s, lh = Height / s, cx = lw / 2, cy = lh / 2;
-            float unit = Math.Min(Math.Min(lw, lh * 16 / 9), 1184);
+            if (!e.Graphics.VisibleClipBounds.Contains(ClientRectangle) || !background.StretchOpaque(e.Graphics, ClientSize)) {
+                var state = e.Graphics.Save();
+                e.Graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+                e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
+                e.Graphics.DrawImage(background.Bitmap, ClientRectangle, 0, 0, background.Width, background.Height, GraphicsUnit.Pixel);
+                e.Graphics.Restore(state);
+            }
+            EnsureControls(s);
+            e.Graphics.DrawImageUnscaled(foreground.Bitmap, ControlsOrigin);
+            PaintSpinner(e.Graphics);
+        }
+
+        void PaintSpinner(Graphics g)
+        {
+            if (spinnerBox.IsEmpty) return;
+            var state = g.Save();
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TranslateTransform(ControlsOrigin.X, ControlsOrigin.Y);
+            DrawSpinner(g, spinnerBox, spinnerInk, spinnerStroke);
+            g.Restore(state);
+        }
+
+        internal Bitmap SnapshotControls()
+        {
+            var result = new Bitmap(ControlsFrame);
+            using (var g = Graphics.FromImage(result)) {
+                g.TranslateTransform(-ControlsOrigin.X, -ControlsOrigin.Y);
+                PaintSpinner(g);
+            }
+            return result;
+        }
+
+        void EnsureControls(float s)
+        {
+            float lw = Width / s;
+            float unit = resizeUnit ?? LayoutUnit(s);
             int fw = Math.Min(Width, Theme.Px(560, s)), fh = Math.Min(Height, Theme.Px(360, s));
             if (foreground == null || foreground.Width != fw || foreground.Height != fh) {
                 foreground?.Dispose();
                 foreground = new HudCanvas(fw, fh);
             }
-            Point origin = ControlsOrigin;
+            // Work in canvas coordinates so moving the group needs no rerasterization.
+            var key = (foreground.Size, s, unit, StageTitle, StageSubtitle, ActionLabel,
+                IsBooting, SetupRequired, ShowResolution, ResolutionMenuOpen, hover, pressed,
+                setup, busy, resume, cancel, press, highlight);
+            if (controlsKey == key) return;
+            controlsKey = key;
+            spinnerBox = RectangleF.Empty;
+            float cx = fw / (2 * s), cy = fh / (2 * s);
             var text = new List<HudTextCall>(5);
             void Label(string value, float y, float height, float px, Color ink, bool title = false)
             {
@@ -260,12 +349,13 @@ namespace Annex.Hud
             using (var g = Graphics.FromImage(foreground.Bitmap)) {
                 g.Clear(Color.Transparent);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TranslateTransform(-origin.X, -origin.Y);
                 actionBounds = RectangleF.Empty;
                 resolutionBounds = Rectangle.Empty;
                 if (!Attaching) guidanceActionY = null;
                 if (IsBooting && !Attaching) {
-                    DrawSpinner(g, new RectangleF((cx - 14) * s, (cy - 34) * s, 28 * s, 28 * s), Theme.Accent, 2.5f * s);
+                    spinnerBox = new RectangleF((cx - 14) * s, (cy - 34) * s, 28 * s, 28 * s);
+                    spinnerInk = Theme.Accent;
+                    spinnerStroke = 2.5f * s;
                     Label(StageTitle, cy + 4, 26, 16, Theme.Text, true);
                 } else if (ActionLabel.Length > 0) {
                     float t = Smooth(setup), gap = 28 + .015f * unit;
@@ -293,13 +383,12 @@ namespace Annex.Hud
                     }
                 }
             }
-            if (text.Count > 0) HudText.DrawBatch(foreground, text, s, -origin.X / s, -origin.Y / s);
-            e.Graphics.DrawImageUnscaled(foreground.Bitmap, origin);
+            if (text.Count > 0) HudText.DrawBatch(foreground, text, s, 0, 0);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { backdropBitmap?.Dispose(); backdropBitmap = null; background?.Dispose(); foreground?.Dispose(); }
+            if (disposing) { actionShadow?.Dispose(); backdropBitmap?.Dispose(); backdropBitmap = null; background?.Dispose(); foreground?.Dispose(); }
             base.Dispose(disposing);
         }
 
