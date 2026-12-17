@@ -519,32 +519,55 @@ namespace Annex.App
 
         public void ChangeLiveResolution(DisplaySettings display, Func<Bitmap> capture, Func<Bitmap> sample)
         {
-            bool resize = desktopWidth != display.Width || desktopHeight != display.Height;
-            bool animate = connected && viewerRevealed && Visible && !parkedInTray && chromeRevealed
-                && WindowState != FormWindowState.Minimized && StagePanel.MotionEnabled && hudTimer.Enabled;
-            using (Bitmap previous = animate ? capture() : null)
-            using (Bitmap soft = previous == null ? null : RdpBox.SoftenFrame(previous,
-                Math.Min(320, previous.Width / 5), Math.Min(180, previous.Height / 5), 2, true)) {
-                EndFocus();
+            // Cover the destination before the window resize can repaint ActiveX.
+            Rectangle target = DisplayBounds(display.AspectRatio);
+            var transition = PrepareResolutionTransition(display, target, capture, sample);
+            EndFocus();
+            try {
                 SetDisplayResolution(display.Width, display.Height, display.Scale);
-                if (soft == null || !viewerRevealed) return;
-                var transition = new ResolutionTransition(this, stage.RectangleToScreen(stage.ClientRectangle),
-                    new Size(display.Width, display.Height), resize, sample);
-                try {
-                    transition.Start(previous, soft, !isFullscreen);
-                    foreach (HudForm overlay in overlays) overlay.RaiseOverlay();
+                if (transition != null && viewerRevealed && target == stage.RectangleToScreen(stage.ClientRectangle))
                     focus = transition;
-                } catch (Exception ex) {
-                    transition.Dispose();
-                    AppLog.Write("resolution transition unavailable: " + ex.Message);
-                }
+            } finally {
+                if (transition != focus) transition?.Dispose();
             }
+        }
+
+        ResolutionTransition PrepareResolutionTransition(DisplaySettings display, Rectangle target, Func<Bitmap> capture, Func<Bitmap> sample)
+        {
+            if (!connected || !viewerRevealed || !Visible || parkedInTray || !chromeRevealed
+                || WindowState == FormWindowState.Minimized || !StagePanel.MotionEnabled || !hudTimer.Enabled) return null;
+            ResolutionTransition transition = null;
+            try {
+                using (Bitmap previous = capture()) {
+                    if (previous == null) return null;
+                    using (Bitmap soft = RdpBox.SoftenFocusFrame(previous)) {
+                        if (soft == null || !viewerRevealed) return null;
+                        bool resize = desktopWidth != display.Width || desktopHeight != display.Height;
+                        transition = new ResolutionTransition(this, target, new Size(display.Width, display.Height), resize, sample);
+                        transition.Start(previous, soft, !isFullscreen);
+                        foreach (HudForm overlay in overlays) overlay.RaiseOverlay();
+                        return transition;
+                    }
+                }
+            } catch (Exception ex) {
+                transition?.Dispose();
+                AppLog.Write("resolution transition unavailable: " + ex.Message);
+                return null;
+            }
+        }
+
+        Rectangle DisplayBounds(double ratio)
+        {
+            if (isFullscreen || parkedInTray || WindowState != FormWindowState.Normal || Math.Abs(ratio - aspectRatio) <= 0.001)
+                return Bounds;
+            return FitBoundsToAspect(Bounds, ratio, ScaledMinimumSize(Theme.Scale(this), ratio), Screen.FromControl(this).WorkingArea);
         }
 
         public void SetDisplayResolution(int width, int height, int scale = 0)
         {
             if (width >= 200 && height >= 200) {
                 double prevRatio = aspectRatio;
+                Rectangle target = DisplayBounds((double)width / height);
                 desktopWidth = width; desktopHeight = height; desktopScale = scale; aspectRatio = (double)width / height;
                 if (Math.Abs(aspectRatio - prevRatio) > 0.001) {
                     float s = Theme.Scale(this);
@@ -554,7 +577,7 @@ namespace Annex.App
                         if (windowedBounds.Width > 0 && windowedBounds.Height > 0)
                             windowedBounds = FitBoundsToAspect(windowedBounds, aspectRatio, min, Screen.FromRectangle(windowedBounds).WorkingArea);
                     } else if (!parkedInTray && WindowState == FormWindowState.Normal) {
-                        Bounds = FitBoundsToAspect(Bounds, aspectRatio, min, Screen.FromControl(this).WorkingArea);
+                        Bounds = target;
                         SyncHud();
                     }
                 }

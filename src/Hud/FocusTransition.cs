@@ -16,6 +16,7 @@ namespace Annex.Hud
         {
             Bitmap source;
             public bool Rounded { get; set; }
+            public Size OriginalSize { get; set; }
             protected override bool ClickThrough => true;
             protected override Padding ShadowPad => Padding.Empty;
 
@@ -39,7 +40,18 @@ namespace Annex.Hud
                 if (source.Size == ContentBounds.Size) g.DrawImageUnscaled(source, Point.Empty);
                 else {
                     g.InterpolationMode = InterpolationMode.Bilinear;
-                    g.DrawImage(source, new Rectangle(Point.Empty, ContentBounds.Size));
+                    var target = new Rectangle(Point.Empty, ContentBounds.Size);
+                    // The blur sample may itself be downscaled non-proportionally.
+                    // Crop using the full frame's aspect, keeping its center fixed.
+                    if (!OriginalSize.IsEmpty && OriginalSize != target.Size) {
+                        double scale = Math.Max((double)target.Width / OriginalSize.Width, (double)target.Height / OriginalSize.Height);
+                        int w = (int)Math.Round(OriginalSize.Width * scale), h = (int)Math.Round(OriginalSize.Height * scale);
+                        target = new Rectangle((target.Width - w) / 2, (target.Height - h) / 2, w, h);
+                    }
+                    using (var attributes = new System.Drawing.Imaging.ImageAttributes()) {
+                        attributes.SetWrapMode(WrapMode.TileFlipXY);
+                        g.DrawImage(source, target, 0, 0, source.Width, source.Height, GraphicsUnit.Pixel, attributes);
+                    }
                 }
             }
         }

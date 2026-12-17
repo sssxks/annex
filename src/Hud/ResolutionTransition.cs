@@ -32,6 +32,7 @@ namespace Annex.Hud
         public void Start(Bitmap previous, Bitmap softened, bool rounded)
         {
             desktop.Rounded = veil.Rounded = rounded;
+            desktop.OriginalSize = veil.OriginalSize = previous.Size;
             desktop.SetFrame(previous, bounds, 255);
             veil.SetFrame(softened, bounds, 1);
             clock.Start();
@@ -56,6 +57,7 @@ namespace Annex.Hud
                         // Don't uncover the stale sharp frame on timeout.
                         desktop.HideOverlay();
                     } else {
+                        desktop.OriginalSize = Size.Empty;
                         desktop.SetFrame(next, bounds, 255);
                     }
                 }
