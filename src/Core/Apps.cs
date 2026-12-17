@@ -8,7 +8,7 @@ using Microsoft.Win32;
 
 namespace Annex.Core
 {
-    enum AppKind { Chrome, Edge, VSCode, Steam, WallpaperEngine, Other }
+    enum AppKind { Chrome, Edge, VSCode, Steam, WallpaperEngine, Other, Brave }
     enum AppLaunchState { Pending, Dispatched, EarlyExit, OtherSession, InspectionDenied, Failed }
 
     sealed class AppLaunchResult
@@ -78,6 +78,7 @@ namespace Annex.Core
         {
             var info = FileVersionInfo.GetVersionInfo(path);
             string branding = (info.ProductName ?? "") + " " + (info.FileDescription ?? ""), file = Path.GetFileName(path);
+            if (string.Equals(file, "brave.exe", StringComparison.OrdinalIgnoreCase) && branding.IndexOf("Brave Browser", StringComparison.OrdinalIgnoreCase) >= 0) return AppKind.Brave;
             if (branding.IndexOf("Google Chrome", StringComparison.OrdinalIgnoreCase) >= 0) return AppKind.Chrome;
             if (branding.IndexOf("Microsoft Edge", StringComparison.OrdinalIgnoreCase) >= 0) return AppKind.Edge;
             if ((string.Equals(file, "Code.exe", StringComparison.OrdinalIgnoreCase) || string.Equals(file, "Code - Insiders.exe", StringComparison.OrdinalIgnoreCase)) && branding.IndexOf("Visual Studio Code", StringComparison.OrdinalIgnoreCase) >= 0) return AppKind.VSCode;
@@ -95,6 +96,7 @@ namespace Annex.Core
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             foreach (string folder in new[] { pf, pf86, local }) {
                 if (string.IsNullOrEmpty(folder)) continue;
+                paths.Add(Path.Combine(folder, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"));
                 paths.Add(Path.Combine(folder, "Google", "Chrome", "Application", "chrome.exe"));
                 paths.Add(Path.Combine(folder, "Microsoft", "Edge", "Application", "msedge.exe"));
             }
@@ -154,7 +156,7 @@ namespace Annex.Core
         {
             if (new App(app.ExecutablePath, app.Kind).Id != app.Id) throw new IOException("The selected app changed. Refresh and choose it again.");
             string[] arguments = Array.Empty<string>();
-            if (app.Kind == AppKind.Chrome || app.Kind == AppKind.Edge || app.Kind == AppKind.VSCode) {
+            if (app.Kind == AppKind.Brave || app.Kind == AppKind.Chrome || app.Kind == AppKind.Edge || app.Kind == AppKind.VSCode) {
                 string profile = app.Kind == AppKind.VSCode
                     ? VSCodeUserDataPath(app.ExecutablePath, localAppData)
                     : Path.Combine(Path.GetFullPath(localAppData), "Annex", app.Kind + "-Child");

@@ -38,7 +38,7 @@ static class ChildAppTests
         });
         check("child browsers and VS Code use stable independent profiles aligned with VSCODE_APPDATA", delegate {
             using (var root = Test.Temp("apps")) {
-                foreach (AppKind kind in new[] { AppKind.Chrome, AppKind.Edge }) {
+                foreach (AppKind kind in new[] { AppKind.Chrome, AppKind.Edge, AppKind.Brave }) {
                     string exe = Path.Combine(root, kind + ".exe"); File.WriteAllText(exe, "fixture");
                     var app = new App(exe, kind);
                     var first = AppLauncher.Build(app, root); var second = AppLauncher.Build(app, root);
