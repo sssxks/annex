@@ -72,6 +72,8 @@ namespace Annex.App
         string selectedHostId = HostSelection.NoneId, hostName = "host", customStageSubtitle = "";
         Control viewer;
         bool viewerRevealed;
+        FocusTransition focus;
+        internal bool Revealing => focus != null;
 
         public event EventHandler ConnectRequested, CancelConnectRequested, StartHostRequested, StopHostRequested, SettingsRequested, EndSessionRequested, TroubleshootRequested, MinimizeRequested;
         public event EventHandler RefreshHostsRequested, BrowseHostRequested, OpenAppRequested, QuickAppsRequested;
@@ -212,10 +214,11 @@ namespace Annex.App
                 hudTimer.Start();
                 SyncHud();
             };
-            Move += delegate { SyncHud(); };
+            Move += delegate { EndFocus(); SyncHud(); };
             ResizeBegin += delegate { takeoverFrame.GlowSuspended = true; };
             ResizeEnd += delegate { takeoverFrame.GlowSuspended = false; if (!IsDisposed && Visible) SyncHud(); };
             Resize += delegate {
+                EndFocus();
                 if (viewer != null && stage != null && viewer.Bounds != stage.ClientRectangle) {
                     viewer.Bounds = stage.ClientRectangle;
                     (viewer as RdpBox)?.SyncHostBounds(stage.ClientRectangle);
@@ -446,6 +449,7 @@ namespace Annex.App
         {
             if (mode == ViewerInputMode.Takeover && (!connected || ending || parkedInTray)) mode = ViewerInputMode.ViewOnly;
             if (inputMode == mode) { ApplyViewerInputState(); return; }
+            EndFocus();
             inputMode = mode;
             ApplyViewerInputState();
             if (inputMode == ViewerInputMode.Takeover) {
@@ -483,6 +487,7 @@ namespace Annex.App
         {
             if (pinnedOnTop == value) return;
             pinnedOnTop = TopMost = cornerHud.Pinned = value;
+            if (value) foreach (HudForm overlay in overlays) overlay.RaiseOverlay();
             SyncHud();
         }
 
@@ -647,6 +652,7 @@ namespace Annex.App
         public void SetSession(string title, bool attached, bool ready)
         {
             string safeTitle = title ?? "";
+            if (!attached) EndFocus();
             connected = attached; setupReady = ready;
             bool titleSigningOut = safeTitle.StartsWith("Signing out", StringComparison.OrdinalIgnoreCase);
             connecting = !attached && (safeTitle.StartsWith("Connecting", StringComparison.OrdinalIgnoreCase)
@@ -718,6 +724,7 @@ namespace Annex.App
             stage.StageTitle = isBusyTitle ? (isSigningOut ? "Signing out Annex desktop" : "Attaching Annex desktop") : safeTitle;
             customStageSubtitle = isBusyTitle ? "" : trimmedBody;
             stage.StageSubtitle = string.IsNullOrEmpty(customStageSubtitle) ? ResolutionName : customStageSubtitle;
+            EndFocus();
             viewerRevealed = false;
             if (viewer != null) viewer.Visible = false;
             stage.Invalidate();
@@ -726,6 +733,7 @@ namespace Annex.App
 
         public void AttachViewer(Control control)
         {
+            EndFocus();
             viewerRevealed = false;
             viewer = control;
             viewer.Dock = DockStyle.Fill;
@@ -741,6 +749,7 @@ namespace Annex.App
         public void DetachViewer(Control control)
         {
             if (control == null) return;
+            EndFocus();
             stage.Controls.Remove(control);
             if (ReferenceEquals(viewer, control)) { viewer = null; viewerRevealed = false; }
             SetInputMode(ViewerInputMode.ViewOnly);
@@ -753,9 +762,24 @@ namespace Annex.App
             else if (IsHandleCreated) Update();
         }
 
-        public void RevealViewer()
+        void EndFocus()
+        {
+            var transition = focus;
+            focus = null;
+            transition?.Dispose();
+        }
+
+        public void RevealViewer(Func<Bitmap> sample = null)
         {
             if (viewer == null) return;
+            EndFocus();
+            if (sample != null && stage.Attaching && !viewerRevealed && Visible && !parkedInTray
+                && WindowState != FormWindowState.Minimized && StagePanel.MotionEnabled && hudTimer.Enabled) {
+                stage.Refresh();
+                if (stage.BackgroundFrame != null && stage.ControlsFrame != null) {
+                    focus = new FocusTransition(this, stage, cornerHud, sample);
+                }
+            }
             signingOut = false;
             stage.IsBooting = false;
             stage.StageTitle = stage.StageSubtitle = stage.ActionLabel = "";
@@ -770,6 +794,7 @@ namespace Annex.App
             if (stage.ClientRectangle.Width > 0 && stage.ClientRectangle.Height > 0) box?.SyncHostBounds(stage.ClientRectangle);
             ApplyViewerInputState();
             viewer.BringToFront();
+            PulseHud(2400);
             UpdateActions();
         }
 
@@ -820,7 +845,7 @@ namespace Annex.App
         bool ShouldShowHud()
         {
             if (!IsHandleCreated || !Visible || parkedInTray || WindowState == FormWindowState.Minimized || Left < -10000 || Top < -10000) return false;
-            if (!connected || pillDock.MovingWindow || stage.IsBooting || AnyPopoverOpen) return true;
+            if (focus != null || !connected || pillDock.MovingWindow || stage.IsBooting || AnyPopoverOpen) return true;
             if (CameraLocked) return false; // Hidden relative movement can reach the top edge without a hover.
             long now = hudClock.ElapsedMilliseconds;
             Point cursor = Cursor.Position;
@@ -838,8 +863,10 @@ namespace Annex.App
             lastHudTickMs = now;
 
             if (!viewerRevealed) stage.TickMotion();
+            bool revealing = focus != null;
+            if (revealing && !focus.Tick()) EndFocus();
             PollGlobalInput();
-            bool needSync = pillDock.TickMotion(dt);
+            bool needSync = pillDock.TickMotion(dt) || revealing;
             // A 16 ms WinForms timer can round up to two Windows clock ticks.
             hudTimer.Interval = needSync || (liftProgress > 0 && liftProgress < 1) ? 10 : 16;
 
@@ -927,6 +954,7 @@ namespace Annex.App
 
         void HideHud()
         {
+            EndFocus();
             foreach (HudForm overlay in overlays) overlay.HideOverlay();
             darkTip.HideTip();
         }
@@ -990,10 +1018,12 @@ namespace Annex.App
                     int maxDockRight = cornerLeft - Theme.Px(12, s);
                     if (dockLeft + dsz.Width > maxDockRight) dockLeft = Math.Max(Left + Theme.Px(8, s), maxDockRight - dsz.Width);
                 }
-                int dockTop = Math.Max(Top, Top + Theme.Px(entry ? 14 : 10, s) + (int)Math.Round(-5f * (1f - eased) * s));
+                float dockProgress = focus?.DockProgress ?? 1f;
+                int dockTop = Math.Max(Top, Top + Theme.Px(entry ? 14 : 10, s)
+                    - (int)Math.Round((5f * (1f - eased) + 12f * (1f - dockProgress)) * s));
                 darkTip.DockRightLimit = showCorner ? cornerLeft : int.MaxValue;
                 if (stage.IsBooting) pillDock.HideOverlay();
-                else pillDock.ShowOverlay(new Rectangle(dockLeft, dockTop, dsz.Width, dsz.Height), alpha, s);
+                else pillDock.ShowOverlay(new Rectangle(dockLeft, dockTop, dsz.Width, dsz.Height), (byte)Math.Round(alpha * dockProgress), s);
 
                 // 5. Centered Popovers below Top Pill Dock (clamped to monitor bounds / WorkingArea)
                 int dockCenterX = dockLeft + dsz.Width / 2, dockBottom = dockTop + dsz.Height;
@@ -1175,6 +1205,7 @@ namespace Annex.App
         protected override void Dispose(bool disposing)
         {
             if (disposing) {
+                EndFocus();
                 hudTimer.Dispose();
                 darkTip.Dispose();
                 foreach (HudForm overlay in overlays) overlay.Dispose();

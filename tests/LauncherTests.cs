@@ -245,6 +245,39 @@ public static class LauncherTests
                 form.Close();
             }
         });
+        check("Focus waits for a desktop sample, releases its layers, and aborts on disconnect", delegate {
+            if (!StagePanel.MotionEnabled) return;
+            using (var form = new LauncherWindow()) using (var viewer = new Panel()) {
+                form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Location = new Point(80, 80);
+                form.Size = form.MinimumSize;
+                form.AttachViewer(viewer);
+                form.SetSession("Connecting...", false, true);
+                form.Show(); Application.DoEvents();
+                int before = form.OwnedForms.Length, probes = 0;
+                void StartReveal()
+                {
+                    form.SetSession("Connected", true, true);
+                    form.RevealViewer(() => {
+                        if (++probes == 1) return null;
+                        var frame = new Bitmap(48, 27);
+                        using (var g = Graphics.FromImage(frame)) g.Clear(Color.SteelBlue);
+                        return frame;
+                    });
+                    Test.Assert(form.Revealing && !form.PillDockVisible && viewer.Visible && !viewer.Enabled, "viewer or focus layer missing");
+                }
+                StartReveal();
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                while (form.Revealing && watch.ElapsedMilliseconds < 3000) {
+                    Application.DoEvents();
+                    System.Threading.Thread.Sleep(5);
+                }
+                Test.Assert(!form.Revealing && probes == 2 && form.OwnedForms.Length == before, "first-frame retry or focus cleanup failed");
+                form.ShowGuidance("Reconnecting...", "");
+                StartReveal();
+                form.ShowGuidance("Reconnecting...", "");
+                Test.Assert(!form.Revealing && !viewer.Visible && form.OwnedForms.Length == before, "stale overlay on disconnect");
+            }
+        });
         check("Entry tools stay left and window controls retain their position through attach", delegate {
             using (var form = new LauncherWindow()) {
                 form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Location = new Point(80, 80);

@@ -1,0 +1,118 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+
+namespace Annex.Hud
+{
+    // RDP paints in a separate child HWND. Keep the outgoing stage above it while the
+    // first frame arrives. Each layer uploads once, then only its alpha and position change.
+    sealed class FocusTransition : IDisposable
+    {
+        sealed class Layer : HudForm
+        {
+            Bitmap source;
+            protected override bool ClickThrough => true;
+            protected override Padding ShadowPad => Padding.Empty;
+
+            public void SetFrame(Bitmap bitmap, Rectangle bounds, byte alpha)
+            {
+                source = bitmap;
+                try {
+                    InvalidateSurface();
+                    ShowOverlay(bounds, alpha, 1);
+                } finally { source = null; }
+            }
+
+            protected override void PaintSurface(Graphics g, SizeF size)
+            {
+                g.CompositingMode = CompositingMode.SourceCopy;
+                if (source.Size == ContentBounds.Size) g.DrawImageUnscaled(source, Point.Empty);
+                else {
+                    g.InterpolationMode = InterpolationMode.Bilinear;
+                    g.DrawImage(source, new Rectangle(Point.Empty, ContentBounds.Size));
+                }
+            }
+        }
+
+        const int WaitLimitMs = 900;
+        readonly Layer background = new Layer(), haze = new Layer(), controls = new Layer();
+        readonly Stopwatch clock = Stopwatch.StartNew();
+        readonly Rectangle bounds, center;
+        readonly int rise;
+        readonly HudForm corner;
+        readonly Func<Bitmap> sample;
+        long nextProbe;
+        bool started, hasFrame, disposed;
+        public float DockProgress { get; private set; }
+
+        public FocusTransition(Form owner, StagePanel stage, HudForm corner, Func<Bitmap> sample)
+        {
+            this.sample = sample;
+            this.corner = corner;
+            bounds = stage.RectangleToScreen(stage.ClientRectangle);
+            center = new Rectangle(stage.PointToScreen(stage.ControlsOrigin), stage.ControlsFrame.Size);
+            rise = Theme.Px(7, Theme.Scale(stage));
+            owner.AddOwnedForm(background);
+            owner.AddOwnedForm(haze);
+            owner.AddOwnedForm(controls);
+            background.SetFrame(stage.BackgroundFrame, bounds, 255);
+            controls.SetFrame(stage.ControlsFrame, center, 255);
+            corner.RaiseOverlay();
+        }
+
+        static float Ease(long ms, int start, int end)
+        {
+            float t = Math.Max(0, Math.Min(1, (float)(ms - start) / (end - start)));
+            return t * t * (3f - 2f * t);
+        }
+
+        public bool Tick()
+        {
+            long ms = clock.ElapsedMilliseconds;
+            if (!started) {
+                if (ms < nextProbe) return true;
+                using (Bitmap first = sample()) {
+                    if (disposed) return false;
+                    if (first == null && ms < WaitLimitMs) { nextProbe = clock.ElapsedMilliseconds + 100; return true; }
+                    if (first != null) {
+                        haze.SetFrame(first, bounds, 1);
+                        background.RaiseOverlay();
+                        controls.RaiseOverlay();
+                        corner.RaiseOverlay();
+                        hasFrame = true;
+                    }
+                }
+                started = true;
+                clock.Restart();
+                return true;
+            }
+
+            DockProgress = Ease(ms, 205, 420);
+            if (ms >= 420) return false;
+            float lift = Ease(ms, 0, 170);
+            Rectangle moved = center;
+            moved.Offset(0, -(int)Math.Round(lift * rise));
+            controls.ShowOverlay(moved, (byte)Math.Round(255 * (1 - lift)), 1);
+            float incoming = Ease(ms, 0, 335);
+            if (hasFrame) {
+                // Crossfade through a softened copy of the first frame, leaving the
+                // underlying live desktop untouched and at its final pixel size.
+                float soft = 1 - Ease(ms, 115, 335);
+                haze.ShowOverlay(bounds, (byte)Math.Round(255 * soft), 1);
+            }
+            background.ShowOverlay(bounds, (byte)Math.Round(255 * (1 - incoming)), 1);
+            return true;
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            controls.Dispose();
+            haze.Dispose();
+            background.Dispose();
+        }
+    }
+}

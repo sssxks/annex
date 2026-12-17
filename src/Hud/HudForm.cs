@@ -444,6 +444,13 @@ namespace Annex.Hud
             base.WndProc(ref m);
         }
 
+        public void RaiseOverlay()
+        {
+            if (!Visible) return;
+            IntPtr top = Owner != null && Owner.TopMost ? Win32.HWND_TOPMOST : Win32.HWND_TOP;
+            Win32.SetWindowPos(Handle, top, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
+        }
+
         public void ShowOverlay(Rectangle contentScreenRect, byte alpha, float scale)
         {
             float s = scale > 0.25f ? scale : Theme.Scale(Owner ?? (Control)this);
@@ -463,6 +470,7 @@ namespace Annex.Hud
                 if (cacheHit) Win32.CommitLayeredHdc(Handle, outer.Location, cachedSurface.Hdc, cachedSurface.Size, currentAlpha);
                 else RebuildAndCommit(outer, s);
                 Win32.ShowWindow(Handle, Win32.SW_SHOWNOACTIVATE);
+                if (Owner != null && Owner.TopMost) RaiseOverlay();
             } else if (!cacheHit) {
                 RebuildAndCommit(outer, s);
             } else if (alphaChanged) {

@@ -188,31 +188,43 @@ namespace Annex.App
             return ih != IntPtr.Zero ? ih : (uiMain != IntPtr.Zero ? uiMain : Handle);
         }
 
-        // Capture a tiny (96x54), irreversibly multi-pass blurred ambient PNG snapshot without storing readable text.
+        // The temporary focus sample never goes to StateStore. Persist only the tiny blurred PNG.
+        internal Bitmap SampleFocusFrame() => CaptureBlurredFrame(Math.Min(320, Width / 5), Math.Min(180, Height / 5), 2, true);
+
         public byte[] CaptureBlurredBackdrop()
         {
+            using (Bitmap tiny = CaptureBlurredFrame(96, 54, 4, false)) {
+                if (tiny == null) return null;
+                using (var ms = new MemoryStream()) { tiny.Save(ms, ImageFormat.Png); return ms.ToArray(); }
+            }
+        }
+
+        Bitmap CaptureBlurredFrame(int width, int height, int radius, bool skipBlank)
+        {
             if (!IsHandleCreated || !Visible || Width < 64 || Height < 36) return null;
+            Bitmap sample = null;
             try {
-                using (var raw = new Bitmap(Width, Height, PixelFormat.Format32bppArgb)) {
+                using (var raw = new Bitmap(Width, Height, PixelFormat.Format32bppRgb)) {
                     using (var g = Graphics.FromImage(raw)) {
                         IntPtr hdc = g.GetHdc();
                         try { if (!Win32.PrintWindow(Handle, hdc, PW_RENDERFULLCONTENT)) return null; }
                         finally { g.ReleaseHdc(hdc); }
                     }
-                    const int tw = 96, th = 54;
-                    using (var tiny = new Bitmap(tw, th, PixelFormat.Format32bppArgb)) {
-                        using (var g = Graphics.FromImage(tiny)) {
-                            g.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                            g.DrawImage(raw, 0, 0, tw, th);
-                        }
-                        if (!BlurNonBlackInPlace(tiny, 4, 3)) return null;
-                        using (var ms = new MemoryStream()) { tiny.Save(ms, ImageFormat.Png); return ms.ToArray(); }
+                    sample = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+                    using (var g = Graphics.FromImage(sample)) {
+                        g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                        g.DrawImage(raw, 0, 0, width, height);
                     }
                 }
-            } catch { return null; }
+                if (BlurNonBlackInPlace(sample, radius, 3, skipBlank)) return sample;
+            } catch (Exception ex) when (ex is ExternalException || ex is ArgumentException || ex is InvalidOperationException) {
+                // The ActiveX surface may be replaced during a display change.
+            }
+            sample?.Dispose();
+            return null;
         }
 
-        static bool BlurNonBlackInPlace(Bitmap bmp, int radius, int passes)
+        static bool BlurNonBlackInPlace(Bitmap bmp, int radius, int passes, bool skipBlank)
         {
             int w = bmp.Width, h = bmp.Height;
             var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
@@ -221,10 +233,14 @@ namespace Annex.App
                 byte[] src = new byte[stride * h], tmp = new byte[stride * h];
                 Marshal.Copy(data.Scan0, src, 0, src.Length);
                 // Skip near-black / unrendered frames so we never overwrite a valid backdrop with black.
-                long lumaSum = 0; int samples = 0;
+                long lumaSum = 0; int samples = 0, low = 765, high = 0;
                 for (int y = 4; y < h - 4; y += 6)
-                    for (int x = 4; x < w - 4; x += 8) { int i = y * stride + x * 4; lumaSum += src[i] + src[i + 1] + src[i + 2]; samples++; }
-                if (samples == 0 || (lumaSum / samples) < 18) return false;
+                    for (int x = 4; x < w - 4; x += 8) {
+                        int i = y * stride + x * 4, light = src[i] + src[i + 1] + src[i + 2];
+                        low = Math.Min(low, light); high = Math.Max(high, light);
+                        lumaSum += light; samples++;
+                    }
+                if (samples == 0 || lumaSum / samples < 18 || (skipBlank && high - low < 12)) return false;
 
                 for (int p = 0; p < passes; p++) {
                     for (int y = 0; y < h; y++) {

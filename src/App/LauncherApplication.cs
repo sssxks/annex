@@ -41,7 +41,7 @@ namespace Annex.App
         AgentHost[] knownHosts = Array.Empty<AgentHost>();
         AgentApp[] knownApps = Array.Empty<AgentApp>();
         AppWindow appWindow;
-        bool explicitExit, detachExit, installing, loginComplete, trayBalloonShown;
+        bool explicitExit, detachExit, installing, loginComplete, revealOnConnect, trayBalloonShown;
         HostSnapshot host = new HostSnapshot(HostState.Waiting, "Start the Annex desktop to check its Sunshine instance.", 0);
 
         uint ActiveChild => phase is SessionPhase.Connected live ? live.Child : 0;
@@ -200,7 +200,6 @@ namespace Annex.App
             if (setupReady && HasOrphanChild()) window.SetOrphanedSession(true);
             if (!setupReady) {
                 window.SetSession("Setup required", false, false);
-                window.ShowGuidance("One-time desktop setup", "Check Windows child sessions and helper startup in Troubleshoot.");
                 window.SetHost(new HostSnapshot(HostState.Waiting, "A streaming host is optional. Set up Windows, then start the desktop.", 0));
             }
         }
@@ -352,6 +351,7 @@ namespace Annex.App
                 // Saved only once it has signed in (see Poll), so a typo is never remembered.
                 unverified = true;
             }
+            revealOnConnect = phase.Kind != PhaseKind.Reconnecting;
             disconnectReason = 0; loginComplete = false;
             phase = new SessionPhase.Connecting(clock.ElapsedMilliseconds, unverified);
             try {
@@ -523,7 +523,8 @@ namespace Annex.App
         {
             if (live.ViewerShown) return;
             live.ViewerShown = true;
-            window.RevealViewer();
+            window.RevealViewer(revealOnConnect && rdp != null ? rdp.SampleFocusFrame : (Func<Bitmap>)null);
+            revealOnConnect = false;
             RdpInputSettings.Apply(ocx, window.InputMode == ViewerInputMode.Takeover);
         }
 
@@ -531,7 +532,7 @@ namespace Annex.App
         {
             // Keep the dark booting stage up until RDP logon / output surface is ready (never flashing blank/white).
             if (!live.ViewerShown && IsViewerReadyToReveal(live, now)) RevealConnectedViewer(live);
-            if (live.LastBackdropAt == 0 || now - live.LastBackdropAt > 45000) CaptureBackdropSnapshot();
+            if (live.ViewerShown && !window.Revealing && (live.LastBackdropAt == 0 || now - live.LastBackdropAt > 45000)) CaptureBackdropSnapshot();
             window.SetOrphanedSession(false);
             uint actual = (Win32.WTSGetChildSessionId(out uint found) && PeerIdentity.IsTarget(found, (uint)NativeProcess.CurrentSession(), Win32.WTSGetActiveConsoleSessionId())) ? found : 0;
             UpdateHostForChild(live.Child, actual);
