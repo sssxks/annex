@@ -15,8 +15,8 @@ namespace Annex.Hud
         const float ShadowPadL = 20f, ShadowPadT = 14f, ShadowPadR = 20f, ShadowPadB = 24f;
         const int HoverDelayMs = 120, FadeDurationMs = 130;
 
-        readonly Timer fallback = new Timer { Interval = 50 };
-        bool running, waiting, surfaceChanged;
+        readonly FrameClock frames;
+        bool running, surfaceChanged;
         Point submittedLocation;
         byte submittedAlpha;
         readonly Stopwatch hoverClock = Stopwatch.StartNew();
@@ -61,15 +61,13 @@ namespace Annex.Hud
         Size cachedContentSize, frameSize;
         float labelAge;
 
-        public HudTip()
+        public HudTip(FrameClock frames)
         {
+            this.frames = frames;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             TopMost = true;
-            fallback.Tick += delegate {
-                if (running && hoverClock.Elapsed.TotalMilliseconds - lastFrameMs >= 32) TickFrame();
-            };
         }
 
         protected override bool ShowWithoutActivation => true;
@@ -127,39 +125,16 @@ namespace Annex.Hud
         {
             if (running) return;
             running = true;
-            fallback.Start();
-            RequestFrame();
+            frames.Request();
         }
 
-        void StopFrames()
-        {
-            running = false;
-            fallback.Stop();
-        }
+        void StopFrames() => running = false;
 
-        // Wait off the UI thread. Keep at most one callback pending, even during input bursts.
-        void RequestFrame()
+        public void Advance()
         {
-            if (waiting || !running) return;
-            waiting = true;
-            System.Threading.ThreadPool.QueueUserWorkItem(delegate {
-                long start = Stopwatch.GetTimestamp();
-                bool synced = false;
-                try { synced = Win32.DwmFlush() == 0; }
-                catch (Exception ex) when (ex is DllNotFoundException || ex is EntryPointNotFoundException) { }
-                if (!synced) System.Threading.Thread.Sleep(15);
-                else if (Stopwatch.GetTimestamp() - start < Stopwatch.Frequency / 1000) System.Threading.Thread.Sleep(2);
-                try { BeginInvoke(new Action(FrameReady)); }
-                catch (InvalidOperationException) { } // Window closed while waiting for DWM.
-            });
-        }
-
-        void FrameReady()
-        {
-            waiting = false;
             if (!running) return;
             TickFrame();
-            RequestFrame();
+            if (running) frames.Request();
         }
 
         void TickFrame()
@@ -378,7 +353,6 @@ namespace Annex.Hud
         {
             if (disposing) {
                 running = false;
-                fallback.Dispose();
                 snapshot?.Dispose();
                 foreach (var item in labels) item.Canvas.Dispose();
                 labels.Clear();

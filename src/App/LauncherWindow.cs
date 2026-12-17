@@ -29,7 +29,8 @@ namespace Annex.App
 
         const int PopoverAnimMs = 135, NoticeEnterMs = 120, NoticeExitMs = 200;
 
-        readonly HudTip darkTip = new HudTip();
+        readonly FrameClock frames;
+        readonly HudTip darkTip;
         readonly PillDockForm pillDock;
         readonly CornerHudForm cornerHud;
         readonly LiftShadowForm liftShadow = new LiftShadowForm();
@@ -49,7 +50,7 @@ namespace Annex.App
         readonly PairingSteps pairingHelp;
 
         readonly StagePanel stage;
-        readonly Timer hudTimer = new Timer { Interval = 16 };
+        readonly Timer hudTimer = new Timer { Interval = 10 };
         readonly Stopwatch hudClock = Stopwatch.StartNew();
         readonly List<HostEntry> hostEntries = new List<HostEntry>();
 
@@ -104,6 +105,8 @@ namespace Annex.App
 
         public LauncherWindow()
         {
+            frames = new FrameClock(this, AdvanceFrame);
+            darkTip = new HudTip(frames);
             Text = "Annex";
             AutoScaleMode = AutoScaleMode.None;
             baseFont = new Font("Segoe UI", 9.5f);
@@ -233,7 +236,7 @@ namespace Annex.App
             };
             Deactivate += delegate { OnLauncherDeactivate(); };
             FormClosing += delegate { HideHudForExit(); };
-            hudTimer.Tick += OnHudTimerTick;
+            hudTimer.Tick += delegate { PollGlobalInput(); frames.Poll(); };
 
             SetDisplayResolution(1280, 720);
             SetHost(host);
@@ -916,21 +919,20 @@ namespace Annex.App
             return inputMode != ViewerInputMode.Takeover || cursor.Y <= Top + (int)(72 * s) || now < revealUntilMs;
         }
 
-        void OnHudTimerTick(object sender, EventArgs e)
+        void AdvanceFrame()
         {
             if (IsDisposed || !IsHandleCreated) return;
+            darkTip.Advance();
+            if (!hudTimer.Enabled || WindowState == FormWindowState.Minimized) return;
             long now = hudClock.ElapsedMilliseconds;
             float dt = lastHudTickMs < 0 ? 16f : Math.Max(0f, Math.Min(64f, (float)(now - lastHudTickMs)));
             lastHudTickMs = now;
 
-            if (!viewerRevealed) stage.TickMotion();
+            bool stageMoving = !viewerRevealed && stage.TickMotion();
             var current = focus;
             bool revealing = current != null;
             if (revealing && !current.Tick() && current == focus) EndFocus();
-            PollGlobalInput();
             bool needSync = pillDock.TickMotion(dt) || revealing;
-            // A 16 ms WinForms timer can round up to two Windows clock ticks.
-            hudTimer.Interval = needSync || (liftProgress > 0 && liftProgress < 1) ? 10 : 16;
 
             if (nudgeActive) {
                 if (!connected || inputMode != ViewerInputMode.ViewOnly) ClearTakeoverNudge(true);
@@ -961,6 +963,7 @@ namespace Annex.App
             needSync |= StepToward(ref hudProgress, ShouldShowHud() ? 1f : 0f, dt, 145f, 180f);
 
             if (needSync) SyncHud();
+            if (needSync || stageMoving || nudgeActive) frames.Request();
         }
 
         void PollGlobalInput()
@@ -1072,7 +1075,7 @@ namespace Annex.App
 
             // 4. The entry tools stay at the left edge. Only the viewer gets a centered dock.
             if (alpha > 0) {
-                if (pillDock.ResizingPill) hudTimer.Interval = 10;
+                if (pillDock.ResizingPill) frames.Request();
                 Size dsz = pillDock.DesiredSize(s);
                 bool entry = !connected || stage.IsBooting;
                 int dockLeft = entry ? Left + Theme.Px(10, s) : Left + (Width - dsz.Width) / 2;

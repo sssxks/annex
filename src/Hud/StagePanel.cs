@@ -37,7 +37,7 @@ namespace Annex.Hud
             return true;
         }
 
-        public void TickMotion()
+        public bool TickMotion()
         {
             long now = clock.ElapsedMilliseconds;
             float dt = lastFrame == 0 || !MotionEnabled ? 500 : Math.Min(64, now - lastFrame);
@@ -53,7 +53,9 @@ namespace Annex.Hud
             changed |= Approach(ref cancel, Attaching && CanCancel && active && now - hoverSince > 480, dt / 150f);
             changed |= Approach(ref highlight, active, dt / 140f);
             changed |= Approach(ref press, pressed == Target.Action, dt / 90f);
-            if (changed || (IsBooting && MotionEnabled)) Invalidate(foreground == null ? ClientRectangle : new Rectangle(ControlsOrigin, foreground.Size));
+            if (!changed && !(IsBooting && MotionEnabled)) return false;
+            Invalidate(foreground == null ? ClientRectangle : new Rectangle(ControlsOrigin, foreground.Size));
+            return true;
         }
 
         static float Smooth(float t) => t * t * (3f - 2f * t);
