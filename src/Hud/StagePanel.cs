@@ -22,6 +22,7 @@ namespace Annex.Hud
         public string ActionLabel = "";
         readonly Stopwatch clock = Stopwatch.StartNew();
         long lastFrame, hoverSince;
+        bool wasAttaching;
         float setup, busy, resume, cancel, press, highlight;
         public bool Attaching => IsBooting && ActionLabel.Length > 0;
         public bool CanCancel;
@@ -41,6 +42,10 @@ namespace Annex.Hud
             long now = clock.ElapsedMilliseconds;
             float dt = lastFrame == 0 || !MotionEnabled ? 500 : Math.Min(64, now - lastFrame);
             lastFrame = now;
+            if (wasAttaching != Attaching) {
+                wasAttaching = Attaching;
+                hoverSince = now;
+            }
             bool active = hover == Target.Action;
             bool changed = Approach(ref setup, SetupRequired && !IsBooting, dt / 420f);
             changed |= Approach(ref busy, Attaching, dt / 200f);
@@ -104,7 +109,7 @@ namespace Annex.Hud
         HudTextCall DrawResolution(Graphics g, float s, float centerX, float y, float opacity)
         {
             const float icon = 14f, pad = 10f, gap = 4f, height = 32f;
-            float width = Math.Min(Width / s - 156f, Math.Max(96f, HudText.Measure(StageSubtitle, HudFontStyle.Mono, 12f).Width + pad * 2 + icon + gap));
+            float width = Math.Min(Math.Min(centerX - 8, 248), Math.Max(96f, HudText.Measure(StageSubtitle, HudFontStyle.Mono, 12f).Width + pad * 2 + icon + gap));
             float x = centerX - width;
             var bounds = new RectangleF(x * s, y * s, width * s, height * s);
             resolutionBounds = Rectangle.Round(bounds);

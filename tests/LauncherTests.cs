@@ -245,6 +245,33 @@ public static class LauncherTests
                 form.Close();
             }
         });
+        check("Attach and Cancel share the same target at minimum size", delegate {
+            using (var form = new LauncherWindow()) {
+                int attach = 0, cancel = 0;
+                form.ConnectRequested += delegate { attach++; };
+                form.CancelConnectRequested += delegate { cancel++; };
+                form.ShowInTaskbar = false;
+                form.Size = form.MinimumSize;
+                form.SetSession("Ready", false, true);
+                form.Show(); Application.DoEvents();
+                var stage = Test.Find<StagePanel>(form);
+                stage.Refresh();
+                var button = stage.ActionBounds;
+                var coords = new IntPtr(((button.Top + button.Height / 2) << 16) | (button.Left + button.Width / 2));
+                void ClickButton()
+                {
+                    Win32.SendMessage(stage.Handle, 0x0201, new IntPtr(1), coords);
+                    Win32.SendMessage(stage.Handle, 0x0202, IntPtr.Zero, coords);
+                }
+                ClickButton();
+                Test.Assert(attach == 1 && cancel == 0, "Attach did not fire");
+                form.SetSession("Connecting...", false, true);
+                stage.Refresh();
+                Test.Assert(stage.ActionBounds == button, "action moved while connecting");
+                ClickButton();
+                Test.Assert(attach == 1 && cancel == 1, "Cancel did not replace Attach");
+            }
+        });
         check("Focus waits for a desktop sample, releases its layers, and aborts on disconnect", delegate {
             if (!StagePanel.MotionEnabled) return;
             using (var form = new LauncherWindow()) using (var viewer = new Panel()) {

@@ -622,7 +622,7 @@ namespace Annex.App
                     : setupReady ? ResolutionName : "Enable Windows child sessions to connect.";
                 stage.ActionLabel = ending ? "" : !setupReady ? "Troubleshoot" : orphanedSession ? "Resume" : "Attach";
             }
-            if (!stage.ShowResolution && dropdownOwner == DropdownOwner.StageResolution) CloseDropdown();
+            if ((isBooting || !stage.ShowResolution) && dropdownOwner == DropdownOwner.StageResolution) CloseDropdown();
             stage.Invalidate();
             if (IsHandleCreated && Visible) SyncHud();
         }
