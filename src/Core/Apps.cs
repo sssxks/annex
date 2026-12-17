@@ -166,6 +166,14 @@ namespace Annex.Core
             return new AppLaunchSpec(app.ExecutablePath, arguments, Path.GetDirectoryName(app.ExecutablePath), app.Kind);
         }
 
+        public static AppLaunchSpec BraveTaskbar(App app, string localAppData, bool child)
+        {
+            if (app.Kind != AppKind.Brave) throw new ArgumentException("Expected Brave Browser.", nameof(app));
+            const string source = "--source-shortcut-location=taskbar";
+            string[] arguments = child ? Build(app, localAppData).Arguments.Concat(new[] { source }).ToArray() : new[] { source };
+            return new AppLaunchSpec(app.ExecutablePath, arguments, Path.GetDirectoryName(app.ExecutablePath), app.Kind);
+        }
+
         public static AppLaunchResult Ownership(AppLaunchSpec spec, int session, ProcessInfo[] processes)
         {
             if (spec.Kind != AppKind.Steam) return null;

@@ -36,6 +36,18 @@ static class ChildAppTests
                     Test.Assert(Marshal.PtrToStringUni(Marshal.ReadIntPtr(memory, (i + 1) * IntPtr.Size)) == expected[i], "argument changed: " + i);
             } finally { if (memory != IntPtr.Zero) LocalFree(memory); }
         });
+        check("Brave taskbar uses the child app profile only in the child session", delegate {
+            using (var root = Test.Temp("brave-taskbar")) {
+                string exe = Path.Combine(root, "brave.exe");
+                File.WriteAllText(exe, "fixture");
+                var app = new App(exe, AppKind.Brave);
+                const string source = "--source-shortcut-location=taskbar";
+                Test.Assert(AppLauncher.BraveTaskbar(app, root, false).Arguments.SequenceEqual(new[] { source }, StringComparer.Ordinal)
+                    && !Directory.Exists(Path.Combine(root, "Annex")), "parent profile changed");
+                Test.Assert(AppLauncher.BraveTaskbar(app, root, true).Arguments.SequenceEqual(new[] {
+                    "--user-data-dir=" + Path.Combine(root, "Annex", "Brave-Child"), source }, StringComparer.Ordinal), "wrong taskbar profile");
+            }
+        });
         check("child browsers and VS Code use stable independent profiles aligned with VSCODE_APPDATA", delegate {
             using (var root = Test.Temp("apps")) {
                 foreach (AppKind kind in new[] { AppKind.Chrome, AppKind.Edge, AppKind.Brave }) {

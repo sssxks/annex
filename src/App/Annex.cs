@@ -446,6 +446,19 @@ namespace Annex.App
             string command = args.Length == 0 ? "" : args[0].ToLowerInvariant();
             if (command == "-setup") return DesktopSetup.Run(baseDir, args.Length > 1 ? args[1] : null);
             if (command == "-agent") return SessionAgent.Run(baseDir);
+            if (command == "-brave-taskbar") {
+                try {
+                    if (args.Length != 2) throw new ArgumentException("Expected the path to Brave.", nameof(args));
+                    AppLaunchSpec spec = AppLauncher.BraveTaskbar(AppCatalog.Register(args[1]),
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), NativeProcess.IsCurrentSessionChild());
+                    using (Process.Start(new ProcessStartInfo(spec.Executable, NativeArguments.Join(spec.Arguments)) {
+                        WorkingDirectory = spec.WorkingDirectory, UseShellExecute = false
+                    })) return 0;
+                } catch (Exception ex) {
+                    MessageBox.Show("Could not open Brave. " + ex.Message, "Annex", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return 1;
+                }
+            }
             if (command == "-exec" || command == "exec") {
                 string[] tail = new string[args.Length - 1];
                 Array.Copy(args, 1, tail, 0, tail.Length);
