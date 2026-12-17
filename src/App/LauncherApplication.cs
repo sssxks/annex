@@ -325,7 +325,7 @@ namespace Annex.App
                 // An explicit reset needs the original RDP scale properties restored on connect.
                 bool live = updated.Scale != DisplaySettings.AutoScale && State() == 1 && ocx != null;
                 if (live && rdp != null)
-                    window.ChangeLiveResolution(updated, rdp.CaptureViewerFrame, rdp.SampleFocusFrame);
+                    window.ChangeLiveResolution(updated, rdp.CaptureViewerFrame);
                 else
                     window.SetDisplayResolution(updated.Width, updated.Height, updated.Scale);
                 if (live) {
@@ -549,7 +549,7 @@ namespace Annex.App
         {
             if (live.ViewerShown) return;
             live.ViewerShown = true;
-            window.RevealViewer(revealOnConnect && rdp != null ? rdp.SampleFocusFrame : (Func<Bitmap>)null);
+            window.RevealViewer(revealOnConnect && rdp != null ? rdp.CaptureViewerFrame : (Func<Bitmap>)null);
             revealOnConnect = false;
             RdpInputSettings.Apply(ocx, window.InputMode == ViewerInputMode.Takeover);
         }

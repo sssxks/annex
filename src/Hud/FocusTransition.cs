@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Annex.Hud
@@ -10,7 +11,44 @@ namespace Annex.Hud
     {
         public virtual float DockProgress => 1f;
         public abstract bool Tick();
-        public abstract void Dispose();
+        readonly Func<Bitmap> capture;
+        readonly Func<Bitmap, Bitmap> soften;
+        Task<Bitmap> pending;
+
+        protected DesktopTransition(Func<Bitmap> capture, Func<Bitmap, Bitmap> soften)
+        {
+            this.capture = capture;
+            this.soften = soften;
+        }
+
+        // Capture on the HWND thread. A single worker owns the detached bitmap
+        // while the previous layer continues covering the desktop.
+        protected bool TrySample(bool timedOut, out Bitmap frame)
+        {
+            frame = null;
+            if (pending == null) {
+                var raw = capture();
+                if (raw == null) return true;
+                if (disposed) { raw.Dispose(); return true; }
+                pending = Task.Run(() => { using (raw) return soften(raw); });
+            }
+            if (!pending.IsCompleted) return timedOut;
+            if (pending.Status == TaskStatus.RanToCompletion) frame = pending.Result;
+            else Trace.WriteLine(pending.Exception);
+            pending = null;
+            return true;
+        }
+
+        protected bool disposed;
+        public virtual void Dispose()
+        {
+            disposed = true;
+            _ = pending?.ContinueWith(task => {
+                if (task.Status == TaskStatus.RanToCompletion) task.Result?.Dispose();
+                else Trace.WriteLine(task.Exception);
+            }, TaskScheduler.Default);
+            pending = null;
+        }
 
         protected sealed class Layer : HudForm
         {
@@ -73,15 +111,14 @@ namespace Annex.Hud
         readonly Rectangle bounds, center;
         readonly int rise;
         readonly HudForm corner;
-        readonly Func<Bitmap> sample;
         long nextProbe;
-        bool started, hasFrame, disposed;
+        bool started, hasFrame;
         float dockProgress;
         public override float DockProgress => dockProgress;
 
-        public FocusTransition(Form owner, StagePanel stage, HudForm corner, Func<Bitmap> sample)
+        public FocusTransition(Form owner, StagePanel stage, HudForm corner, Func<Bitmap> capture, Func<Bitmap, Bitmap> soften)
+            : base(capture, soften)
         {
-            this.sample = sample;
             this.corner = corner;
             bounds = stage.RectangleToScreen(stage.ClientRectangle);
             center = new Rectangle(stage.PointToScreen(stage.ControlsOrigin), stage.ControlsFrame.Size);
@@ -98,8 +135,8 @@ namespace Annex.Hud
         {
             long ms = clock.ElapsedMilliseconds;
             if (!started) {
-                if (ms < nextProbe) return true;
-                using (Bitmap first = sample()) {
+                if (ms < nextProbe || !TrySample(ms >= WaitLimitMs, out var first)) return true;
+                using (first) {
                     if (disposed) return false;
                     if (first == null && ms < WaitLimitMs) { nextProbe = clock.ElapsedMilliseconds + 100; return true; }
                     if (first != null) {
@@ -135,7 +172,7 @@ namespace Annex.Hud
         public override void Dispose()
         {
             if (disposed) return;
-            disposed = true;
+            base.Dispose();
             controls.Dispose();
             haze.Dispose();
             background.Dispose();

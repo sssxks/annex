@@ -189,11 +189,6 @@ namespace Annex.App
         }
 
         // The temporary focus sample never goes to StateStore. Persist only the tiny blurred PNG.
-        internal Bitmap SampleFocusFrame()
-        {
-            using (var raw = CaptureViewerFrame()) return raw == null ? null : SoftenFocusFrame(raw);
-        }
-
         internal static Bitmap SoftenFocusFrame(Bitmap raw) =>
             SoftenFrame(raw, Math.Min(320, raw.Width / 5), Math.Min(180, raw.Height / 5), 2, true);
 
@@ -230,7 +225,9 @@ namespace Annex.App
             try {
                 sample = new Bitmap(width, height, PixelFormat.Format32bppArgb);
                 using (var g = Graphics.FromImage(sample)) {
-                    g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    // Focus frames get three blur passes below. Preserve the area filter
+                    // for the much smaller persisted backdrop.
+                    g.InterpolationMode = skipBlank ? InterpolationMode.Bilinear : InterpolationMode.HighQualityBilinear;
                     g.DrawImage(raw, 0, 0, width, height);
                 }
                 if (BlurNonBlackInPlace(sample, radius, 3, skipBlank)) return sample;

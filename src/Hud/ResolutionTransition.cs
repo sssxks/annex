@@ -12,17 +12,16 @@ namespace Annex.Hud
     {
         readonly Layer desktop = new Layer(), veil = new Layer();
         readonly Rectangle bounds;
-        readonly Func<Bitmap> sample;
         readonly Stopwatch clock = new Stopwatch();
         readonly Size requested;
         long probeAt;
-        bool releasing, disposed;
+        bool releasing;
 
-        public ResolutionTransition(Form owner, Rectangle bounds, Size requested, bool sizeChanged, Func<Bitmap> sample)
+        public ResolutionTransition(Form owner, Rectangle bounds, Size requested, bool sizeChanged, Func<Bitmap> capture, Func<Bitmap, Bitmap> soften)
+            : base(capture, soften)
         {
             this.bounds = bounds;
             this.requested = requested;
-            this.sample = sample;
             // DPI-only changes need not fire OnRemoteDesktopSizeChange.
             probeAt = sizeChanged ? 650 : 240;
             owner.AddOwnedForm(desktop);
@@ -50,7 +49,8 @@ namespace Annex.Hud
             if (!releasing) {
                 veil.ShowOverlay(bounds, (byte)Math.Max(1, Math.Round(255 * Ease(ms, 0, 135))), 1);
                 if (ms < 135 || (ms < probeAt && ms < 1300)) return true;
-                using (Bitmap next = sample()) {
+                if (!TrySample(ms >= 1300, out var next)) return true;
+                using (next) {
                     if (disposed) return false;
                     if (next == null) {
                         if (ms < 1300) { probeAt = ms + 85; return true; }
@@ -76,7 +76,7 @@ namespace Annex.Hud
         public override void Dispose()
         {
             if (disposed) return;
-            disposed = true;
+            base.Dispose();
             veil.Dispose();
             desktop.Dispose();
         }

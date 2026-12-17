@@ -271,11 +271,14 @@ public static class LauncherTests
                 ClickButton();
                 Test.Assert(attach == 1 && cancel == 0, "second click cancelled before Cancel was visible");
                 Win32.SendMessage(stage.Handle, 0x0200, IntPtr.Zero, coords);
-                var wait = System.Diagnostics.Stopwatch.StartNew();
-                while (wait.ElapsedMilliseconds < 800) {
-                    Application.DoEvents();
-                    System.Threading.Thread.Sleep(5);
+                // Drive the synthetic hover without dispatching a real cursor leave.
+                stage.TickMotion();
+                System.Threading.Thread.Sleep(500);
+                for (int i = 0; i < 3; i++) {
+                    stage.TickMotion();
+                    System.Threading.Thread.Sleep(60);
                 }
+                stage.Refresh();
                 ClickButton();
                 Test.Assert(attach == 1 && cancel == 1, "visible Cancel was not clickable");
                 form.SetSession("Ready", false, true);
@@ -306,9 +309,9 @@ public static class LauncherTests
                     }
                     return frame;
                 }
-                Bitmap Sample() => ++probes == 1 ? null : Frame();
+                Bitmap Sample() => ++probes == 2 ? null : Frame();
                 var target = DisplaySettings.Parse("1600x1200x125");
-                form.ChangeLiveResolution(target, Frame, Sample);
+                form.ChangeLiveResolution(target, Sample);
                 Test.Assert(form.Revealing && viewer.Visible && form.OwnedForms.Length == before + 2, "resize cover missing");
                 form.RemoteDesktopResized(1600, 1200);
                 var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -316,8 +319,8 @@ public static class LauncherTests
                     Application.DoEvents();
                     System.Threading.Thread.Sleep(5);
                 }
-                Test.Assert(probes == 2 && !form.Revealing && form.OwnedForms.Length == before, "blank frame exposed or layers leaked");
-                form.ChangeLiveResolution(DisplaySettings.Parse("1600x1200x150"), Frame, Sample);
+                Test.Assert(probes == 3 && !form.Revealing && form.OwnedForms.Length == before, "blank frame exposed or layers leaked");
+                form.ChangeLiveResolution(DisplaySettings.Parse("1600x1200x150"), Sample);
                 Test.Assert(form.Revealing, "no transition for scale only");
                 form.SetSession("Disconnected", false, true);
                 Test.Assert(!form.Revealing && form.OwnedForms.Length == before, "resize cover survived disconnect");
@@ -337,8 +340,11 @@ public static class LauncherTests
                     form.SetSession("Connected", true, true);
                     form.RevealViewer(() => {
                         if (++probes == 1) return null;
-                        var frame = new Bitmap(48, 27);
-                        using (var g = Graphics.FromImage(frame)) g.Clear(Color.SteelBlue);
+                        var frame = new Bitmap(320, 180);
+                        using (var g = Graphics.FromImage(frame)) {
+                            g.Clear(Color.SteelBlue);
+                            g.FillRectangle(Brushes.White, 0, 0, 160, 180);
+                        }
                         return frame;
                     });
                     Test.Assert(form.Revealing && !form.PillDockVisible && viewer.Visible && !viewer.Enabled, "viewer or focus layer missing");

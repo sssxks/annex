@@ -530,11 +530,11 @@ namespace Annex.App
         public void RemoteDesktopResized(int width, int height) =>
             (focus as ResolutionTransition)?.Resized(width, height);
 
-        public void ChangeLiveResolution(DisplaySettings display, Func<Bitmap> capture, Func<Bitmap> sample)
+        public void ChangeLiveResolution(DisplaySettings display, Func<Bitmap> capture)
         {
             // Cover the destination before the window resize can repaint ActiveX.
             Rectangle target = DisplayBounds(display.AspectRatio);
-            var transition = PrepareResolutionTransition(display, target, capture, sample);
+            var transition = PrepareResolutionTransition(display, target, capture);
             EndFocus();
             try {
                 SetDisplayResolution(display.Width, display.Height, display.Scale);
@@ -545,7 +545,7 @@ namespace Annex.App
             }
         }
 
-        ResolutionTransition PrepareResolutionTransition(DisplaySettings display, Rectangle target, Func<Bitmap> capture, Func<Bitmap> sample)
+        ResolutionTransition PrepareResolutionTransition(DisplaySettings display, Rectangle target, Func<Bitmap> capture)
         {
             if (!connected || !viewerRevealed || !Visible || parkedInTray || !chromeRevealed
                 || WindowState == FormWindowState.Minimized || !StagePanel.MotionEnabled || !hudTimer.Enabled) return null;
@@ -556,7 +556,7 @@ namespace Annex.App
                     using (Bitmap soft = RdpBox.SoftenFocusFrame(previous)) {
                         if (soft == null || !viewerRevealed) return null;
                         bool resize = desktopWidth != display.Width || desktopHeight != display.Height;
-                        transition = new ResolutionTransition(this, target, new Size(display.Width, display.Height), resize, sample);
+                        transition = new ResolutionTransition(this, target, new Size(display.Width, display.Height), resize, capture, RdpBox.SoftenFocusFrame);
                         transition.Start(previous, soft, !isFullscreen);
                         foreach (HudForm overlay in overlays) overlay.RaiseOverlay();
                         return transition;
@@ -841,7 +841,7 @@ namespace Annex.App
                 && WindowState != FormWindowState.Minimized && StagePanel.MotionEnabled && hudTimer.Enabled) {
                 stage.Refresh();
                 if (stage.BackgroundFrame != null && stage.ControlsFrame != null) {
-                    focus = new FocusTransition(this, stage, cornerHud, sample);
+                    focus = new FocusTransition(this, stage, cornerHud, sample, RdpBox.SoftenFocusFrame);
                 }
             }
             signingOut = false;
