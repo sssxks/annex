@@ -62,6 +62,29 @@ static class HostProfileTests
             foreach (string bad in new[] { "port=0", "port=5", "port=65515", "port=-1", "port=+48989", "port=abc", "port=", "port 48989", "port=999999999999", "port=48989\nport=50000" })
                 Test.Assert(Test.Refused<InvalidDataException>(() => HostConfiguration.ParsePort(bad)), "invalid port accepted: " + bad);
         });
+        check("game input repair accepts generated profiles and refuses custom commands and unrelated files", delegate {
+            using (var f = new Fixture()) {
+                Finding Inspect() => HostProtection.InspectProfile(f.Root, f.Host);
+                Test.Assert(Inspect() is Finding.Change missing && missing.Admin, "new profile has no setup action");
+                var profile = f.Prepare();
+                Test.Assert(Inspect() is Finding.Change writable && writable.Admin, "generated profile not repairable");
+                string beforePairing = ((Finding.Change)Inspect()).Expected;
+                File.WriteAllText(Path.Combine(profile.DataDirectory, "sunshine_state.json"), "{}");
+                Test.Assert(((Finding.Change)Inspect()).Expected != beforePairing, "stale approval survived a pairing change");
+                string apps = Path.Combine(profile.DataDirectory, "apps.json");
+                File.WriteAllText(apps, @"{""apps"":[{""image-path"":""desktop.png"",""name"":""Desktop"",""uuid"":""216D5A22-FCC6-EB04-CD1D-8F1D73B4C0AE""}],""env"":{},""version"":2}");
+                Test.Assert(Inspect() is Finding.Change, "Apollo Desktop profile not repairable");
+                File.WriteAllText(apps, @"{""apps"":[{""name"":""Desktop"",""cmd"":""custom""}]}");
+                Test.Assert(Test.Refused<IOException>(() => Inspect()), "custom app approved");
+                File.WriteAllText(apps, HostProfiles.DefaultApps);
+                string config = File.ReadAllText(profile.ConfigPath);
+                File.AppendAllText(profile.ConfigPath, "prep_cmd = custom");
+                Test.Assert(Test.Refused<IOException>(() => Inspect()), "custom config approved");
+                File.WriteAllText(profile.ConfigPath, config);
+                File.WriteAllText(Path.Combine(profile.DataDirectory, "other"), "private");
+                Test.Assert(Test.Refused<IOException>(() => Inspect()), "unexpected file approved");
+            }
+        });
         check("hosts and configs the user can modify are never elevated and held files cannot be swapped", delegate {
             using (var dir = Test.Temp("elevation")) {
                 string exe = Path.Combine(dir, "Sunshine", "sunshine.exe"), conf = Path.Combine(dir, "Sunshine", "config", "sunshine.conf");

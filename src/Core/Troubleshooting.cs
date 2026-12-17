@@ -10,7 +10,7 @@ using Microsoft.Win32;
 
 namespace Annex.Core
 {
-    enum Check { Viewer, Helper, Startup, Folder, Sessions, RemoteDesktop, Graphics, FrameInterval, Background, DisplayDriver }
+    enum Check { Viewer, Helper, Startup, Folder, Sessions, RemoteDesktop, Graphics, FrameInterval, Background, DisplayDriver, GameInput }
 
     abstract class Finding
     {
@@ -34,7 +34,7 @@ namespace Annex.Core
         {
             public string Expected { get; }
             public bool Optional => Check == Check.Graphics || Check == Check.FrameInterval || Check == Check.Background;
-            public bool Admin => Check == Check.Sessions || Check == Check.RemoteDesktop || Check == Check.Graphics || Check == Check.FrameInterval;
+            public bool Admin => Check == Check.GameInput || Check == Check.Sessions || Check == Check.RemoteDesktop || Check == Check.Graphics || Check == Check.FrameInterval;
             public Change(Check check, string status, string expected) : base(check, status) { Expected = expected; }
         }
     }
@@ -70,6 +70,8 @@ namespace Annex.Core
                         return new Finding.Issue(check, "No reply", result.Status.Message == AgentClient.OutdatedAgent
                             ? "A different helper is running. Save your work before signing out. Check the startup folder below first."
                             : "Check Helper at sign-in first. In the Annex desktop, open File Explorer and type shell:startup in the address bar. Open annex-helper.cmd, then choose Check again.");
+                    case Check.GameInput:
+                        return HostProtection.Inspect(root);
                     case Check.Startup:
                         return Startup();
                     case Check.Folder:
@@ -151,7 +153,9 @@ namespace Annex.Core
         {
             Check check = change.Check;
             Current(check, change.Expected);
-            if (check == Check.Folder) {
+            if (check == Check.GameInput) {
+                Start(Path.Combine(root, "Annex.exe"), new[] { "-repair", check.ToString(), change.Expected, Win32.CurrentUserSid.Value }, true);
+            } else if (check == Check.Folder) {
                 InstallationIdentity.Save(record, root);
             } else if (check == Check.Startup) {
                 string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
@@ -195,6 +199,10 @@ namespace Annex.Core
                 using (var identity = WindowsIdentity.GetCurrent()) {
                     if (args.Length != 4 || args[3] != identity.User.Value || !new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)
                         || !Enum.TryParse(args[1], out Check check) || check.ToString() != args[1]) return 2;
+                    if (check == Check.GameInput) {
+                        HostProtection.Repair(root, args[2]);
+                        return 0;
+                    }
                     var diagnostics = new Troubleshooting(root, new AgentClient(root));
                     if (!diagnostics.Current(check, args[2]).Admin) return 2;
                     if (check == Check.Sessions) return Win32.EnableChildSessions() ? 0 : 1;

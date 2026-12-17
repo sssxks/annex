@@ -13,12 +13,13 @@ namespace Annex.App
     {
         static readonly (string Name, string Headline, Check[] Items)[] Topics = {
             ("Connection", "Black screen or frozen picture?", new[] { Check.Viewer, Check.Sessions, Check.RemoteDesktop }),
-            ("Apps", "Apps won’t open?", new[] { Check.Helper, Check.Startup, Check.Folder }),
+            ("Apps", "App and game input issues", new[] { Check.Helper, Check.Startup, Check.Folder, Check.GameInput }),
             ("Performance", "Slow or paused graphics?", new[] { Check.Graphics, Check.FrameInterval, Check.Background, Check.DisplayDriver })
         };
 
         static string NameOf(Check check) => check switch {
             Check.Viewer => "Desktop connection",
+            Check.GameInput => "Game input permissions",
             Check.Helper => "Desktop helper",
             Check.Startup => "Helper at sign-in",
             Check.Folder => "Installation folder",
@@ -32,6 +33,7 @@ namespace Annex.App
         };
 
         static (string Button, string Details) Fix(Check check) => check switch {
+            Check.GameInput => ("Protect", "Allow the selected streaming host to run as administrator. Only administrators can edit its Annex profile. Verify that you trust all paired devices and client commands first. Stop the host before applying, then start it again."),
             Check.Sessions => ("Enable", "Allow Windows to create a second desktop on this computer."),
             Check.RemoteDesktop => ("Enable", "Allow Remote Desktop connections to this computer. Existing firewall rules stay unchanged. If they permit inbound access, other computers may be able to connect."),
             Check.Startup => ("Register", "Replace the Annex helper startup entry for your account. Windows will start this folder’s helper at sign-in."),
@@ -186,7 +188,7 @@ namespace Annex.App
                 scannedChild = id;
                 results = snapshot;
                 int count = results.Count(NeedsAttention);
-                if (change != null && Result(change.Check) is Finding.Ready) Notice("Change verified", Theme.Good);
+                if (change != null && Result(change.Check) is Finding.Ready) Notice(change.Check == Check.GameInput ? "Start host to apply" : "Change verified", Theme.Good);
                 else if (count > 0) Notice(count == 1 ? "1 issue found" : count + " issues found", Theme.Warn);
                 else Notice("Checks complete", Theme.Muted);
             } catch (Exception ex) {

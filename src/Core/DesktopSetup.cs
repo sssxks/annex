@@ -115,6 +115,15 @@ namespace Annex.Core
                 try { SetupState.RecordMissing(Path.Combine(plan.InstallRoot, "setup-state.json"), SetupState.NativeOriginals()); }
                 catch (Exception ex) { AppLog.Write("setup state: " + ex.Message); }
                 var result = Apply(plan, new NativeDesktopSetupActions());
+                if (result.Success) {
+                    string note;
+                    try { note = HostProtection.Setup(root); }
+                    catch (Exception ex) {
+                        AppLog.Write("streaming profile: " + ex.Message);
+                        note = "Streaming profile protection skipped. Check Troubleshoot > Apps. " + ex.Message;
+                    }
+                    if (note.Length > 0) result = new DesktopSetupResult(true, result.Message + Environment.NewLine + note);
+                }
                 if (RdpGraphicsHealth.IsPoolRestricted()) AppLog.Write(RdpGraphicsHealth.WarningMessage);
                 AppLog.Write("desktop setup: " + result.Message);
                 MessageBox.Show(result.Message, "Annex setup", MessageBoxButtons.OK, result.Success ? MessageBoxIcon.Information : MessageBoxIcon.Error);

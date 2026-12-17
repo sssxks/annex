@@ -96,7 +96,7 @@ namespace Annex.Core
             return null;
         }
 
-        static string BuildConfiguration(HostKind kind, string directory, int basePort)
+        internal static string BuildConfiguration(HostKind kind, string directory, int basePort)
         {
             HostPorts.Family(basePort);
             if (directory.IndexOfAny(new[] { '#', '\r', '\n', '"' }) >= 0)
@@ -116,6 +116,11 @@ namespace Annex.Core
             return config.ToString();
         }
 
+        internal const string DefaultApps = "{\"env\":{},\"apps\":[{\"name\":\"Desktop\",\"image-path\":\"desktop.png\"}]}";
+
+        internal static string ExternalDirectory(string root, HostInstallation host) =>
+            Path.Combine(Path.GetFullPath(root), "Hosts", Digest(host.Kind + "|" + host.ExecutablePath.ToUpperInvariant()));
+
         public static HostProfile Prepare(string installRoot, HostInstallation host, NetworkPort[] occupied)
         {
             if (host == null) throw new ArgumentNullException(nameof(host));
@@ -125,7 +130,7 @@ namespace Annex.Core
 
             var legacy = HostConfiguration.Load(installRoot);
             bool managed = host.Kind == HostKind.Sunshine && HostController.SamePath(host.ExecutablePath, legacy.ExecutablePath);
-            string directory = managed ? Path.GetDirectoryName(legacy.ConfigPath) : Path.Combine(Path.GetFullPath(installRoot), "Hosts", Digest(host.Kind + "|" + host.ExecutablePath.ToUpperInvariant()));
+            string directory = managed ? Path.GetDirectoryName(legacy.ConfigPath) : ExternalDirectory(installRoot, host);
             string config = managed ? legacy.ConfigPath : Path.Combine(directory, "sunshine.conf");
             Directory.CreateDirectory(directory);
             int port;
@@ -137,7 +142,7 @@ namespace Annex.Core
                 byte[] bytes = new UTF8Encoding(false).GetBytes(BuildConfiguration(host.Kind, directory, port));
                 using (var output = new FileStream(config, FileMode.CreateNew, FileAccess.Write, FileShare.Read)) output.Write(bytes, 0, bytes.Length);
                 string apps = Path.Combine(directory, "apps.json");
-                if (!File.Exists(apps)) File.WriteAllText(apps, "{\"env\":{},\"apps\":[{\"name\":\"Desktop\",\"image-path\":\"desktop.png\"}]}", new UTF8Encoding(false));
+                if (!File.Exists(apps)) File.WriteAllText(apps, DefaultApps, new UTF8Encoding(false));
             }
             return new HostProfile(host, config, directory, port, Path.GetFullPath(installRoot));
         }

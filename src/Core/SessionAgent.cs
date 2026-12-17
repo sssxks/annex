@@ -205,7 +205,7 @@ namespace Annex.Core
             string exe = profile.Installation.ExecutablePath;
             Process started;
             using (IDisposable held = ElevationPolicy.Hold(exe, profile.ConfigPath)) {
-                bool elevate = held != null && ElevationPolicy.CanElevate(exe, profile.ConfigPath);
+                bool elevate = held != null && HostProtection.CanElevate(profile);
                 ElevationPolicy.LastLaunchNote = elevate ? null : ElevationPolicy.UnelevatedNote;
                 started = Process.Start(new ProcessStartInfo(exe, NativeArguments.Join(profile.Arguments)) {
                     UseShellExecute = true, Verb = elevate ? "runas" : null, WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = Path.GetDirectoryName(exe)
