@@ -277,10 +277,10 @@ namespace Annex.App
             CustomResolutionResult chosen = RunModal(() => AnnexDialog.PromptResolution(window, current.Width, current.Height, ResolutionPresets.FormatAspectRatio));
             if (chosen == null || phase.IsEnding || window.IsDisposed) return;
             if (chosen.SaveToPresets) {
-                try { ConfigStore.AddPreset(root, chosen.Width, chosen.Height); RefreshResolutionOptions(); }
+                try { ConfigStore.AddPreset(root, chosen.Width, chosen.Height, current.Scale); RefreshResolutionOptions(); }
                 catch (Exception ex) { AppLog.Write("annex.toml save: " + ex.Message); }
             }
-            ApplyDisplayPreset(new ResolutionPreset(chosen.Width, chosen.Height));
+            ApplyDisplayPreset(new ResolutionPreset(chosen.Width, chosen.Height, "", current.Scale));
         }
 
         void EditResolutionPresets()
@@ -302,17 +302,17 @@ namespace Annex.App
         void ApplyDisplayPreset(ResolutionPreset preset)
         {
             try {
-                DisplaySettings updated = ConfigStore.Load(root).Display.WithResolution(preset.Width, preset.Height, preset.Scale);
+                DisplaySettings updated = new DisplaySettings(preset.Width, preset.Height, preset.Scale);
                 ConfigStore.SetDisplay(root, updated);
                 // An explicit reset needs the original RDP scale properties restored on connect.
-                bool live = preset.Scale != 0 && State() == 1 && ocx != null;
+                bool live = preset.Scale != DisplaySettings.AutoScale && State() == 1 && ocx != null;
                 if (live && rdp != null)
                     window.ChangeLiveResolution(updated, rdp.CaptureViewerFrame, rdp.SampleFocusFrame);
                 else
                     window.SetDisplayResolution(updated.Width, updated.Height, updated.Scale);
                 if (live) {
                     try {
-                        uint desktopScale = updated.Scale > 0 ? (uint)updated.Scale : 100u;
+                        uint desktopScale = (uint)updated.Scale;
                         // Proportional 96-DPI physical mm required by IMsRdpClient9::UpdateSessionDisplaySettings.
                         uint physW = (uint)Math.Max(10, Math.Min(10000, (int)Math.Round(updated.Width * 25.4 / 96.0)));
                         uint physH = (uint)Math.Max(10, Math.Min(10000, (int)Math.Round(updated.Height * 25.4 / 96.0)));

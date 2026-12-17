@@ -563,7 +563,7 @@ namespace Annex.App
             return FitBoundsToAspect(Bounds, ratio, ScaledMinimumSize(Theme.Scale(this), ratio), Screen.FromControl(this).WorkingArea);
         }
 
-        public void SetDisplayResolution(int width, int height, int scale = 0)
+        public void SetDisplayResolution(int width, int height, int scale = DisplaySettings.AutoScale)
         {
             if (width >= 200 && height >= 200) {
                 double prevRatio = aspectRatio;

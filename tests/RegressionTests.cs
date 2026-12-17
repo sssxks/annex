@@ -37,12 +37,12 @@ static class RegressionTests
         HostController.WebReady = _ => true; // fixtures have no real listener
         Check("display settings parse valid forms and fall back atomically on invalid input", delegate {
             Settings(null, 1920, 1080, 0);
-            Settings("2800x1272", 2800, 1272, 0);
+            Settings("2800x1272xAuto", 2800, 1272, DisplaySettings.AutoScale);
             Settings("2800x1272x225", 2800, 1272, 225);
             Settings(" 2560 X 1440 x 150\r\n", 2560, 1440, 150);
             Settings("200x200x100", 200, 200, 100);
             Settings("8192x8192x500", 8192, 8192, 500);
-            foreach (string input in new[] { "", "2800", "2800xinvalid", "2800x1272xinvalid", "0x1080", "-1x1080", "8193x1080", "1920x199", "1920x1080x99", "1920x1080x501", "1920x1080x150x200", "999999999999x1080" })
+            foreach (string input in new[] { "2800x1272", "2800x1272x0", "", "2800", "2800xinvalid", "2800x1272xinvalid", "0x1080", "-1x1080", "8193x1080", "1920x199", "1920x1080x99", "1920x1080x501", "1920x1080x150x200", "999999999999x1080" })
                 Settings(input, 1920, 1080, 0);
         });
         Check("child session logoff guard permits only real child sessions", delegate {
@@ -90,7 +90,7 @@ static class RegressionTests
             var props = new Dictionary<string, object>(StringComparer.Ordinal) { { "DesktopScaleFactor", 150u }, { "DeviceScaleFactor", 140u } };
             var settings = new RdpScaleSettings(n => props[n], (n, v) => props[n] = v);
             settings.Apply(225); Test.Assert((uint)props["DesktopScaleFactor"] == 225, "custom scale not applied");
-            settings.Apply(250); settings.Apply(0);
+            settings.Apply(250); settings.Apply(DisplaySettings.AutoScale);
             Test.Assert((uint)props["DesktopScaleFactor"] == 150 && (uint)props["DeviceScaleFactor"] == 140, "previous scale override leaked");
 
             props["DesktopScaleFactor"] = 100u; props["DeviceScaleFactor"] = 100u;
@@ -100,7 +100,7 @@ static class RegressionTests
                 props[n] = v;
             });
             Test.Assert(Test.Refused<InvalidOperationException>(() => partial.Apply(225)), "expected failure");
-            partial.Apply(0);
+            partial.Apply(DisplaySettings.AutoScale);
             Test.Assert((uint)props["DesktopScaleFactor"] == 100 && (uint)props["DeviceScaleFactor"] == 100, "partly applied override was not restored");
         });
 

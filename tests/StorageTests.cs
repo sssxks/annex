@@ -12,38 +12,39 @@ static class StorageTests
 
     public static void Run(Action<string, Action> check)
     {
-        check("Config.Parse handles TOML display, presets, Windows strings, comments, and atomic fallback", delegate {
-            string toml = "\uFEFF# Top header comment\r\n[display]\r\nwidth = 2_560 # inline width comment\r\nheight = 1600\r\nscale = 150\r\npresets = [\r\n  # handheld\r\n  \"1280x800 Deck\", # inline preset comment\r\n  '2560x1600', # literal preset\r\n  \"2560x1600 Duplicate\",\r\n  \"99x99\",\r\n]\r\n\r\n[[ignored_array_table]]\r\nwidth = 640\r\n\r\n[extra]\r\nflag = true\r\ninline = { a = 1, b = \"two\" }\r\nmulti = \"\"\"\r\nline 1\r\nline 2\"\"\"\r\n\r\n[apps]\r\nregistered = [\r\n  'C:\\Games\\Hades\\Hades.exe',\r\n  \"C:\\\\Users\\\\O'Brien\\\\\\u65E5\\u672C\\u8A9E.exe\",\r\n  'c:\\games\\hades\\hades.exe',\r\n]\r\n";
+        check("Config.Parse handles TOML display, presets, Windows strings, comments, and invalid dimensions", delegate {
+            string toml = "\uFEFF# Top header comment\r\n[display]\r\nwidth = 2_560 # inline width comment\r\nheight = 1600\r\nscale = 150\r\npresets = [\r\n  # handheld\r\n  \"1280x800x100 Deck\", # inline preset comment\r\n  '2560x1600xAuto', # literal preset\r\n  \"2560x1600xAuto Duplicate\",\r\n]\r\n\r\n[[ignored_array_table]]\r\nwidth = 640\r\n\r\n[extra]\r\nflag = true\r\ninline = { a = 1, b = \"two\" }\r\nmulti = \"\"\"\r\nline 1\r\nline 2\"\"\"\r\n\r\n[apps]\r\nregistered = [\r\n  'C:\\Games\\Hades\\Hades.exe',\r\n  \"C:\\\\Users\\\\O'Brien\\\\\\u65E5\\u672C\\u8A9E.exe\",\r\n  'c:\\games\\hades\\hades.exe',\r\n]\r\n";
             Config cfg = Config.Parse(toml);
             Test.Assert(cfg.Display.Width == 2560 && cfg.Display.Height == 1600 && cfg.Display.Scale == 150, "wrong display: " + cfg.Display.Format());
             Test.Assert(cfg.Presets.Length == 2 && cfg.Presets[0].DisplayTag == "Deck" && cfg.Presets[1].DisplayTag == "16:10", "preset mismatch");
             Test.Assert(cfg.RegisteredApps.Length == 2 && cfg.RegisteredApps[0] == @"C:\Games\Hades\Hades.exe" && cfg.RegisteredApps[1] == "C:\\Users\\O'Brien\\\u65E5\u672C\u8A9E.exe", "apps mismatch");
 
             foreach (string bad in new[] { "[display]\nwidth = 100\nheight = 1080\n", "[display]\nwidth = 2560\n", "[display]\nwidth = \"wide\"\nheight = 1080\n", "[display]\nwidth = 2560\nheight = 1440\nscale = 50\n", "[display]\nwidth = 2560\nheight = 1440\nscale = -100\n", "[display]\nscale = \"big\"\n" }) {
-                Config fb = Config.Parse(bad);
-                Test.Assert(fb.Display.Width == 1920 && fb.Display.Height == 1080 && fb.Display.Scale == 0, "invalid display did not fall back");
+                Test.Assert(Test.Refused<InvalidDataException>(() => Config.Parse(bad)), "invalid display accepted");
             }
         });
-        check("Scaled presets round trip and distinguish inherited, automatic and fixed scale", delegate {
-            Config cfg = Config.Parse("[display]\nscale = 125\npresets = ['1920x1080', '1920x1080x0', '1920x1080x150 HD', '1920x1080x150 Duplicate', '1920x1080x99', '1920x1080x501']");
-            ResolutionPreset[] presets = Config.Parse(cfg.Format()).Presets;
-            Test.Assert(presets.Length == 3 && presets[0].Scale == null && presets[1].Scale == 0
-                && presets[2].Scale == 150 && presets[2].Tag == "HD", "preset scale or tag lost");
+        check("Scale is explicit and Auto round trips without a numeric sentinel", delegate {
+            foreach (string invalid in new[] { "scale = 0", "scale = \"0\"", "presets = ['1280x800x0']", "presets = ['1280x800']" })
+                Test.Assert(Test.Refused<InvalidDataException>(() => Config.Parse("[display]\nwidth=1280\nheight=800\n" + (invalid.StartsWith("presets", StringComparison.Ordinal) ? "scale=100\n" : "") + invalid)), "accepted " + invalid);
+            Config cfg = Config.Parse("[display]\nwidth=1280\nheight=800\nscale=\"auto\"\npresets=['1280x800xAuto','1280x800x150 HD','1280x800x150 Duplicate']");
+            Test.Assert(cfg.Format().Contains("scale = \"auto\"") && cfg.Format().Contains("1280x800xAuto"), "Auto serialized as a number");
             using (var root = Test.Temp("scaled-presets")) {
                 File.WriteAllText(ConfigStore.FilePath(root), cfg.Format());
-                foreach (int i in new[] { 2, 0, 1 }) {
+                ResolutionPreset[] presets = ConfigStore.Load(root).Presets;
+                Test.Assert(presets.Length == 2 && presets[1].Tag == "HD", "deduplication failed");
+                foreach (int i in new[] { 1, 0 }) {
                     ResolutionPreset p = presets[i];
-                    ConfigStore.SetDisplay(root, ConfigStore.Load(root).Display.WithResolution(p.Width, p.Height, p.Scale));
-                    Test.Assert(ConfigStore.Load(root).Display.Scale == (i == 1 ? 0 : 150), "wrong persisted scale");
+                    ConfigStore.SetDisplay(root, new DisplaySettings(p.Width, p.Height, p.Scale));
+                    Test.Assert(ConfigStore.Load(root).Display.Scale == (i == 0 ? DisplaySettings.AutoScale : 150), "wrong persisted scale");
                 }
             }
         });
         check("ConfigStore surgical updates preserve comments and enforce 16-app cap", delegate {
             using (var root = Test.Temp("cfg-comments")) {
                 string path = ConfigStore.FilePath(root);
-                File.WriteAllText(path, "# Keep this header\r\n[display]\r\nwidth = 1920 # keep width note\r\nheight = 1080\r\nscale = 0\r\npresets = [\r\n  # My monitor\r\n  \"1920x1200\" # no trailing comma\r\n]\r\n\r\n[apps]\r\n# My games\r\nregistered = []\r\n", new UTF8Encoding(false));
+                File.WriteAllText(path, "# Keep this header\r\n[display]\r\nwidth = 1920 # keep width note\r\nheight = 1080\r\nscale = 100\r\npresets = [\r\n  # My monitor\r\n  \"1920x1200x100\" # no trailing comma\r\n]\r\n\r\n[apps]\r\n# My games\r\nregistered = []\r\n", new UTF8Encoding(false));
                 ConfigStore.SetDisplay(root, DisplaySettings.Parse("2560x1600x125"));
-                Test.Assert(ConfigStore.AddPreset(root, 3440, 1440, "UW") && !ConfigStore.AddPreset(root, 3440, 1440, "Other"), "AddPreset dedupe failed");
+                Test.Assert(ConfigStore.AddPreset(root, 3440, 1440, 125, "UW") && !ConfigStore.AddPreset(root, 3440, 1440, 125, "Other"), "AddPreset dedupe failed");
                 ConfigStore.RegisterApp(root, @"C:\Games\Celeste.exe");
                 Test.Assert(ConfigStore.RegisterApp(root, @"C:\Users\O'Brien\Tool.exe").Length == 2, "expected 2 apps");
                 string text = File.ReadAllText(path, Encoding.UTF8);
@@ -63,7 +64,7 @@ static class StorageTests
                 foreach (string text in new[] { "[display]\nwidth = 800\nwidth = 900\n", "[apps]\nregistered = ['unfinished'\n" }) {
                     string path = ConfigStore.FilePath(root);
                     File.WriteAllText(path, text);
-                    Test.Assert(Test.Refused<InvalidDataException>(() => ConfigStore.SetDisplay(root, DisplaySettings.Parse("1280x800"))), "invalid document edited");
+                    Test.Assert(Test.Refused<InvalidDataException>(() => ConfigStore.SetDisplay(root, DisplaySettings.Parse("1280x800x100"))), "invalid document edited");
                     Test.Assert(File.ReadAllText(path) == text, "invalid source changed");
                 }
             }
@@ -131,8 +132,8 @@ static class StorageTests
                 Test.Assert(s.Credential[1] == 12 && s.Backdrop[1] == 12 && s.HostSelection == hostId && s.LaunchReceipts.Count == 4, "lost concurrent state write");
 
                 Task.WaitAll(
-                    Task.Run(() => { for (int i = 0; i < 8; i++) ConfigStore.SetDisplay(root, DisplaySettings.Parse((1600 + i * 16) + "x900")); }),
-                    Task.Run(() => { for (int i = 0; i < 6; i++) ConfigStore.AddPreset(root, 1200 + i * 100, 800); }),
+                    Task.Run(() => { for (int i = 0; i < 8; i++) ConfigStore.SetDisplay(root, DisplaySettings.Parse((1600 + i * 16) + "x900x100")); }),
+                    Task.Run(() => { for (int i = 0; i < 6; i++) ConfigStore.AddPreset(root, 1200 + i * 100, 800, 100); }),
                     Task.Run(() => { for (int i = 0; i < 6; i++) ConfigStore.RegisterApp(root, @"C:\Games\App" + i + ".exe"); }));
                 Config c = ConfigStore.Load(root);
                 Test.Assert(c.Display.Width == 1600 + 7 * 16 && c.Presets.Length == 9 && c.RegisteredApps.Length == 6, "lost concurrent config write");

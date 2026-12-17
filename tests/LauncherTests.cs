@@ -142,7 +142,7 @@ public static class LauncherTests
                 form.SetSession("Connected", true, true);
                 Test.Assert(FindButton(form, "Show desktop") != null, "connected action name not updated");
                 string id = new string('a', 64);
-                form.SetDiscovery(new AgentReply { SelectionId = id, Hosts = new[] { new AgentHost { Id = id, Name = "Apollo", Path = @"C:\long folder 日本語\sunshine.exe", Version = "0.4" } }, Status = new HostSnapshot(HostState.Stopped, "off", 48989) });
+                form.SetDiscovery(new AgentReply { SelectionId = id, Hosts = new[] { new AgentHost { Id = id, Name = "Apollo", Path = @"C:\long folder æ—¥æœ¬èªž\sunshine.exe", Version = "0.4" } }, Status = new HostSnapshot(HostState.Stopped, "off", 48989) });
                 Test.Assert(FindButton(form, "Start Apollo").Enabled && Test.HasText(form, "Apollo is off") && FindButton(form, "Open app").Enabled, "Apollo selection not represented");
                 form.SetDiscovery(new AgentReply { SelectionId = HostSelection.NoneId, Hosts = new[] { new AgentHost { Id = id, Name = "Apollo", Path = @"C:\Apollo\sunshine.exe", Version = "0.4" } }, Status = LauncherPolicy.LocalOnlySnapshot() });
                 Test.Assert(form.LocalOnlyHost && Test.HasText(form, "Local desktop only") && !FindButton(form, "Start host").Visible && !FindButton(form, "Copy address").Enabled && FindButton(form, "Open app").Enabled && FindButton(form, "Takeover").Enabled, "none host posture wrong");
@@ -526,7 +526,7 @@ public static class LauncherTests
                 form.SetDisplayResolution(3840, 2160, 200);
                 bool attached = false;
                 form.ConnectRequested += delegate { attached = true; };
-                form.ResolutionSelected += preset => form.SetDisplayResolution(preset.Width, preset.Height, preset.Scale.Value);
+                form.ResolutionSelected += preset => form.SetDisplayResolution(preset.Width, preset.Height, preset.Scale);
                 form.Show(); Application.DoEvents();
                 var stage = Test.Find<StagePanel>(form);
                 var dropdown = (DropdownForm)Array.Find(form.OwnedForms, f => f is DropdownForm);
@@ -579,16 +579,16 @@ public static class LauncherTests
             }
         });
         check("ResolutionPresets, display aspect shaping, AnnexDialog.BuildPairing, and BuildCustomResolution", delegate {
-            DisplaySettings scaled = DisplaySettings.Parse("1920x1080x150").WithResolution(1280, 720);
-            Test.Assert(scaled.Format() == "1280x720x150" && Math.Abs(scaled.AspectRatio - (16.0 / 9.0)) < 0.001 && DisplaySettings.Parse("1920x1080").WithResolution(2560, 1440).Format() == "2560x1440", "display preset formatting wrong");
+            DisplaySettings scaled = DisplaySettings.Parse("1280x720x150");
+            Test.Assert(scaled.Format() == "1280x720x150" && Math.Abs(scaled.AspectRatio - (16.0 / 9.0)) < 0.001 && DisplaySettings.Parse("2560x1440xAuto").Format() == "2560x1440xAuto", "display preset formatting wrong");
 
-            ResolutionPreset[] options = ResolutionPresets.FromLines(new[] { "1920x1080", "1920x1080x125", "1920x1080x0" });
+            ResolutionPreset[] options = ResolutionPresets.FromLines(new[] { "1920x1080x100", "1920x1080x125", "1920x1080xAuto" });
             Test.Assert(ResolutionPresets.FindActive(options, 1920, 1080, 125) == options[1]
-                && ResolutionPresets.FindActive(options, 1920, 1080, 0) == options[2]
-                && ResolutionPresets.FindActive(options, 1920, 1080, 150) == options[0]
+                && ResolutionPresets.FindActive(options, 1920, 1080, DisplaySettings.AutoScale) == options[2]
+                && ResolutionPresets.FindActive(options, 1920, 1080, 150) == null
                 && ResolutionPresets.FindActive(options, 1280, 720, 125) == null, "wrong preset checked");
-            ResolutionPreset[] parsed = ResolutionPresets.Parse("# user header\n2560x1600\n2560 × 1080\n1600x1200 Retro\n1080x1920\n2560x1600 Duplicate\n99x99\ngarbage line\n3840x2160\n");
-            Test.Assert(parsed.Length == 5 && parsed[0].DisplayTag == "16:10" && parsed[1].DisplayTag == "21:9" && parsed[2].DisplayTag == "Retro" && parsed[3].DisplayTag == "9:16" && parsed[4].DisplayTag == "4K" && ResolutionPresets.Parse("# empty\nbad").Length == 3, "preset parsing mismatch");
+            ResolutionPreset[] parsed = ResolutionPresets.FromLines(new[] { "2560x1600x100", "2560 \u00d7 1080x100", "1600x1200x100 Retro", "1080x1920x100", "2560x1600x100 Duplicate", "3840x2160x100" });
+            Test.Assert(parsed.Length == 5 && parsed[0].DisplayTag == "16:10" && parsed[1].DisplayTag == "21:9" && parsed[2].DisplayTag == "Retro" && parsed[3].DisplayTag == "9:16" && parsed[4].DisplayTag == "4K", "preset parsing mismatch");
 
             using (var form = new LauncherWindow()) {
                 form.SetDisplayResolution(2560, 1600); Test.Assert(Math.Abs((double)form.ClientSize.Width / form.ClientSize.Height - 1.6) < 0.03, "16:10 ratio wrong");

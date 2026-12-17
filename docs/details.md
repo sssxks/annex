@@ -40,17 +40,17 @@ width = 1920
 height = 1080
 scale = 100
 presets = [
-  "1280x720 720p",
+  "1280x720x100 720p",
   "1920x1080x100 Full HD",
   "1920x1080x125 Full HD",
   "2560x1440x150 QHD",
-  "3840x2160x0 4K"
+  "3840x2160xAuto 4K"
 ]
 ```
 
-The optional third number sets the Windows desktop scale in percent (100–500). Omit it
-to keep the current scale, including the value set by the previous preset. Use `x0` to
-reconnect with RDP's default scaling. The label after the numbers is optional.
+Each preset requires a scale. Use a percentage from 100 to 500 or `xAuto` to
+reconnect with RDP's default scaling. Set `scale = "auto"` for the same behavior
+in `[display]`. The label after the numbers is optional.
 If you edit `width`, `height` or `scale` directly, choose **Troubleshoot… → Connection → Reconnect**.
 
 Machine-managed runtime state (saved DPAPI credential, blurred

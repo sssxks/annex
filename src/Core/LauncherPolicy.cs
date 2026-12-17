@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -13,34 +14,31 @@ namespace Annex.Core
         public int Scale { get; }
         public double AspectRatio => Height > 0 ? (double)Width / Height : 16.0 / 9.0;
 
-        DisplaySettings(int width, int height, int scale) { Width = width; Height = height; Scale = scale; }
+        internal DisplaySettings(int width, int height, int scale) { Width = width; Height = height; Scale = scale; }
 
-        internal static bool ValidScale(int scale) => scale == 0 || (scale >= 100 && scale <= 500);
-
-        public DisplaySettings WithResolution(int width, int height, int? scale = null) =>
-            width < ResolutionPresets.MinDimension || width > ResolutionPresets.MaxDimension
-            || height < ResolutionPresets.MinDimension || height > ResolutionPresets.MaxDimension
-                ? throw new ArgumentOutOfRangeException(nameof(width))
-                : new DisplaySettings(width, height, scale ?? Scale);
-
-        public string Format()
+        public const int AutoScale = 0;
+        public static bool TryScale(string text, out int scale)
         {
-            string size = Width.ToString(CultureInfo.InvariantCulture) + "x" + Height.ToString(CultureInfo.InvariantCulture);
-            return Scale > 0 ? size + "x" + Scale.ToString(CultureInfo.InvariantCulture) : size;
+            scale = AutoScale;
+            return string.Equals(text, "auto", StringComparison.OrdinalIgnoreCase)
+                || (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out scale) && scale >= 100 && scale <= 500);
         }
+
+        public static string ScaleName(int scale) => scale == AutoScale ? "Auto" : scale.ToString(CultureInfo.InvariantCulture);
+        public string TomlScale => Scale == AutoScale ? "\"auto\"" : ScaleName(Scale);
+        public string Format() => FormattableString.Invariant($"{Width}x{Height}x{ScaleName(Scale)}");
 
         public static DisplaySettings Parse(string text)
         {
-            var defaults = new DisplaySettings(1920, 1080, 0);
+            var defaults = new DisplaySettings(1920, 1080, AutoScale);
             if (text == null) return defaults;
             string[] parts = text.Trim().ToLowerInvariant().Split('x');
-            int scale = 0;
-            if ((parts.Length != 2 && parts.Length != 3)
+            if (parts.Length != 3
                 || !int.TryParse(parts[0].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int width)
                 || !int.TryParse(parts[1].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int height)
                 || width < ResolutionPresets.MinDimension || width > ResolutionPresets.MaxDimension
                 || height < ResolutionPresets.MinDimension || height > ResolutionPresets.MaxDimension
-                || (parts.Length == 3 && (!int.TryParse(parts[2].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out scale) || !ValidScale(scale))))
+                || !TryScale(parts[2].Trim(), out int scale))
                 return defaults;
             return new DisplaySettings(width, height, scale);
         }
@@ -50,10 +48,10 @@ namespace Annex.Core
     {
         public readonly int Width, Height;
         public readonly string Tag;
-        public readonly int? Scale;
-        public ResolutionPreset(int width, int height, string tag = "", int? scale = null) { Scale = scale; Width = width; Height = height; Tag = (tag ?? "").Trim(); }
+        public readonly int Scale;
+        public ResolutionPreset(int width, int height, string tag, int scale) { Scale = scale; Width = width; Height = height; Tag = (tag ?? "").Trim(); }
         public string Label => Width.ToString(CultureInfo.InvariantCulture) + " \u00D7 " + Height.ToString(CultureInfo.InvariantCulture)
-            + (Scale == null ? "" : Scale == 0 ? " (Auto)" : " (" + Scale.Value.ToString(CultureInfo.InvariantCulture) + "%)");
+            + (Scale == DisplaySettings.AutoScale ? " (Auto)" : " (" + Scale.ToString(CultureInfo.InvariantCulture) + "%)");
         public string DisplayTag => Tag.Length > 0 ? Tag : ResolutionPresets.FormatTag(Width, Height);
     }
 
@@ -62,12 +60,12 @@ namespace Annex.Core
         public const int MinDimension = 200;
         public const int MaxDimension = 8192;
         public const int MaxCount = 20;
-        static readonly Regex LinePattern = new Regex(@"^(\d+)\s*[xX\u00D7*,]\s*(\d+)(?:[xX](\d+))?(?:\s+(.+))?$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        static readonly Regex LinePattern = new Regex(@"^(\d+)\s*[xX\u00D7*,]\s*(\d+)[xX](\d+|(?i:auto))(?:\s+(.+))?$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
         public static ResolutionPreset[] Defaults() => new[] {
-            new ResolutionPreset(1280, 720, "720p"),
-            new ResolutionPreset(1920, 1080, "1080p"),
-            new ResolutionPreset(2560, 1440, "1440p")
+            new ResolutionPreset(1280, 720, "720p", DisplaySettings.AutoScale),
+            new ResolutionPreset(1920, 1080, "1080p", DisplaySettings.AutoScale),
+            new ResolutionPreset(2560, 1440, "1440p", DisplaySettings.AutoScale)
         };
 
         public static string FormatTag(int width, int height)
@@ -109,12 +107,7 @@ namespace Annex.Core
                 || !int.TryParse(m.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int height)
                 || width < MinDimension || width > MaxDimension || height < MinDimension || height > MaxDimension)
                 return false;
-            int? scale = null;
-            if (m.Groups[3].Success) {
-                if (!int.TryParse(m.Groups[3].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int value)
-                    || !DisplaySettings.ValidScale(value)) return false;
-                scale = value;
-            }
+            if (!DisplaySettings.TryScale(m.Groups[3].Value, out int scale)) return false;
             string tag = m.Groups[4].Value.Trim();
             if (tag.Length > 24) tag = tag.Substring(0, 24).Trim();
             preset = new ResolutionPreset(width, height, tag, scale);
@@ -123,30 +116,22 @@ namespace Annex.Core
 
         public static ResolutionPreset FindActive(ResolutionPreset[] options, int width, int height, int scale)
         {
-            ResolutionPreset inherited = null;
-            foreach (ResolutionPreset option in options) {
-                if (option == null || option.Width != width || option.Height != height) continue;
-                if (option.Scale == scale) return option;
-                if (!option.Scale.HasValue) inherited = option;
-            }
-            return inherited;
+            return options.FirstOrDefault(p => p != null && p.Width == width && p.Height == height && p.Scale == scale);
         }
 
         public static ResolutionPreset[] FromLines(IEnumerable<string> lines)
         {
             if (lines == null) return Defaults();
             var list = new List<ResolutionPreset>();
-            var seen = new HashSet<(int Width, int Height, int? Scale)>();
+            var seen = new HashSet<(int Width, int Height, int Scale)>();
             foreach (string raw in lines) {
-                if (list.Count >= MaxCount) break;
-                if (TryParseLine(raw, out ResolutionPreset item) && seen.Add((item.Width, item.Height, item.Scale)))
-                    list.Add(item);
+                if (!TryParseLine(raw, out ResolutionPreset item))
+                    throw new InvalidDataException("Invalid display preset. Use 1280x800x100 or 1280x800xAuto.");
+                if (seen.Add((item.Width, item.Height, item.Scale))) list.Add(item);
+                if (list.Count > MaxCount) throw new InvalidDataException("Too many display presets.");
             }
             return list.Count > 0 ? list.ToArray() : Defaults();
         }
-
-        public static ResolutionPreset[] Parse(string text) =>
-            string.IsNullOrWhiteSpace(text) ? Defaults() : FromLines(text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
     }
 
     sealed class ChildSessionController
@@ -177,7 +162,7 @@ namespace Annex.Core
 
         public void Apply(int scale)
         {
-            if (scale > 0) {
+            if (scale != DisplaySettings.AutoScale) {
                 if (!captured) {
                     originalDesktopScale = getProperty("DesktopScaleFactor");
                     originalDeviceScale = getProperty("DeviceScaleFactor");

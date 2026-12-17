@@ -32,33 +32,39 @@ namespace Annex.Core
 
         static DisplaySettings ParseDisplay(ConfigDocument doc)
         {
-            DisplaySettings defaults = DisplaySettings.Parse(null);
-            int? Number(string key, int fallback) => doc.Value("display", key) switch {
-                null => fallback,
-                IntegerValueSyntax n when n.Value >= 0 && n.Value <= int.MaxValue => (int)n.Value,
-                _ => null
+            ValueSyntax width = doc.Value("display", "width"), height = doc.Value("display", "height");
+            ValueSyntax scale = doc.Value("display", "scale");
+            if (width == null && height == null && scale == null) return DisplaySettings.Parse(null);
+            if (width is not IntegerValueSyntax w || height is not IntegerValueSyntax h
+                || w.Value < ResolutionPresets.MinDimension || w.Value > ResolutionPresets.MaxDimension
+                || h.Value < ResolutionPresets.MinDimension || h.Value > ResolutionPresets.MaxDimension)
+                throw new InvalidDataException("display.width and height must both be integers from 200 to 8192.");
+            int dpi = scale switch {
+                StringValueSyntax name when string.Equals(name.Value, "auto", StringComparison.OrdinalIgnoreCase) => DisplaySettings.AutoScale,
+                IntegerValueSyntax percent when percent.Value >= 100 && percent.Value <= 500 => (int)percent.Value,
+                _ => throw new InvalidDataException("display.scale must be 100–500 or \"auto\".")
             };
-            bool missingWidth = doc.Value("display", "width") == null;
-            bool missingHeight = doc.Value("display", "height") == null;
-            if (missingWidth != missingHeight || Number("width", defaults.Width) is not int w
-                || Number("height", defaults.Height) is not int h || Number("scale", 0) is not int scale)
-                return defaults;
-            return DisplaySettings.Parse(FormattableString.Invariant($"{w}x{h}x{scale}"));
+            return new DisplaySettings((int)w.Value, (int)h.Value, dpi);
         }
 
-        static ResolutionPreset[] ParsePresets(ConfigDocument doc) =>
-            ResolutionPresets.FromLines(doc.Strings("display", "presets"));
+        static ResolutionPreset[] ParsePresets(ConfigDocument doc)
+        {
+            ValueSyntax presets = doc.Value("display", "presets");
+            if (presets == null) return ResolutionPresets.Defaults();
+            if (presets is not ArraySyntax array) throw new InvalidDataException("display.presets must be an array.");
+            return ResolutionPresets.FromLines(array.Items.Select(item => (item.Value as StringValueSyntax)?.Value));
+        }
 
         static string[] ParseRegisteredApps(ConfigDocument doc) =>
             doc.Strings("apps", "registered").Where(p => !string.IsNullOrWhiteSpace(p) && p.Length <= 2048)
                 .Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxRegisteredApps).ToArray();
 
-        public static string FormatPresetEntry(int width, int height, string tag, int? scale = null)
+        public static string FormatPresetEntry(int width, int height, string tag, int scale)
         {
             string cleanTag = (tag ?? "").Trim();
             if (cleanTag.Length > 24) cleanTag = cleanTag.Substring(0, 24).Trim();
             string dims = width.ToString(CultureInfo.InvariantCulture) + "x" + height.ToString(CultureInfo.InvariantCulture);
-            if (scale.HasValue) dims += "x" + scale.Value.ToString(CultureInfo.InvariantCulture);
+            dims += "x" + DisplaySettings.ScaleName(scale);
             return cleanTag.Length > 0 ? dims + " " + cleanTag : dims;
         }
 
@@ -70,7 +76,7 @@ namespace Annex.Core
                 + "[display]" + nl
                 + "width = " + Display.Width.ToString(CultureInfo.InvariantCulture) + nl
                 + "height = " + Display.Height.ToString(CultureInfo.InvariantCulture) + nl
-                + "scale = " + Display.Scale.ToString(CultureInfo.InvariantCulture) + nl
+                + "scale = " + Display.TomlScale + nl
                 + "# Example: 1920x1080x125 Full HD sets 125% scaling. Omit x125 to keep the current scale." + nl
                 + "presets = " + ConfigDocument.FormatStringArray(Presets.Select(p => FormatPresetEntry(p.Width, p.Height, p.Tag, p.Scale)), false, nl) + nl + nl
                 + "[apps]" + nl
@@ -111,12 +117,12 @@ namespace Annex.Core
             FileLock.WithLock(path, () => {
                 string updated = ConfigDocument.SetValue(ReadOrDefault(path), "display", "width", display.Width.ToString(CultureInfo.InvariantCulture));
                 updated = ConfigDocument.SetValue(updated, "display", "height", display.Height.ToString(CultureInfo.InvariantCulture));
-                updated = ConfigDocument.SetValue(updated, "display", "scale", display.Scale.ToString(CultureInfo.InvariantCulture));
+                updated = ConfigDocument.SetValue(updated, "display", "scale", display.TomlScale);
                 WriteValidated(path, updated);
             });
         }
 
-        public static bool AddPreset(string root, int width, int height, string tag = "")
+        public static bool AddPreset(string root, int width, int height, int scale, string tag = "")
         {
             if (width < ResolutionPresets.MinDimension || width > ResolutionPresets.MaxDimension
                 || height < ResolutionPresets.MinDimension || height > ResolutionPresets.MaxDimension)
@@ -125,8 +131,8 @@ namespace Annex.Core
             return FileLock.WithLock(path, () => {
                 string existing = ReadOrDefault(path);
                 Config current = Config.Parse(existing);
-                if (current.Presets.Any(p => p.Width == width && p.Height == height && !p.Scale.HasValue)) return false;
-                string entry = Config.FormatPresetEntry(width, height, tag);
+                if (current.Presets.Any(p => p.Width == width && p.Height == height && p.Scale == scale)) return false;
+                string entry = Config.FormatPresetEntry(width, height, tag, scale);
                 IEnumerable<string> fallbackAll = current.Presets.Select(p => Config.FormatPresetEntry(p.Width, p.Height, p.Tag, p.Scale)).Concat(new[] { entry });
                 WriteValidated(path, ConfigDocument.AppendArrayString(existing, "display", "presets", ConfigDocument.FormatString(entry, false), fallbackAll, false));
                 return true;
@@ -153,7 +159,7 @@ namespace Annex.Core
 
         static void WriteValidated(string path, string text)
         {
-            ConfigDocument.Parse(text);
+            Config.Parse(text);
             AtomicFile.WriteAllText(path, text);
         }
 
