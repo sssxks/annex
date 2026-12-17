@@ -269,7 +269,22 @@ public static class LauncherTests
                 stage.Refresh();
                 Test.Assert(stage.ActionBounds == button, "action moved while connecting");
                 ClickButton();
-                Test.Assert(attach == 1 && cancel == 1, "Cancel did not replace Attach");
+                Test.Assert(attach == 1 && cancel == 0, "second click cancelled before Cancel was visible");
+                Win32.SendMessage(stage.Handle, 0x0200, IntPtr.Zero, coords);
+                var wait = System.Diagnostics.Stopwatch.StartNew();
+                while (wait.ElapsedMilliseconds < 800) {
+                    Application.DoEvents();
+                    System.Threading.Thread.Sleep(5);
+                }
+                ClickButton();
+                Test.Assert(attach == 1 && cancel == 1, "visible Cancel was not clickable");
+                form.SetSession("Ready", false, true);
+                form.ShowGuidance("Could not resume this desktop", "Try Resume desktop again.");
+                stage.Refresh();
+                var retry = stage.ActionBounds;
+                form.SetSession("Connecting...", false, true);
+                stage.Refresh();
+                Test.Assert(stage.ActionBounds == retry, "retry target moved while attaching");
             }
         });
         check("Live resolution masks blank frames, handles aspect changes and releases overlays", delegate {

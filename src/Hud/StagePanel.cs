@@ -23,6 +23,8 @@ namespace Annex.Hud
         readonly Stopwatch clock = Stopwatch.StartNew();
         long lastFrame, hoverSince;
         bool wasAttaching;
+        float? guidanceActionY;
+        bool CancelReady => CanCancel && cancel >= .5f && wasAttaching;
         float setup, busy, resume, cancel, press, highlight;
         public bool Attaching => IsBooting && ActionLabel.Length > 0;
         public bool CanCancel;
@@ -44,6 +46,8 @@ namespace Annex.Hud
             lastFrame = now;
             if (wasAttaching != Attaching) {
                 wasAttaching = Attaching;
+                cancel = 0;
+                pressed = Target.None;
                 hoverSince = now;
             }
             bool active = hover == Target.Action;
@@ -53,6 +57,7 @@ namespace Annex.Hud
             changed |= Approach(ref cancel, Attaching && CanCancel && active && now - hoverSince > 480, dt / 150f);
             changed |= Approach(ref highlight, active, dt / 140f);
             changed |= Approach(ref press, pressed == Target.Action, dt / 90f);
+            if (active) Cursor = !IsBooting || CancelReady ? Cursors.Hand : Cursors.Default;
             if (!changed && !(IsBooting && MotionEnabled)) return false;
             Invalidate(foreground == null ? ClientRectangle : new Rectangle(ControlsOrigin, foreground.Size));
             return true;
@@ -258,6 +263,7 @@ namespace Annex.Hud
                 g.TranslateTransform(-origin.X, -origin.Y);
                 actionBounds = RectangleF.Empty;
                 resolutionBounds = Rectangle.Empty;
+                if (!Attaching) guidanceActionY = null;
                 if (IsBooting && !Attaching) {
                     DrawSpinner(g, new RectangleF((cx - 14) * s, (cy - 34) * s, 28 * s, 28 * s), Theme.Accent, 2.5f * s);
                     Label(StageTitle, cy + 4, 26, 16, Theme.Text, true);
@@ -268,7 +274,11 @@ namespace Annex.Hud
                         float height = Math.Min(68, Math.Max(20, HudText.MeasureWrappedHeight(StageSubtitle, HudFontStyle.Ui, 13, Math.Min(lw - 32, 480))));
                         Label(StageTitle, cy - height / 2 - 37, 28, 17, Theme.Text, true);
                         Label(StageSubtitle, cy - height / 2 - 6, height, 13, Theme.Text);
-                        DrawAction(g, text, s, cx, cy + height / 2 + 28, 126, 0);
+                        guidanceActionY = height / 2 + 28;
+                        DrawAction(g, text, s, cx, cy + guidanceActionY.Value, 126, 0);
+                    } else if (Attaching && guidanceActionY.HasValue) {
+                        // Preserve the retry target under the pointer through Cancel.
+                        DrawAction(g, text, s, cx, cy + guidanceActionY.Value, 126, 0);
                     } else {
                         float mark = (35 + unit * .034f) * (1 - .24f * t);
                         float markY = cy - gap - (27 + .015f * unit) * t;
@@ -299,7 +309,7 @@ namespace Annex.Hud
             Target hit = HitTest(e.Location);
             if (hit == hover) return;
             hover = hit; hoverSince = clock.ElapsedMilliseconds;
-            Cursor = hit == Target.None ? Cursors.Default : Cursors.Hand;
+            Cursor = hit == Target.None || (IsBooting && !CancelReady) ? Cursors.Default : Cursors.Hand;
             Invalidate();
         }
 
@@ -316,6 +326,11 @@ namespace Annex.Hud
         {
             if (e.Button == MouseButtons.Left) {
                 pressed = HitTest(e.Location);
+                if (pressed == Target.Action && IsBooting && !CancelReady) {
+                    pressed = Target.None;
+                    if (hover != Target.Action) { hover = Target.Action; hoverSince = clock.ElapsedMilliseconds; }
+                    return;
+                }
                 if (pressed != Target.None) { Invalidate(); return; }
             }
             base.OnMouseDown(e);
@@ -329,7 +344,7 @@ namespace Annex.Hud
             Invalidate();
             if (e.Button != MouseButtons.Left || target != HitTest(e.Location)) return;
             if (target == Target.Resolution) ResolutionClicked?.Invoke(this, EventArgs.Empty);
-            else StageActionClicked?.Invoke(this, EventArgs.Empty);
+            else if (!IsBooting || CancelReady) StageActionClicked?.Invoke(this, EventArgs.Empty);
         }
 
         protected override void WndProc(ref Message m)
