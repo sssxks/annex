@@ -199,27 +199,41 @@ namespace Annex.App
             }
         }
 
-        Bitmap CaptureBlurredFrame(int width, int height, int radius, bool skipBlank)
+        internal Bitmap CaptureViewerFrame()
         {
             if (!IsHandleCreated || !Visible || Width < 64 || Height < 36) return null;
-            Bitmap sample = null;
+            Bitmap raw = null;
             try {
-                using (var raw = new Bitmap(Width, Height, PixelFormat.Format32bppRgb)) {
-                    using (var g = Graphics.FromImage(raw)) {
-                        IntPtr hdc = g.GetHdc();
-                        try { if (!Win32.PrintWindow(Handle, hdc, PW_RENDERFULLCONTENT)) return null; }
-                        finally { g.ReleaseHdc(hdc); }
-                    }
-                    sample = new Bitmap(width, height, PixelFormat.Format32bppArgb);
-                    using (var g = Graphics.FromImage(sample)) {
-                        g.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                        g.DrawImage(raw, 0, 0, width, height);
-                    }
+                raw = new Bitmap(Width, Height, PixelFormat.Format32bppRgb);
+                using (var g = Graphics.FromImage(raw)) {
+                    IntPtr hdc = g.GetHdc();
+                    try { if (Win32.PrintWindow(Handle, hdc, PW_RENDERFULLCONTENT)) return raw; }
+                    finally { g.ReleaseHdc(hdc); }
                 }
-                if (BlurNonBlackInPlace(sample, radius, 3, skipBlank)) return sample;
             } catch (Exception ex) when (ex is ExternalException || ex is ArgumentException || ex is InvalidOperationException) {
                 // The ActiveX surface may be replaced during a display change.
             }
+            raw?.Dispose();
+            return null;
+        }
+
+        Bitmap CaptureBlurredFrame(int width, int height, int radius, bool skipBlank)
+        {
+            using (var raw = CaptureViewerFrame())
+                return raw == null ? null : SoftenFrame(raw, width, height, radius, skipBlank);
+        }
+
+        internal static Bitmap SoftenFrame(Bitmap raw, int width, int height, int radius, bool skipBlank)
+        {
+            Bitmap sample = null;
+            try {
+                sample = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(sample)) {
+                    g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    g.DrawImage(raw, 0, 0, width, height);
+                }
+                if (BlurNonBlackInPlace(sample, radius, 3, skipBlank)) return sample;
+            } catch (Exception ex) when (ex is ExternalException || ex is ArgumentException || ex is InvalidOperationException) { }
             sample?.Dispose();
             return null;
         }

@@ -6,11 +6,13 @@ using System.Windows.Forms;
 
 namespace Annex.Hud
 {
-    // RDP paints in a separate child HWND. Keep the outgoing stage above it while the
-    // first frame arrives. Each layer uploads once, then only its alpha and position change.
-    sealed class FocusTransition : IDisposable
+    abstract class DesktopTransition : IDisposable
     {
-        sealed class Layer : HudForm
+        public virtual float DockProgress => 1f;
+        public abstract bool Tick();
+        public abstract void Dispose();
+
+        protected sealed class Layer : HudForm
         {
             Bitmap source;
             protected override bool ClickThrough => true;
@@ -36,6 +38,17 @@ namespace Annex.Hud
             }
         }
 
+        protected static float Ease(long ms, int start, int end)
+        {
+            float t = Math.Max(0, Math.Min(1, (float)(ms - start) / (end - start)));
+            return t * t * (3f - 2f * t);
+        }
+    }
+
+    // RDP paints in a separate child HWND. Keep the outgoing stage above it while the
+    // first frame arrives. Each layer uploads once, then only its alpha and position change.
+    sealed class FocusTransition : DesktopTransition
+    {
         const int WaitLimitMs = 900;
         readonly Layer background = new Layer(), haze = new Layer(), controls = new Layer();
         readonly Stopwatch clock = Stopwatch.StartNew();
@@ -45,7 +58,8 @@ namespace Annex.Hud
         readonly Func<Bitmap> sample;
         long nextProbe;
         bool started, hasFrame, disposed;
-        public float DockProgress { get; private set; }
+        float dockProgress;
+        public override float DockProgress => dockProgress;
 
         public FocusTransition(Form owner, StagePanel stage, HudForm corner, Func<Bitmap> sample)
         {
@@ -62,13 +76,7 @@ namespace Annex.Hud
             corner.RaiseOverlay();
         }
 
-        static float Ease(long ms, int start, int end)
-        {
-            float t = Math.Max(0, Math.Min(1, (float)(ms - start) / (end - start)));
-            return t * t * (3f - 2f * t);
-        }
-
-        public bool Tick()
+        public override bool Tick()
         {
             long ms = clock.ElapsedMilliseconds;
             if (!started) {
@@ -89,7 +97,7 @@ namespace Annex.Hud
                 return true;
             }
 
-            DockProgress = Ease(ms, 205, 420);
+            dockProgress = Ease(ms, 205, 420);
             if (ms >= 420) return false;
             float lift = Ease(ms, 0, 170);
             Rectangle moved = center;
@@ -106,7 +114,7 @@ namespace Annex.Hud
             return true;
         }
 
-        public void Dispose()
+        public override void Dispose()
         {
             if (disposed) return;
             disposed = true;
