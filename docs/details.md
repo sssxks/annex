@@ -31,8 +31,9 @@ again to finish installation tasks such as firewall or streaming host setup.
 
 ## Resolution and scale
 
-Edit the `[display]` section in `annex.toml` next to `Annex.exe`. Reopen the resolution menu to
-see saved presets. Select one to apply it and save the current width, height and scale.
+Edit the `[display]` section in `annex.toml` next to `Annex.exe`. Save to refresh
+the preset menu immediately, even while it is open. Selecting a preset saves
+its width, height and scale. Editing a preset alone only changes the menu.
 
 ```toml
 [display]
@@ -51,7 +52,11 @@ presets = [
 Each preset requires a scale. Use a percentage from 100 to 500 or `xAuto` to
 reconnect with RDP's default scaling. Set `scale = "auto"` for the same behavior
 in `[display]`. The label after the numbers is optional.
-If you edit `width`, `height` or `scale` directly, choose **Troubleshoot… → Connection → Reconnect**.
+To change the running desktop, edit `width`, `height` and `scale` together and save.
+Annex applies the last valid settings after a short delay. Auto scaling or a failed
+live resize reconnects the viewer. Invalid edits keep the previous display active.
+Replace legacy `x0` and omitted scales with `xAuto` or a percentage, and replace
+`scale = 0` with `scale = "auto"`.
 
 Machine-managed runtime state (saved DPAPI credential, blurred
 backdrop, remembered host, and launch receipts) is stored in `annex.state`.

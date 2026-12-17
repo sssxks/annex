@@ -77,7 +77,7 @@ namespace Annex.App
 
         public event EventHandler ConnectRequested, CancelConnectRequested, StartHostRequested, StopHostRequested, SettingsRequested, EndSessionRequested, TroubleshootRequested, MinimizeRequested;
         public event EventHandler RefreshHostsRequested, BrowseHostRequested, OpenAppRequested, QuickAppsRequested;
-        public event EventHandler ResolutionMenuOpening, CustomResolutionRequested, EditResolutionsRequested;
+        public event EventHandler CustomResolutionRequested, EditResolutionsRequested;
         public event Action<string> HostSelected, InstallRequested, QuickAppLaunchRequested;
         public event Action<ResolutionPreset> ResolutionSelected;
         public event Action<bool> InputModeChanged;
@@ -250,6 +250,7 @@ namespace Annex.App
         {
             resolutionOptions = (options != null && options.Length > 0) ? options : ResolutionPresets.Defaults();
             UpdateActions();
+            RefreshOpenResolutions();
         }
 
         static Size ScaledMinimumSize(float scale, double ratio)
@@ -341,7 +342,6 @@ namespace Annex.App
             if (popoverAnimating) {
                 popoverOpenAtMs = hudClock.ElapsedMilliseconds;
                 if (activePopover == ActivePopover.Apps) Raise(QuickAppsRequested);
-                if (activePopover == ActivePopover.More) Raise(ResolutionMenuOpening);
             }
             UpdateActions();
             SyncHud();
@@ -381,7 +381,17 @@ namespace Annex.App
                 if (activePopover != ActivePopover.More || (dropdownOwner == DropdownOwner.Resolution && floatingDropdown.IsOpen)) return;
                 CloseDropdown();
             }
-            Raise(ResolutionMenuOpening);
+            ShowResolutionDropdown(fromStage);
+        }
+
+        void RefreshOpenResolutions()
+        {
+            if (floatingDropdown.IsOpen && (dropdownOwner == DropdownOwner.Resolution || dropdownOwner == DropdownOwner.StageResolution))
+                ShowResolutionDropdown(dropdownOwner == DropdownOwner.StageResolution);
+        }
+
+        void ShowResolutionDropdown(bool fromStage)
+        {
             ResolutionPreset[] list = resolutionOptions ?? ResolutionPresets.Defaults();
             var items = new List<DropdownEntry>();
             ResolutionPreset active = ActiveResolution;
@@ -583,6 +593,7 @@ namespace Annex.App
                 }
             }
             UpdateActions();
+            RefreshOpenResolutions();
         }
 
         string SelectedProfileLabel()

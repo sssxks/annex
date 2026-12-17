@@ -23,18 +23,18 @@ namespace Annex.Core
 
         public static Config Default() => new Config(DisplaySettings.Parse(null), ResolutionPresets.Defaults(), Array.Empty<string>());
 
-        public static Config Parse(string tomlText)
+        public static Config Parse(string tomlText, bool requireDisplay = false)
         {
-            if (string.IsNullOrWhiteSpace(tomlText)) return Default();
+            if (!requireDisplay && string.IsNullOrWhiteSpace(tomlText)) return Default();
             ConfigDocument doc = ConfigDocument.Parse(tomlText);
-            return new Config(ParseDisplay(doc), ParsePresets(doc), ParseRegisteredApps(doc));
+            return new Config(ParseDisplay(doc, requireDisplay), ParsePresets(doc), ParseRegisteredApps(doc));
         }
 
-        static DisplaySettings ParseDisplay(ConfigDocument doc)
+        static DisplaySettings ParseDisplay(ConfigDocument doc, bool requireDisplay)
         {
             ValueSyntax width = doc.Value("display", "width"), height = doc.Value("display", "height");
             ValueSyntax scale = doc.Value("display", "scale");
-            if (width == null && height == null && scale == null) return DisplaySettings.Parse(null);
+            if (!requireDisplay && width == null && height == null && scale == null) return DisplaySettings.Parse(null);
             if (width is not IntegerValueSyntax w || height is not IntegerValueSyntax h
                 || w.Value < ResolutionPresets.MinDimension || w.Value > ResolutionPresets.MaxDimension
                 || h.Value < ResolutionPresets.MinDimension || h.Value > ResolutionPresets.MaxDimension)
@@ -72,7 +72,7 @@ namespace Annex.Core
         {
             string nl = Environment.NewLine;
             return "# Annex configuration" + nl
-                + "# Edit and save this file — resolution presets reload automatically." + nl + nl
+                + "# Save to apply display settings and refresh presets. Use scale = \"auto\" or 100–500." + nl + nl
                 + "[display]" + nl
                 + "width = " + Display.Width.ToString(CultureInfo.InvariantCulture) + nl
                 + "height = " + Display.Height.ToString(CultureInfo.InvariantCulture) + nl
@@ -91,6 +91,13 @@ namespace Annex.Core
         const int MaxFileBytes = 128 * 1024;
 
         public static string FilePath(string root) => Path.Combine(root, FileName);
+
+        public static Config ReadDisplayConfig(string root)
+        {
+            string text = AtomicFile.TryReadAllText(FilePath(root), MaxFileBytes)
+                ?? throw new IOException("Cannot read annex.toml (missing, locked or over 128 KiB).");
+            return Config.Parse(text, requireDisplay: true);
+        }
 
         public static Config Load(string root)
         {

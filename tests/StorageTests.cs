@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Annex.Core;
 
@@ -37,6 +38,43 @@ static class StorageTests
                     ConfigStore.SetDisplay(root, new DisplaySettings(p.Width, p.Height, p.Scale));
                     Test.Assert(ConfigStore.Load(root).Display.Scale == (i == 0 ? DisplaySettings.AutoScale : 150), "wrong persisted scale");
                 }
+            }
+        });
+        check("Live display config survives replace, invalid edits and self writes", delegate {
+            using (var root = Test.Temp("display-live"))
+            using (var monitor = new DisplayConfigMonitor(root)) {
+                int menus = 0, changes = 0, errors = 0;
+                monitor.DisplayChanged += _ => changes++;
+                monitor.PresetsChanged += _ => menus++;
+                monitor.Invalid += _ => errors++;
+                void Await(Func<bool> ready)
+                {
+                    Test.Assert(SpinWait.SpinUntil(() => { monitor.Tick(); return ready(); }, 3000), "watcher timeout: " + monitor.LastError);
+                }
+                string path = ConfigStore.FilePath(root);
+                const string source = "[display]\nwidth = 1280\nheight = 800\nscale = 100\npresets = ['1280x800x100 Test']\n";
+                File.WriteAllText(path, source);
+                Await(() => changes == 1 && menus == 1);
+                File.WriteAllText(path, source.Replace("Test", "New"));
+                Await(() => menus == 2);
+                Test.Assert(changes == 1, "renaming a preset resized the session");
+                File.WriteAllText(path, source.Replace("scale = 100", "scale = 0"));
+                Await(() => errors == 1);
+                Test.Assert(monitor.Current.Display.Scale == 100 && changes == 1, "invalid file changed display");
+                File.WriteAllText(path, "");
+                Await(() => errors == 2);
+                File.WriteAllText(path + ".tmp", source.Replace("scale = 100", "scale = \"auto\""));
+                File.Replace(path + ".tmp", path, null);
+                Await(() => changes == 2);
+                Test.Assert(monitor.Current.Display.Scale == DisplaySettings.AutoScale, "atomic replacement ignored");
+                ConfigStore.SetDisplay(root, DisplaySettings.Parse("1920x1080x125"));
+                monitor.Reload();
+                monitor.Reload();
+                Test.Assert(changes == 3 && monitor.Current.Display.Scale == 125, "repeated reload applied twice");
+                File.WriteAllText(path, source);
+                File.WriteAllText(path, source.Replace("width = 1280", "width = 1440"));
+                Await(() => changes == 4);
+                Test.Assert(monitor.Current.Display.Width == 1440, "stale save applied");
             }
         });
         check("ConfigStore surgical updates preserve comments and enforce 16-app cap", delegate {

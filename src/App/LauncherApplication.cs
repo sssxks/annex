@@ -15,6 +15,7 @@ namespace Annex.App
     sealed class LauncherApplication : IDisposable
     {
         readonly string root;
+        readonly DisplayConfigMonitor displayConfig;
         readonly LauncherWindow window;
         readonly ViewerCursor viewerCursor;
         readonly AgentClient client;
@@ -124,7 +125,6 @@ namespace Annex.App
                     DispatchAgent(AgentOperation.Host(new AgentRequest { Command = "SELECT_HOST", SelectionId = id }, false));
             };
             window.ResolutionSelected += ApplyDisplayPreset;
-            window.ResolutionMenuOpening += delegate { RefreshResolutionOptions(); };
             window.CustomResolutionRequested += delegate { PromptCustomResolution(); };
             window.EditResolutionsRequested += delegate { EditResolutionPresets(); };
             window.BrowseHostRequested += delegate { BrowseHost(); };
@@ -178,13 +178,27 @@ namespace Annex.App
                 } else if (phase is SessionPhase.Reconnecting rec && rec.UserInitiated && State() == 0 && clock.ElapsedMilliseconds >= rec.ReadyAt && modalDepth == 0) {
                     Connect();
                 }
+                if (modalDepth == 0 && (phase.Kind == PhaseKind.Idle || phase.Kind == PhaseKind.SetupRequired
+                    || (phase is SessionPhase.Connected connected && connected.ViewerShown)))
+                    displayConfig.Tick();
                 viewerCursor.Poll(clock.ElapsedMilliseconds);
             };
             timer.Tick += delegate { long t = clock.ElapsedMilliseconds; Poll(); long took = clock.ElapsedMilliseconds - t; if (took > 300) AppLog.Write("slow poll: " + took + " ms"); };
 
-            DisplaySettings initialDisplay = ConfigStore.Load(root).Display;
-            RefreshResolutionOptions();
+            displayConfig = new DisplayConfigMonitor(root);
+            if (File.Exists(ConfigStore.FilePath(root))) displayConfig.Reload();
+            DisplaySettings initialDisplay = displayConfig.Current.Display;
+            window.SetResolutionOptions(displayConfig.Current.Presets);
             window.SetDisplayResolution(initialDisplay.Width, initialDisplay.Height, initialDisplay.Scale);
+            displayConfig.PresetsChanged += window.SetResolutionOptions;
+            displayConfig.DisplayChanged += ApplyDisplay;
+            void ReportInvalidConfig(string message)
+            {
+                AppLog.Write("annex.toml: " + message);
+                window.ShowToast(ToastKind.Error, "Keeping current display. " + message);
+            }
+            displayConfig.Invalid += ReportInvalidConfig;
+            if (displayConfig.LastError != null) window.Shown += delegate { ReportInvalidConfig(displayConfig.LastError); };
             window.SetBackdrop(StateStore.GetBackdrop(root));
             if (StateStore.GetHostSelection(root) == HostSelection.NoneId) {
                 selection = HostSelection.NoneId;
@@ -268,16 +282,14 @@ namespace Annex.App
             }
         }
 
-        void RefreshResolutionOptions() => window.SetResolutionOptions(ConfigStore.Load(root).Presets);
-
         void PromptCustomResolution()
         {
             if (phase.IsEnding || window.IsDisposed) return;
-            DisplaySettings current = ConfigStore.Load(root).Display;
+            DisplaySettings current = displayConfig.Current.Display;
             CustomResolutionResult chosen = RunModal(() => AnnexDialog.PromptResolution(window, current.Width, current.Height, ResolutionPresets.FormatAspectRatio));
             if (chosen == null || phase.IsEnding || window.IsDisposed) return;
             if (chosen.SaveToPresets) {
-                try { ConfigStore.AddPreset(root, chosen.Width, chosen.Height, current.Scale); RefreshResolutionOptions(); }
+                try { ConfigStore.AddPreset(root, chosen.Width, chosen.Height, current.Scale); }
                 catch (Exception ex) { AppLog.Write("annex.toml save: " + ex.Message); }
             }
             ApplyDisplayPreset(new ResolutionPreset(chosen.Width, chosen.Height, "", current.Scale));
@@ -302,10 +314,16 @@ namespace Annex.App
         void ApplyDisplayPreset(ResolutionPreset preset)
         {
             try {
-                DisplaySettings updated = new DisplaySettings(preset.Width, preset.Height, preset.Scale);
-                ConfigStore.SetDisplay(root, updated);
+                ConfigStore.SetDisplay(root, new DisplaySettings(preset.Width, preset.Height, preset.Scale));
+                displayConfig.Reload();
+            } catch (Exception ex) { window.ShowToast(ToastKind.Error, "Could not save annex.toml: " + ex.Message); }
+        }
+
+        void ApplyDisplay(DisplaySettings updated)
+        {
+            try {
                 // An explicit reset needs the original RDP scale properties restored on connect.
-                bool live = preset.Scale != DisplaySettings.AutoScale && State() == 1 && ocx != null;
+                bool live = updated.Scale != DisplaySettings.AutoScale && State() == 1 && ocx != null;
                 if (live && rdp != null)
                     window.ChangeLiveResolution(updated, rdp.CaptureViewerFrame, rdp.SampleFocusFrame);
                 else
@@ -322,7 +340,7 @@ namespace Annex.App
                     } catch (Exception ex) { AppLog.Write("in-place display update failed, reconnecting: " + ex.Message); }
                 }
                 if (State() != 0) Reconnect();
-            } catch (Exception ex) { window.ShowToast(ToastKind.Error, "Could not save annex.toml: " + ex.Message); }
+            } catch (Exception ex) { window.ShowToast(ToastKind.Error, "Could not apply display: " + ex.Message); }
         }
 
         void CancelConnect()
@@ -393,7 +411,7 @@ namespace Annex.App
                 void SetExt(string name, object val) { object v = val; ((IMsRdpExtendedSettings)ocx).put_Property(name, ref v); }
 
                 ocx.Server = "localhost"; ocx.UserName = account; ocx.AdvancedSettings2.ClearTextPassword = password;
-                DisplaySettings display = ConfigStore.Load(root).Display;
+                DisplaySettings display = displayConfig.Current.Display;
                 window.SetDisplayResolution(display.Width, display.Height, display.Scale);
                 ocx.DesktopWidth = display.Width; ocx.DesktopHeight = display.Height;
                 TrySet(() => ocx.AdvancedSettings2.SmartSizing = true);
@@ -868,6 +886,7 @@ namespace Annex.App
         public void Dispose()
         {
             DisposeRdp();
+            displayConfig.Dispose();
             detachSignal.Dispose();
             requests.Close(); timer.Dispose(); watch.Dispose(); tray.Dispose(); menu.Dispose(); window.Dispose();
             ownedTrayIcon?.Dispose();

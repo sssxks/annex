@@ -383,9 +383,7 @@ public static class LauncherTests
                 var menu = (MorePopoverForm)Array.Find(form.OwnedForms, f => f is MorePopoverForm);
                 var dropdown = (DropdownForm)Array.Find(form.OwnedForms, f => f is DropdownForm);
                 form.SetDisplayResolution(3840, 2160, 150);
-                form.ResolutionMenuOpening += delegate {
-                    form.SetResolutionOptions(ResolutionPresets.FromLines(new[] { "3840x2160x150 4k full", "3840x2160x200 4k mini" }));
-                };
+                form.SetResolutionOptions(ResolutionPresets.FromLines(new[] { "3840x2160x150 4k full", "3840x2160x200 4k mini" }));
                 FindButton(form, "Session").PerformClick();
                 FindButton(form, "Session").PerformClick();
                 Test.Assert(menu.ResolutionName == "4k full", "150% preset name ignored");
@@ -393,16 +391,17 @@ public static class LauncherTests
                 Test.Assert(menu.ResolutionName == "4k mini", "scale change did not update preset name");
                 form.SetDisplayResolution(1920, 1080, 100);
                 Test.Assert(menu.ResolutionName == "1920×1080", "unmatched resolution mislabeled");
-                int openings = 0, hides = 0;
-                form.ResolutionMenuOpening += delegate { openings++; };
+                int hides = 0;
                 dropdown.VisibleChanged += delegate { if (!dropdown.Visible) hides++; };
                 Rectangle row = menu.ResolutionRowBoundsScreen();
                 Point pt = menu.PointToClient(new Point(row.Left + row.Width / 2, row.Top + row.Height / 2));
                 var coords = new IntPtr((pt.Y << 16) | pt.X);
                 Action click = () => { Win32.SendMessage(menu.Handle, 0x0201, new IntPtr(1), coords); Win32.SendMessage(menu.Handle, 0x0202, IntPtr.Zero, coords); };
-                click(); Test.Assert(dropdown.IsOpen && openings == 1, "first click did not open submenu");
-                click(); Test.Assert(dropdown.IsOpen && hides == 0 && openings == 1, "second click dismissed or rebuilt submenu");
+                click(); Test.Assert(dropdown.IsOpen, "first click did not open submenu");
+                click(); Test.Assert(dropdown.IsOpen && hides == 0, "second click dismissed or rebuilt submenu");
 
+                form.SetResolutionOptions(ResolutionPresets.FromLines(new[] { "1920x1080x100 Work" }));
+                Test.Assert(dropdown.IsOpen && dropdown.EntryCount == 3 && menu.ResolutionName == "Work", "open preset menu did not refresh");
                 form.SetFullscreen(true); FindButton(form, "Session").PerformClick();
                 Test.Assert(form.IsFullscreen && form.PillDockVisible && form.MorePopoverVisible && form.PillDockBounds.Top < form.Top + form.Height / 4 && form.MorePopoverBounds.Top >= form.PillDockBounds.Bottom, "fullscreen top pill/popover placement wrong");
                 form.SetFullscreen(false);
