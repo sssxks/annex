@@ -58,6 +58,28 @@ static class StorageTests
                 Test.Assert(Test.Refused<IOException>(() => ConfigStore.RegisterApp(root, @"C:\Apps\app16.exe")), "17th app accepted");
             }
         });
+        check("ConfigStore refuses malformed TOML without overwriting the source", delegate {
+            using (var root = Test.Temp("cfg-invalid")) {
+                foreach (string text in new[] { "[display]\nwidth = 800\nwidth = 900\n", "[apps]\nregistered = ['unfinished'\n" }) {
+                    string path = ConfigStore.FilePath(root);
+                    File.WriteAllText(path, text);
+                    Test.Assert(Test.Refused<InvalidDataException>(() => ConfigStore.SetDisplay(root, DisplaySettings.Parse("1280x800"))), "invalid document edited");
+                    Test.Assert(File.ReadAllText(path) == text, "invalid source changed");
+                }
+            }
+        });
+        check("ConfigStore edits dotted and quoted keys without rewriting unrelated TOML", delegate {
+            using (var root = Test.Temp("cfg-spans")) {
+                string path = ConfigStore.FilePath(root);
+                const string before = "# \U0001F3A3\n\"display\".width = 1_920 # width\ndisplay.height = 1080\ndisplay.scale = 150\n[extra]\nother = { x = '#[]' }\n[apps]\nregistered = [\n    # keep\n    'a#b.exe' # first\n]\n";
+                File.WriteAllText(path, before);
+                ConfigStore.SetDisplay(root, DisplaySettings.Parse("1280x800x100"));
+                ConfigStore.RegisterApp(root, @"C:\Games\Tool.exe");
+                string expected = before.Replace("1_920", "1280").Replace("1080", "800").Replace("150", "100")
+                    .Replace(" # first\n", ", # first\n    'C:\\Games\\Tool.exe',\n");
+                Test.Assert(File.ReadAllText(path) == expected, "unexpected edit: " + File.ReadAllText(path));
+            }
+        });
         check("StateCodec round-trips all fields, skips unknown tags, and rejects corrupt payloads", delegate {
             string hostId = MakeHostId(@"C:\Program Files\Sunshine\sunshine.exe");
             var original = new StateData { Credential = new byte[] { 1, 2, 3, 4, 5 }, Backdrop = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A }, HostSelection = hostId };
