@@ -301,10 +301,35 @@ namespace Annex.App
             catch (Exception ex) { AppLog.Write("annex.toml open: " + ex.Message); window.ShowToast(ToastKind.Error, "Could not open annex.toml: " + ex.Message); }
         }
 
+        bool encodingBackdrop;
+        int backdropVersion;
+
+        // Shutdown and disconnect must finish the snapshot before teardown.
         void CaptureBackdropSnapshot()
         {
             if (rdp == null || State() != 1 || !window.Visible || window.ParkedInTray) return;
-            byte[] png = rdp.CaptureBlurredBackdrop();
+            backdropVersion++;
+            using (var raw = rdp.CaptureViewerFrame())
+                if (raw != null) SaveBackdrop(RdpBox.EncodeBackdrop(raw));
+        }
+
+        async void RefreshBackdrop(SessionPhase.Connected live)
+        {
+            if (encodingBackdrop || rdp == null || State() != 1 || !window.Visible || window.ParkedInTray) return;
+            int version = backdropVersion;
+            encodingBackdrop = true;
+            try {
+                var raw = rdp.CaptureViewerFrame();
+                if (raw == null) return;
+                byte[] png = await Task.Run(() => { using (raw) return RdpBox.EncodeBackdrop(raw); });
+                if (version == backdropVersion && ReferenceEquals(phase, live) && !window.IsDisposed)
+                    SaveBackdrop(png);
+            } catch (Exception ex) { AppLog.Write("background snapshot: " + ex.Message); }
+            finally { encodingBackdrop = false; }
+        }
+
+        void SaveBackdrop(byte[] png)
+        {
             if (png == null) return;
             try { StateStore.SetBackdrop(root, png); } catch (Exception ex) { AppLog.Write("annex.state backdrop: " + ex.Message); }
             if (phase is SessionPhase.Connected live) live.LastBackdropAt = clock.ElapsedMilliseconds;
@@ -558,7 +583,7 @@ namespace Annex.App
         {
             // Keep the dark booting stage up until RDP logon / output surface is ready (never flashing blank/white).
             if (!live.ViewerShown && IsViewerReadyToReveal(live, now)) RevealConnectedViewer(live);
-            if (live.ViewerShown && !window.Revealing && (live.LastBackdropAt == 0 || now - live.LastBackdropAt > 45000)) CaptureBackdropSnapshot();
+            if (live.ViewerShown && !window.Revealing && (live.LastBackdropAt == 0 || now - live.LastBackdropAt > 45000)) RefreshBackdrop(live);
             window.SetOrphanedSession(false);
             uint actual = (Win32.WTSGetChildSessionId(out uint found) && PeerIdentity.IsTarget(found, (uint)NativeProcess.CurrentSession(), Win32.WTSGetActiveConsoleSessionId())) ? found : 0;
             UpdateHostForChild(live.Child, actual);

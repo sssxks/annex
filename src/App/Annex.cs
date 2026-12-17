@@ -192,10 +192,9 @@ namespace Annex.App
         internal static Bitmap SoftenFocusFrame(Bitmap raw) =>
             SoftenFrame(raw, Math.Min(320, raw.Width / 5), Math.Min(180, raw.Height / 5), 2, true);
 
-        public byte[] CaptureBlurredBackdrop()
+        internal static byte[] EncodeBackdrop(Bitmap raw)
         {
-            using (var raw = CaptureViewerFrame())
-            using (Bitmap tiny = raw == null ? null : SoftenFrame(raw, 96, 54, 4, false)) {
+            using (Bitmap tiny = SoftenFrame(raw, 96, 54, 4, false)) {
                 if (tiny == null) return null;
                 using (var ms = new MemoryStream()) { tiny.Save(ms, ImageFormat.Png); return ms.ToArray(); }
             }
