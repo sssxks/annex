@@ -140,10 +140,13 @@ namespace Annex.Core
 
         public static bool IsPoolRestricted()
         {
-            try {
-                using (RegistryKey pool = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\PoolRestrictions", false))
-                    return pool?.GetValue("rdpidd.inf#RdpIdd_Install.NT") != null;
-            } catch (Exception) { return false; }
+            try { return ReadRestriction(); } catch (Exception) { return false; }
+        }
+
+        public static bool ReadRestriction()
+        {
+            using (RegistryKey pool = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\WUDF\PoolRestrictions", false))
+                return pool?.GetValue("rdpidd.inf#RdpIdd_Install.NT") != null;
         }
     }
 
@@ -169,7 +172,7 @@ namespace Annex.Core
                 ?? new Dictionary<string, object>(StringComparer.Ordinal);
             bool changed = false;
             foreach (var original in originals) if (!state.ContainsKey(original.Key)) { state[original.Key] = original.Value(); changed = true; }
-            if (changed) File.WriteAllText(path, serializer.Serialize(state), new UTF8Encoding(false));
+            if (changed) AtomicFile.WriteAllText(path, serializer.Serialize(state));
         }
 
         public static IDictionary<string, Func<object>> NativeOriginals() =>

@@ -327,10 +327,13 @@ namespace Annex.Core
 
         public static bool Disabled()
         {
-            try {
-                var value = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder", "annex-helper.cmd", null) as byte[];
-                return value != null && value.Length > 0 && (value[0] & 1) == 1;
-            } catch (Exception) { return false; }
+            try { return ReadDisabled(); } catch (Exception) { return false; }
+        }
+
+        public static bool ReadDisabled()
+        {
+            var value = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder", "annex-helper.cmd", null) as byte[];
+            return value != null && value.Length > 0 && (value[0] & 1) == 1;
         }
     }
 

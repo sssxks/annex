@@ -444,6 +444,7 @@ namespace Annex.App
         internal static int Main(string[] args)
         {
             string command = args.Length == 0 ? "" : args[0].ToLowerInvariant();
+            if (command == "-repair") return Troubleshooting.Elevated(baseDir, args);
             if (command == "-setup") return DesktopSetup.Run(baseDir, args.Length > 1 ? args[1] : null);
             if (command == "-agent") return SessionAgent.Run(baseDir);
             if (command == "-brave-taskbar") {

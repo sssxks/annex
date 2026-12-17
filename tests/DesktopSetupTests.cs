@@ -26,6 +26,32 @@ static class DesktopSetupTests
             Directory.CreateDirectory(install);
             File.WriteAllText(Path.Combine(install, "Annex.exe"), "not executed");
 
+            check("Troubleshooting classifies defaults, blocks unknown writes and redacts diagnostic details", delegate {
+                var policy = Troubleshooting.Evaluate(Check.Graphics, null) as Finding.Change;
+                Test.Assert(policy != null && policy.Optional && policy.Admin && policy.Status == "Default", "default graphics policy treated as broken");
+                Test.Assert(Troubleshooting.Evaluate(Check.FrameInterval, "invalid") is Finding.Unknown
+                    && Troubleshooting.Evaluate(Check.Background, 2) is Finding.Ready, "invalid or ready setting offered a fix");
+                var disabled = Troubleshooting.Evaluate(Check.RemoteDesktop, 1) as Finding.Change;
+                Test.Assert(disabled != null && !disabled.Optional && disabled.Admin, "machine change not identified");
+                string report = Troubleshooting.Report(new Finding[] { new Finding.Unknown(Check.Helper, "private"), new Finding.Change(Check.Folder, "Different folder", "private") });
+                Test.Assert(!report.Contains("private") && report.Contains("Unknown"), "report exposed local details");
+            });
+            check("Troubleshooting only probes an attached helper and refuses stale installation changes", delegate {
+                string path = Path.Combine(root, "record.txt");
+                int pings = 0;
+                var checks = new Troubleshooting(install, Path.Combine(root, "startup.cmd"), path, id => {
+                    pings++;
+                    return new AgentReply { Status = new HostSnapshot(HostState.Waiting, "PONG", 0) };
+                });
+                Test.Assert(checks.Inspect(Check.Helper, 0) is Finding.Unchecked && pings == 0, "probed detached helper");
+                Test.Assert(checks.Inspect(Check.Helper, 7) is Finding.Ready && pings == 1, "live helper not detected");
+                var missing = (Finding.Change)checks.Inspect(Check.Folder, 0);
+                Test.Assert(!File.Exists(path), "inspection modified installation");
+                File.WriteAllText(path, "changed");
+                Test.Assert(Test.Refused<InvalidOperationException>(() => checks.Apply(missing)) && File.ReadAllText(path) == "changed", "stale repair changed folder");
+                checks.Apply((Finding.Change)checks.Inspect(Check.Folder, 0));
+                Test.Assert(checks.Inspect(Check.Folder, 0) is Finding.Ready, "new installation not verified");
+            });
             check("desktop setup works without a streaming host and enables hardware graphics", delegate {
                 var actions = new Actions();
                 var result = DesktopSetup.Apply(DesktopSetup.Create(install), actions);

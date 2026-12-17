@@ -19,8 +19,15 @@
 [CmdletBinding()]
 param([switch]$KeepRemoteDesktop, [switch]$RouteAudio, [switch]$InstallSunshine,
     # Used by the installer: Annex.exe is prebuilt, and the installer makes its own shortcuts.
-    [switch]$NoBuild, [switch]$NoShortcut, [switch]$Admin)
+    [switch]$NoBuild, [switch]$NoShortcut, [switch]$Admin, [switch]$HelperOnly)
 $ErrorActionPreference = 'Stop'
+
+function Register-AnnexHelper {
+    $scriptPath = Join-Path $PSScriptRoot 'annex-autostart.ps1'
+    if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) { throw 'Missing annex-autostart.ps1' }
+    $target = Join-Path ([Environment]::GetFolderPath('Startup')) 'annex-helper.cmd'
+    Set-Content -LiteralPath $target -Value "@powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$scriptPath`""
+}
 
 function Initialize-SunshineConfiguration {
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$ComputerName)
@@ -36,6 +43,7 @@ function Initialize-SunshineConfiguration {
 if ($MyInvocation.InvocationName -eq '.') { return }
 
 $root = Split-Path $PSScriptRoot -Parent
+if ($HelperOnly) { Register-AnnexHelper; return }
 if ($Admin) {
     Start-Transcript -LiteralPath (Join-Path $root 'setup-admin.log') -Force | Out-Null
     $sunshineDir = Join-Path $root 'Sunshine'
@@ -125,7 +133,7 @@ if ($admin.ExitCode -ne 0) { throw "Firewall/Sunshine protection step failed (ex
 # Written from here rather than by Annex.exe, so the executable never registers itself.
 $startup = [Environment]::GetFolderPath('Startup')
 foreach ($old in 'Annex helper.lnk', 'ChildStream helper.lnk') { Remove-Item -LiteralPath (Join-Path $startup $old) -ErrorAction SilentlyContinue }
-Set-Content -LiteralPath (Join-Path $startup 'annex-helper.cmd') -Value "@powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\annex-autostart.ps1`""
+Register-AnnexHelper
 Write-Host 'Child helper registered (Startup\annex-helper.cmd)'
 
 # Desktop shortcut
