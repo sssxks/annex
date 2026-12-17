@@ -20,10 +20,43 @@ namespace Annex.Hud
         public string StageTitle = "";
         public string StageSubtitle = "";
         public string ActionLabel = "";
-        readonly Stopwatch bootClock = new Stopwatch();
+        readonly Stopwatch clock = Stopwatch.StartNew();
+        long lastFrame, hoverSince;
+        float setup, busy, resume, cancel, press, highlight;
+        public bool Attaching => IsBooting && ActionLabel.Length > 0;
+        public bool CanCancel;
+        public Rectangle ActionBounds => Rectangle.Round(actionBounds);
+        public static bool MotionEnabled => !Theme.HighContrast && SystemInformation.IsMenuAnimationEnabled;
+
+        static bool Approach(ref float value, bool active, float step)
+        {
+            float next = active ? Math.Min(1f, value + step) : Math.Max(0f, value - step);
+            if (next == value) return false;
+            value = next;
+            return true;
+        }
+
+        public void TickMotion()
+        {
+            long now = clock.ElapsedMilliseconds;
+            float dt = lastFrame == 0 || !MotionEnabled ? 500 : Math.Min(64, now - lastFrame);
+            lastFrame = now;
+            bool active = hover == Target.Action;
+            bool changed = Approach(ref setup, SetupRequired && !IsBooting, dt / 420f);
+            changed |= Approach(ref busy, Attaching, dt / 200f);
+            changed |= Approach(ref resume, ActionLabel == "Resume", dt / 190f);
+            changed |= Approach(ref cancel, Attaching && CanCancel && active && now - hoverSince > 480, dt / 150f);
+            changed |= Approach(ref highlight, active, dt / 140f);
+            changed |= Approach(ref press, pressed == Target.Action, dt / 90f);
+            if (changed || (IsBooting && MotionEnabled)) Invalidate(foreground == null ? ClientRectangle : new Rectangle(ControlsOrigin, foreground.Size));
+        }
+
+        static float Smooth(float t) => t * t * (3f - 2f * t);
+        static Color Fade(Color color, float opacity) => Color.FromArgb((int)(color.A * Math.Max(0, Math.Min(1, opacity))), color);
+
         enum Target { None, Resolution, Action }
         Target hover, pressed;
-        bool wasBooting, resolutionMenuOpen;
+        bool resolutionMenuOpen;
         Rectangle resolutionBounds;
         public Rectangle ResolutionBoundsScreen => RectangleToScreen(resolutionBounds);
         public event EventHandler ResolutionClicked;
@@ -33,7 +66,11 @@ namespace Annex.Hud
             set { if (resolutionMenuOpen != value) { resolutionMenuOpen = value; Invalidate(); } }
         }
         Bitmap backdropBitmap;
-        HudCanvas stageSurface;
+        Bitmap background;
+        HudCanvas foreground;
+        internal Bitmap BackgroundFrame => background;
+        internal Bitmap ControlsFrame => foreground?.Bitmap;
+        internal Point ControlsOrigin => new Point((Width - foreground.Width) / 2, (Height - foreground.Height) / 2);
         RectangleF actionBounds;
         public event EventHandler StageActionClicked;
 
@@ -53,56 +90,50 @@ namespace Annex.Hud
             }
             backdropBitmap?.Dispose();
             backdropBitmap = next;
+            background?.Dispose(); background = null;
             Invalidate();
         }
 
         Target HitTest(Point pt)
         {
-            if (IsBooting) return Target.None;
-            if (ShowResolution && resolutionBounds.Contains(pt)) return Target.Resolution;
+            if (IsBooting && !CanCancel) return Target.None;
+            if (!IsBooting && ShowResolution && resolutionBounds.Contains(pt)) return Target.Resolution;
             return !string.IsNullOrEmpty(ActionLabel) && actionBounds.Contains(pt) ? Target.Action : Target.None;
         }
 
-        HudTextCall DrawResolution(Graphics g, float s, float y, float height, float maxWidth)
+        HudTextCall DrawResolution(Graphics g, float s, float centerX, float y, float opacity)
         {
-            const float icon = 14f, pad = 12f, gap = 5f;
-            float width = Math.Min(maxWidth, HudText.Measure(StageSubtitle, HudFontStyle.Mono, 12f).Width + pad * 2 + icon + gap);
-            float x = (Width / s - width) / 2f;
+            const float icon = 14f, pad = 10f, gap = 4f, height = 32f;
+            float width = Math.Min(Width / s - 156f, Math.Max(96f, HudText.Measure(StageSubtitle, HudFontStyle.Mono, 12f).Width + pad * 2 + icon + gap));
+            float x = centerX - width;
             var bounds = new RectangleF(x * s, y * s, width * s, height * s);
             resolutionBounds = Rectangle.Round(bounds);
-            bool active = ResolutionMenuOpen || pressed == Target.Resolution;
-            int alpha = active ? 46 : hover == Target.Resolution ? 34 : 18;
+            bool active = !IsBooting && (ResolutionMenuOpen || pressed == Target.Resolution);
+            int alpha = active ? 46 : !IsBooting && hover == Target.Resolution ? 34 : 18;
+            opacity *= 1 - busy * .22f;
             using (var path = Theme.Rounded(bounds, bounds.Height / 2f))
-            using (var fill = new SolidBrush(Theme.HighContrast ? SystemColors.Window : Color.FromArgb(alpha, Color.White)))
-            using (var line = new Pen(active || Theme.HighContrast ? Theme.Accent : Color.FromArgb(alpha + 12, Color.White), Math.Max(1f, s))) {
+            using (var fill = new SolidBrush(Fade(Theme.HighContrast ? SystemColors.Window : Color.FromArgb(alpha, Color.White), opacity)))
+            using (var line = new Pen(Fade(active || Theme.HighContrast ? Theme.Accent : Color.FromArgb(alpha + 12, Color.White), opacity), Math.Max(1f, s))) {
                 g.FillPath(fill, path);
                 g.DrawPath(line, path);
             }
             float arrowX = x + width - pad - icon + 2f;
-            HudIcons.Draw(g, HudGlyph.ChevronDown, new RectangleF(arrowX * s, (y + (height - icon) / 2f) * s, icon * s, icon * s), Theme.Text, false);
+            HudIcons.Draw(g, HudGlyph.ChevronDown, new RectangleF(arrowX * s, (y + (height - icon) / 2f) * s, icon * s, icon * s), Fade(Theme.Text, opacity * (1 - busy)), false);
             return new HudTextCall {
-                Text = StageSubtitle, Style = HudFontStyle.Mono, CssPx = 12f, Color = Theme.Text,
-                LogicalRect = new RectangleF(x + pad, y, width - pad * 2 - icon - gap, height),
+                Text = StageSubtitle, Style = HudFontStyle.Mono, CssPx = 12f, Color = Fade(Theme.Text, opacity),
+                LogicalRect = new RectangleF(x + pad, y, width - pad * 2 - (icon + gap) * (1 - busy), height),
                 HAlign = StringAlignment.Center, VAlign = StringAlignment.Center, Ellipsis = true
             };
         }
 
         protected override void OnPaintBackground(PaintEventArgs e) { }
 
-        protected override void OnPaint(PaintEventArgs e)
+        void EnsureBackground(float s)
         {
-            if (Width <= 0 || Height <= 0) return;
-            float s = Theme.Scale(scaleTarget ?? (Control)this);
-            if (stageSurface == null || stageSurface.Width != Width || stageSurface.Height != Height) {
-                stageSurface?.Dispose();
-                stageSurface = new HudCanvas(Width, Height);
-            }
-
-            var textCalls = new List<HudTextCall>(5);
-            void AddText(string text, HudFontStyle style, float px, Color color, RectangleF rect, StringAlignment hAlign = StringAlignment.Center, StringAlignment vAlign = StringAlignment.Near, bool ellipsis = false, bool wrap = false) =>
-                textCalls.Add(new HudTextCall { Text = text, Style = style, CssPx = px, Color = color, LogicalRect = rect, HAlign = hAlign, VAlign = vAlign, Ellipsis = ellipsis, Wrap = wrap });
-
-            using (var g = Graphics.FromImage(stageSurface.Bitmap)) {
+            if (background?.Size == ClientSize) return;
+            background?.Dispose();
+            background = new Bitmap(Width, Height);
+            using (var g = Graphics.FromImage(background)) {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.Clear(Color.FromArgb(11, 14, 20));
 
@@ -137,93 +168,121 @@ namespace Annex.Hud
                     }
                 }
 
-                float lw = Width / s, lh = Height / s, cy = lh / 2f - 10f;
-                if (IsBooting) {
-                    if (!wasBooting) { wasBooting = true; bootClock.Restart(); }
-                    double elapsed = bootClock.Elapsed.TotalSeconds, wave = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * (elapsed / 1.65 + 0.16));
-                    float sweep = (float)(28.0 + (265.0 - 28.0) * wave);
-                    float startAngle = (float)((-90.0 + 14.0 + elapsed * 270.0 - sweep * 0.5) % 360.0);
-                    float spinSz = 28f * s;
-                    var spinRect = new RectangleF((Width - spinSz) / 2f, (cy - 30f) * s, spinSz, spinSz);
-                    using (var trackPen = new Pen(Color.FromArgb(56, Theme.Accent), 2.5f * s)) g.DrawEllipse(trackPen, spinRect);
-                    using (var arcPen = new Pen(Theme.Accent, 2.5f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawArc(arcPen, spinRect, startAngle, sweep);
+            }
+        }
 
-                    float ty = cy + 11f;
-                    AddText(StageTitle, HudFontStyle.Display, 16f, Theme.Text, new RectangleF(24f, ty, lw - 48f, 25f), ellipsis: true);
-                    if (!string.IsNullOrEmpty(StageSubtitle))
-                        AddText(StageSubtitle, HudFontStyle.Mono, 12f, Theme.Muted, new RectangleF(24f, ty + 25f, lw - 48f, 20f), ellipsis: true);
-                    actionBounds = RectangleF.Empty;
-                } else {
-                    if (wasBooting) { wasBooting = false; bootClock.Stop(); }
-                    bool hasBtn = !string.IsNullOrEmpty(ActionLabel), hasSubtitle = !string.IsNullOrEmpty(StageSubtitle);
-                    bool compact = lh < 280f;
-                    float logoSize = compact ? 36f : 52f, logoGap = compact ? 4f : 8f;
-                    float titleH = string.IsNullOrEmpty(StageTitle) ? 0f : 24f;
-                    float buttonGap = compact ? 12f : 18f;
-                    const float bh = 36f, radius = 10f;
-                    float maxSubW = Math.Max(80f, Math.Min(lw - 72f, 460f)), subH = 0f;
-                    if (hasSubtitle) {
-                        if (ShowResolution) subH = 28f;
-                        else {
-                            float lineH = Math.Max(17.5f, HudText.Measure("Ag", HudFontStyle.Ui, 12.5f).Height + 0.5f);
-                            subH = Math.Min(lineH * 3f + 4f, Math.Max(20f, HudText.MeasureWrappedHeight(StageSubtitle, HudFontStyle.Ui, 12.5f, maxSubW)));
-                        }
-                    }
-                    float blockH = logoSize + logoGap + titleH + (hasSubtitle ? 4f + subH : 0f) + (hasBtn ? buttonGap + bh : 0f);
-                    float y = Math.Max(12f, (lh - blockH) / 2f + (compact && ShowResolution ? 12f : 0f));
-                    LogoMark.Draw(g, Rectangle.Round(new RectangleF((Width - logoSize * s) / 2f, y * s, logoSize * s, logoSize * s)));
-                    y += logoSize + logoGap;
-
-                    if (titleH > 0) AddText(StageTitle, HudFontStyle.Display, 18f, Theme.HighContrast ? Theme.Text : Color.White,
-                        new RectangleF(24f, y, lw - 48f, titleH), vAlign: StringAlignment.Center, ellipsis: true);
-                    y += titleH;
-                    if (hasSubtitle) {
-                        y += 4f;
-                        if (ShowResolution) textCalls.Add(DrawResolution(g, s, y, subH, maxSubW));
-                        else AddText(StageSubtitle, HudFontStyle.Ui, 12.5f, Theme.Text, new RectangleF((lw - maxSubW) / 2f, y, maxSubW, subH),
-                            vAlign: StringAlignment.Center, wrap: true);
-                        y += subH;
-                    }
-
-                    if (hasBtn) {
-                        y += buttonGap;
-                        bool downAction = pressed == Target.Action, hoverAction = hover == Target.Action;
-                        const float iconSz = 16f, gap = 8f;
-                        float textW = HudText.Measure(ActionLabel, HudFontStyle.Semibold, 14f).Width;
-                        float contentW = textW + gap + iconSz;
-                        float bw = Math.Max(120f, contentW + 40f), bx = (lw - bw) / 2f;
-                        actionBounds = new RectangleF(bx * s, y * s, bw * s, bh * s);
-                        GraphicsState saved = g.Save();
-                        try {
-                            g.ScaleTransform(s, s);
-                            HudShadow.DrawLayeredRounded(g, new RectangleF(bx, y, bw, bh), radius,
-                                downAction ? 1f : 3f, downAction ? 4f : 9f, hoverAction ? 80 : 60);
-                        } finally { g.Restore(saved); }
-
-                        Color top = hoverAction ? Theme.AccentHeld : Theme.AccentHover;
-                        Color bottom = hoverAction ? Theme.AccentHover : Theme.Accent;
-                        using (var path = Theme.Rounded(actionBounds, radius * s))
-                        using (Brush fill = downAction || Theme.HighContrast
-                            ? (Brush)new SolidBrush(downAction ? Theme.AccentHeld : Theme.Accent)
-                            : new LinearGradientBrush(actionBounds, top, bottom, LinearGradientMode.Vertical))
-                            g.FillPath(fill, path);
-
-                        float startX = (lw - contentW) / 2f;
-                        AddText(ActionLabel, HudFontStyle.Semibold, 14f, Theme.OnAccent, new RectangleF(startX, y, textW + 4f, bh), StringAlignment.Near, StringAlignment.Center);
-                        float iconX = startX + textW + gap;
-                        HudIcons.Draw(g, SetupRequired ? HudGlyph.Pulse : HudGlyph.ArrowRight,
-                            new RectangleF(iconX * s, (y + (bh - iconSz) / 2f) * s, iconSz * s, iconSz * s), Theme.OnAccent, false);
-                    } else actionBounds = RectangleF.Empty;
+        void DrawAction(Graphics g, List<HudTextCall> text, float s, float cx, float cy, float width, float setupAmount)
+        {
+            float size = 1 - .035f * Smooth(press);
+            float w = width * size, h = 40f * size;
+            float x = cx - w / 2f, y = cy - h / 2f;
+            actionBounds = new RectangleF(x * s, y * s, w * s, h * s);
+            GraphicsState saved = g.Save();
+            g.ScaleTransform(s, s);
+            var bounds = new RectangleF(x, y, w, h);
+            HudShadow.DrawLayeredRounded(g, bounds, h / 2f, 3f, 9f, 68);
+            using (var path = Theme.Rounded(bounds, h / 2f)) {
+                Color top = Color.FromArgb(177, 212, 255);
+                using (Brush fill = Theme.HighContrast ? (Brush)new SolidBrush(Theme.Accent)
+                    : new LinearGradientBrush(bounds, top, Theme.Accent, LinearGradientMode.Vertical))
+                    g.FillPath(fill, path);
+                if (!Theme.HighContrast) {
+                    using (var light = new SolidBrush(Color.FromArgb((int)(40 * highlight), Color.White))) g.FillPath(light, path);
+                    using (var shade = new SolidBrush(Color.FromArgb((int)(18 * press), Color.Black))) g.FillPath(shade, path);
+                    using (var rim = new Pen(Color.FromArgb(115, Color.White), .75f)) g.DrawLine(rim, x + h / 2, y + .4f, x + w - h / 2, y + .4f);
                 }
             }
+            void Content(string label, HudGlyph glyph, float opacity, bool spinner = false)
+            {
+                if (opacity <= 0) return;
+                float px = spinner ? 14 : 15, icon = 16 * size;
+                float tw = HudText.Measure(label, HudFontStyle.Semibold, px).Width;
+                float left = cx - (tw + icon + 9) / 2 - 1;
+                var box = new RectangleF(left, cy - icon / 2, icon, icon);
+                Color ink = Fade(Theme.OnAccent, opacity);
+                if (spinner) DrawSpinner(g, RectangleF.Inflate(box, -1, -1), ink, 2);
+                else HudIcons.Draw(g, glyph, box, ink, false);
+                text.Add(new HudTextCall { Text = label, Style = HudFontStyle.Semibold, CssPx = px, Color = ink,
+                    Scale = size, RotateCenterLogical = new PointF(cx, cy),
+                    LogicalRect = new RectangleF(box.Right + 9, y, tw + 4, h), VAlign = StringAlignment.Center });
+            }
+            float normal = (1 - busy) * Math.Max(0, 1 - setupAmount * 3);
+            Content("Attach", HudGlyph.Play, normal * (1 - resume));
+            Content("Resume", HudGlyph.Refresh, normal * resume);
+            Content("Troubleshoot", HudGlyph.Wrench, Math.Max(0, setupAmount * 2 - 1));
+            Content("Attaching", HudGlyph.None, busy * (1 - cancel), true);
+            Content("Cancel", HudGlyph.Close, busy * cancel);
+            g.Restore(saved);
+        }
 
-            if (textCalls.Count > 0) HudText.DrawBatch(stageSurface, textCalls, s, 0f, 0f);
-            e.Graphics.DrawImageUnscaled(stageSurface.Bitmap, 0, 0);
+        void DrawSpinner(Graphics g, RectangleF box, Color ink, float stroke)
+        {
+            using (var track = new Pen(Fade(ink, .22f), stroke)) g.DrawEllipse(track, box);
+            using (var arc = new Pen(ink, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                g.DrawArc(arc, box, MotionEnabled ? clock.ElapsedMilliseconds % 800 * .45f : -90, 95);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (Width <= 0 || Height <= 0) return;
+            float s = Theme.Scale(scaleTarget ?? this);
+            if (lastFrame == 0) TickMotion();
+            EnsureBackground(s);
+            e.Graphics.DrawImageUnscaled(background, 0, 0);
+            float lw = Width / s, lh = Height / s, cx = lw / 2, cy = lh / 2;
+            float unit = Math.Min(Math.Min(lw, lh * 16 / 9), 1184);
+            int fw = Math.Min(Width, Theme.Px(560, s)), fh = Math.Min(Height, Theme.Px(360, s));
+            if (foreground == null || foreground.Width != fw || foreground.Height != fh) {
+                foreground?.Dispose();
+                foreground = new HudCanvas(fw, fh);
+            }
+            Point origin = ControlsOrigin;
+            var text = new List<HudTextCall>(5);
+            void Label(string value, float y, float height, float px, Color ink, bool title = false)
+            {
+                float width = Math.Min(lw - 32, 480);
+                text.Add(new HudTextCall { Text = value, Style = title ? HudFontStyle.Display : HudFontStyle.Ui, CssPx = px, Color = ink,
+                    LogicalRect = new RectangleF(cx - width / 2, y, width, height), HAlign = StringAlignment.Center,
+                    VAlign = StringAlignment.Center, Wrap = !title, Ellipsis = true });
+            }
+            using (var g = Graphics.FromImage(foreground.Bitmap)) {
+                g.Clear(Color.Transparent);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TranslateTransform(-origin.X, -origin.Y);
+                actionBounds = RectangleF.Empty;
+                resolutionBounds = Rectangle.Empty;
+                if (IsBooting && !Attaching) {
+                    DrawSpinner(g, new RectangleF((cx - 14) * s, (cy - 34) * s, 28 * s, 28 * s), Theme.Accent, 2.5f * s);
+                    Label(StageTitle, cy + 4, 26, 16, Theme.Text, true);
+                } else if (ActionLabel.Length > 0) {
+                    float t = Smooth(setup), gap = 28 + .015f * unit;
+                    bool guidance = !SetupRequired && !ShowResolution && !Attaching;
+                    if (guidance) {
+                        float height = Math.Min(68, Math.Max(20, HudText.MeasureWrappedHeight(StageSubtitle, HudFontStyle.Ui, 13, Math.Min(lw - 32, 480))));
+                        Label(StageTitle, cy - height / 2 - 37, 28, 17, Theme.Text, true);
+                        Label(StageSubtitle, cy - height / 2 - 6, height, 13, Theme.Text);
+                        DrawAction(g, text, s, cx, cy + height / 2 + 28, 126, 0);
+                    } else {
+                        float mark = (35 + unit * .034f) * (1 - .24f * t);
+                        float markY = cy - gap - (27 + .015f * unit) * t;
+                        LogoMark.Draw(g, Rectangle.Round(new RectangleF((cx - mark / 2) * s, (markY - mark / 2) * s, mark * s, mark * s)));
+                        if (t < .22f && ShowResolution) text.Add(DrawResolution(g, s, cx - 24, cy + gap - 16, 1 - t / .22f));
+                        if (t > .5f) {
+                            Color ink = Fade(Theme.Text, 2 * t - 1);
+                            Label("Desktop setup", cy - 25, 26, (float)Math.Round(14 + .0055f * unit), ink, true);
+                            Label("Enable Windows child sessions to connect.", cy + 3, 21, (float)Math.Round(11 + .0023f * unit), ink);
+                        }
+                        DrawAction(g, text, s, cx + 57 * (1 - t), cy + gap + 22 * t, 126 + 38 * t, t);
+                    }
+                }
+            }
+            if (text.Count > 0) HudText.DrawBatch(foreground, text, s, -origin.X / s, -origin.Y / s);
+            e.Graphics.DrawImageUnscaled(foreground.Bitmap, origin);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { backdropBitmap?.Dispose(); backdropBitmap = null; stageSurface?.Dispose(); stageSurface = null; }
+            if (disposing) { backdropBitmap?.Dispose(); backdropBitmap = null; background?.Dispose(); foreground?.Dispose(); }
             base.Dispose(disposing);
         }
 
@@ -232,7 +291,7 @@ namespace Annex.Hud
             base.OnMouseMove(e);
             Target hit = HitTest(e.Location);
             if (hit == hover) return;
-            hover = hit;
+            hover = hit; hoverSince = clock.ElapsedMilliseconds;
             Cursor = hit == Target.None ? Cursors.Default : Cursors.Hand;
             Invalidate();
         }

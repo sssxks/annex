@@ -71,6 +71,7 @@ namespace Annex.App
         IntPtr savedExStyle;
         string selectedHostId = HostSelection.NoneId, hostName = "host", customStageSubtitle = "";
         Control viewer;
+        bool viewerRevealed;
 
         public event EventHandler ConnectRequested, CancelConnectRequested, StartHostRequested, StopHostRequested, SettingsRequested, EndSessionRequested, TroubleshootRequested, MinimizeRequested;
         public event EventHandler RefreshHostsRequested, BrowseHostRequested, OpenAppRequested, QuickAppsRequested;
@@ -136,7 +137,11 @@ namespace Annex.App
                 Padding = Padding.Empty
             };
             stage.ResolutionClicked += delegate { OpenResolutionDropdown(fromStage: true); };
-            stage.StageActionClicked += delegate { ClosePopovers(); Raise(setupReady ? ConnectRequested : TroubleshootRequested); };
+            stage.StageActionClicked += delegate {
+                ClosePopovers();
+                if (stage.CanCancel) Raise(CancelConnectRequested);
+                else if (!stage.IsBooting) Raise(setupReady ? ConnectRequested : TroubleshootRequested);
+            };
             stage.MouseDown += OnStageMouseDown;
             stage.MouseMove += OnStageMouseMove;
             stage.MouseUp += OnStageMouseUp;
@@ -524,7 +529,6 @@ namespace Annex.App
                     }
                 }
             }
-            if (stage.IsBooting) { stage.StageSubtitle = desktopWidth + " × " + desktopHeight; stage.Invalidate(); }
             UpdateActions();
         }
 
@@ -589,7 +593,7 @@ namespace Annex.App
             copySettings.Enabled = showHost && connected && !ending && LauncherPolicy.SettingsUrl(host) != null;
 
             bool hostRunning = showHost && host.State == HostState.Running;
-            bool isBooting = ending || signingOut || (!connected && connecting);
+            bool isBooting = ending || signingOut || connecting || (connected && viewer != null && !viewerRevealed);
             if (!connected && activePopover == ActivePopover.Apps) activePopover = ActivePopover.None;
             cornerHud.ShowClose = !connected && !isBooting;
             pillDock.Configure(connected, setupReady, isBooting, busy, ending, inputMode,
@@ -599,19 +603,21 @@ namespace Annex.App
 
             stage.IsBooting = isBooting;
             stage.SetupRequired = !setupReady;
+            stage.CanCancel = isBooting && !connected && !ending && !signingOut;
             stage.ShowResolution = false;
             if (isBooting) {
                 stage.StageTitle = (ending || signingOut) ? "Signing out Annex desktop" : "Attaching Annex desktop";
-                stage.StageSubtitle = desktopWidth + " × " + desktopHeight;
-                stage.ActionLabel = "";
+                stage.ShowResolution = !ending && !signingOut;
+                stage.StageSubtitle = ResolutionName;
+                stage.ActionLabel = stage.ShowResolution ? "Attaching" : "";
             } else if (!connected) {
                 bool defaultTitle = string.IsNullOrEmpty(stage.StageTitle)
-                    || stage.StageTitle == "Attaching Annex desktop" || stage.StageTitle == "Signing out Annex desktop" || stage.StageTitle == "One-time desktop setup";
-                if (defaultTitle) stage.StageTitle = setupReady ? "" : "One-time desktop setup";
+                    || stage.StageTitle == "Attaching Annex desktop" || stage.StageTitle == "Signing out Annex desktop" || stage.StageTitle == "Desktop setup";
+                if (defaultTitle) stage.StageTitle = setupReady ? "" : "Desktop setup";
                 stage.ShowResolution = setupReady && string.IsNullOrEmpty(customStageSubtitle);
                 stage.StageSubtitle = !string.IsNullOrEmpty(customStageSubtitle) ? customStageSubtitle
-                    : setupReady ? ResolutionName : "Enable Windows child sessions once to attach";
-                stage.ActionLabel = ending ? "" : !setupReady ? "Troubleshoot…" : orphanedSession ? "Resume" : "Attach";
+                    : setupReady ? ResolutionName : "Enable Windows child sessions to connect.";
+                stage.ActionLabel = ending ? "" : !setupReady ? "Troubleshoot" : orphanedSession ? "Resume" : "Attach";
             }
             if (!stage.ShowResolution && dropdownOwner == DropdownOwner.StageResolution) CloseDropdown();
             stage.Invalidate();
@@ -650,7 +656,7 @@ namespace Annex.App
             if (titleSigningOut) signingOut = true;
             else if (attached || !ending) signingOut = false;
             if (!attached && !connecting && !ending && !signingOut) {
-                stage.StageTitle = ready ? "" : "One-time desktop setup";
+                stage.StageTitle = ready ? "" : "Desktop setup";
                 customStageSubtitle = "";
             }
             ApplyViewerInputState();
@@ -713,7 +719,8 @@ namespace Annex.App
             stage.IsBooting = isBusyTitle;
             stage.StageTitle = isBusyTitle ? (isSigningOut ? "Signing out Annex desktop" : "Attaching Annex desktop") : safeTitle;
             customStageSubtitle = isBusyTitle ? "" : trimmedBody;
-            stage.StageSubtitle = isBusyTitle ? (desktopWidth + " × " + desktopHeight) : (string.IsNullOrEmpty(customStageSubtitle) ? ResolutionName : customStageSubtitle);
+            stage.StageSubtitle = string.IsNullOrEmpty(customStageSubtitle) ? ResolutionName : customStageSubtitle;
+            viewerRevealed = false;
             if (viewer != null) viewer.Visible = false;
             stage.Invalidate();
             UpdateActions();
@@ -721,6 +728,7 @@ namespace Annex.App
 
         public void AttachViewer(Control control)
         {
+            viewerRevealed = false;
             viewer = control;
             viewer.Dock = DockStyle.Fill;
             viewer.BackColor = Color.Black;
@@ -736,7 +744,7 @@ namespace Annex.App
         {
             if (control == null) return;
             stage.Controls.Remove(control);
-            if (ReferenceEquals(viewer, control)) viewer = null;
+            if (ReferenceEquals(viewer, control)) { viewer = null; viewerRevealed = false; }
             SetInputMode(ViewerInputMode.ViewOnly);
             stage.Invalidate();
         }
@@ -757,12 +765,14 @@ namespace Annex.App
             var box = viewer as RdpBox;
             // Sync host/inner bounds while hidden so revealing never flashes a stale size or white erase.
             if (target.Width > 0 && target.Height > 0) { viewer.Bounds = target; box?.SyncHostBounds(target); }
+            viewerRevealed = true;
+            connecting = false;
             viewer.Visible = true;
             stage.PerformLayout();
             if (stage.ClientRectangle.Width > 0 && stage.ClientRectangle.Height > 0) box?.SyncHostBounds(stage.ClientRectangle);
             ApplyViewerInputState();
             viewer.BringToFront();
-            stage.Invalidate();
+            UpdateActions();
         }
 
         public void HideHudForExit()
@@ -829,7 +839,7 @@ namespace Annex.App
             float dt = lastHudTickMs < 0 ? 16f : Math.Max(0f, Math.Min(64f, (float)(now - lastHudTickMs)));
             lastHudTickMs = now;
 
-            if (stage.IsBooting) stage.Invalidate();
+            if (!viewerRevealed) stage.TickMotion();
             PollGlobalInput();
             bool needSync = pillDock.TickMotion(dt);
             // A 16 ms WinForms timer can round up to two Windows clock ticks.
@@ -1016,7 +1026,7 @@ namespace Annex.App
             if (keyData == Keys.Escape) {
                 if (floatingDropdown.IsOpen) { CloseDropdown(); return true; }
                 if (activePopover != ActivePopover.None) { ClosePopovers(); return true; }
-                if (stage.IsBooting) { Raise(CancelConnectRequested); return true; }
+                if (stage.CanCancel) { Raise(CancelConnectRequested); return true; }
             }
             if (keyData == Keys.F11) { f11Latch = true; ToggleFullscreen(); return true; }
             if (floatingDropdown.IsOpen && (keyData == Keys.Up || keyData == Keys.Down || keyData == Keys.Enter || keyData == Keys.Space || keyData == Keys.Left)) {

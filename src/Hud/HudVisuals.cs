@@ -14,7 +14,7 @@ namespace Annex.Hud
     {
         None, Pointer, LockOpen, AppWindowPlus, AppGrid, Cast, Ellipsis, Maximize, Minimize,
         Pin, Minus, Close, Copy, ExternalLink, Check, ChevronDown, Monitor, Refresh, Pulse, ShieldCheck,
-        Play, AppWindow, ChevronRight, ArrowRight, Power
+        Play, AppWindow, ChevronRight, Wrench, Power
     }
 
     static class HudPalette
@@ -222,10 +222,9 @@ namespace Annex.Hud
             [HudGlyph.Pulse] = "M 2 12 7 12 10 4 14 20 17 12 22 12",
             [HudGlyph.Refresh] = "A 3.5 3.5 17 17 205 135;M 16.5 3.5 20.5 4.2 19.8 8.2;A 3.5 3.5 17 17 25 135;M 7.5 20.5 3.5 19.8 4.2 15.8",
             [HudGlyph.ShieldCheck] = "P 12 2.8 19.5 5.8 19 13 12 21 5 13 4.5 5.8;M 8.8 12 11.2 14.5 15.6 9.5",
-            [HudGlyph.Play] = "F 7.2 4.5 19.5 12 7.2 19.5",
             [HudGlyph.AppWindow] = "R 2.5 4 19 16 2.2;L 2.7 8.8 21.3 8.8",
             [HudGlyph.ChevronRight] = "M 9.5 6.5 15 12 9.5 17.5",
-            [HudGlyph.ArrowRight] = "L 3.5 12 20 12;M 13 5 20 12 13 19",
+            [HudGlyph.Wrench] = "M 20.7 7.5 16.5 11.5 12.5 7.5 16.5 3.3;A 9.5 3 11.5 11.5 208 75;A 9.5 3 11.5 11.5 348 131;M 9.9 10.8 3.4 17.3 3.4 20.6 6.7 20.6 13.2 14.1",
             [HudGlyph.Power] = "L 12 2.5 12 11.5;A 4.5 5.5 15 15 -48 276",
         };
 
@@ -247,6 +246,18 @@ namespace Annex.Hud
             float stroke = Math.Max(1.25f, 2.0f * (box.Width / 24f));
             using (var pen = new Pen(color, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
             using (var fill = new SolidBrush(color)) {
+                if (glyph == HudGlyph.Play) {
+                    using (var triangle = new GraphicsPath()) {
+                        triangle.AddBezier(P(box, 4.5f, 4.3f), P(box, 4.5f, 2.3f), P(box, 6.6f, 1.2f), P(box, 8.3f, 2.2f));
+                        triangle.AddLine(P(box, 8.3f, 2.2f), P(box, 20.4f, 9.9f));
+                        triangle.AddBezier(P(box, 20.4f, 9.9f), P(box, 22f, 10.9f), P(box, 22f, 13.1f), P(box, 20.4f, 14.1f));
+                        triangle.AddLine(P(box, 20.4f, 14.1f), P(box, 8.3f, 21.8f));
+                        triangle.AddBezier(P(box, 8.3f, 21.8f), P(box, 6.6f, 22.8f), P(box, 4.5f, 21.7f), P(box, 4.5f, 19.7f));
+                        triangle.CloseFigure();
+                        g.FillPath(fill, triangle);
+                    }
+                    return;
+                }
                 if (glyph == HudGlyph.Pin) {
                     GraphicsState saved = g.Save();
                     try {
