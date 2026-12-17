@@ -178,7 +178,7 @@ begin
   if CurPageID = wpWelcome then PlaceBannerText(WizardForm.WelcomeLabel1, WizardForm.WelcomeLabel2);
   if (CurPageID = wpFinished) and (SetupResult <> 0) then begin
     WizardForm.FinishedHeadingLabel.Caption := 'Annex needs one more step';
-    WizardForm.FinishedLabel.Caption := 'Annex is installed, but Windows setup did not finish. Open Annex and choose Setup / repair to complete it.';
+    WizardForm.FinishedLabel.Caption := 'Annex is installed, but Windows setup did not finish. Open Troubleshoot in Annex to check settings. Run the installer again to finish setup.';
   end;
   if CurPageID = wpFinished then PlaceBannerText(WizardForm.FinishedHeadingLabel, WizardForm.FinishedLabel);
 end;
@@ -207,6 +207,6 @@ begin
   Log('setup.ps1 exit code: ' + IntToStr(SetupResult));
   if SetupResult <> 0 then
     SuppressibleMsgBox('Annex is installed, but Windows setup did not finish (exit code ' + IntToStr(SetupResult) + '). ' +
-      'This happens when an administrator prompt is declined. Open Annex and choose Setup / repair to try again. ' +
+      'This happens when an administrator prompt is declined. Open Troubleshoot in Annex to check settings. Run the installer again to finish setup. ' +
       'Details are in setup-admin.log and launcher.log in ' + ExpandConstant('{app}') + '.', mbError, MB_OK, IDOK);
 end;

@@ -25,8 +25,9 @@ While Annex has focus, hold **both Shift keys together for half a second** to sw
 - Optional (*route audio*): sends Annex's own sound to the silent Steam Streaming Speakers, so the Annex
   desktop's audio plays only on your client. Uninstalling removes this.
 
-The original values are saved in `setup-state.json`; uninstalling puts them back. If Windows setup does not
-finish (for example an administrator prompt was declined), the installer says so; choose **Setup / repair** in Annex.
+Annex records the original Windows settings in `setup-state.json` for uninstall. If the installer
+reports an incomplete setup, open **Troubleshoot…** to check individual settings. Run the installer
+again to finish installation tasks such as firewall or streaming host setup.
 
 ## Resolution and scale
 
@@ -50,12 +51,27 @@ presets = [
 The optional third number sets the Windows desktop scale in percent (100–500). Omit it
 to keep the current scale, including the value set by the previous preset. Use `x0` to
 reconnect with RDP's default scaling. The label after the numbers is optional.
-If you edit `width`, `height` or `scale` directly, choose **Reconnect**.
+If you edit `width`, `height` or `scale` directly, choose **Troubleshoot… → Connection → Reconnect**.
 
 Machine-managed runtime state (saved DPAPI credential, blurred
 backdrop, remembered host, and launch receipts) is stored in `annex.state`.
 
 ## Troubleshooting
+
+Open **Session → Troubleshoot…** or use the tray menu. Opening the panel and choosing **Check again**
+only read settings and probe the attached helper. Each change requires confirmation. Annex checks
+the result before reporting success.
+
+- **Connection** — For a black or frozen picture, choose **Reconnect**. This reattaches the viewer
+  and reloads display settings. A failed reconnect leaves the desktop signed in. **End session**
+  closes apps and discards unsaved work.
+- **Apps** — Check the helper, its sign-in command and the recorded installation folder separately.
+  If the helper has stopped, first check **Helper at sign-in**. In the Annex desktop, enter
+  `shell:startup` in File Explorer and run `annex-helper.cmd`. Choose **Check again**.
+- **Performance** — Review optional settings individually. A default graphics policy does not tell
+  you which GPU an app uses. A verified change means Windows stored the requested setting.
+- **Copy diagnostics** — Copies the Windows version and check results to the clipboard. The report
+  excludes paths, command lines, logs and account details.
 
 - **"Helper is from a different or older Annex.exe"**: you updated Annex while an Annex desktop was
   signed in. Click **End session**, then **Attach**.
@@ -71,10 +87,8 @@ backdrop, remembered host, and launch receipts) is stored in `annex.state`.
     set a password for the account.
   - When Windows refuses a saved password, Annex deletes it and asks again instead of retrying, so it
     can't lock the account. Tray menu → **Forget saved password** clears it by hand.
-- **Slow or laggy Annex desktop (Windows 10, unsupported)**: choose **Setup / repair** to turn on hardware graphics
-  for the Annex desktop, then **End session** and **Attach**.
 - **"Windows has the Annex helper turned off in Startup apps"**: turn `annex-helper` back on in
-  Settings → Apps → Startup (or Task Manager → Startup apps), then **End session** and **Attach**.
+  Settings → Apps → Startup, then choose **Check again** on the **Apps** tab.
 - **"Sunshine stopped answering" after Apply or Restart on its web page**: Sunshine restarts itself only when
   it runs as a Windows service, which the Annex desktop's copy does not. Choose **Start Host** in Annex: it closes the
   stuck copy (Windows may ask for approval) and starts a fresh one.

@@ -9,6 +9,8 @@
   so child-desktop sound plays only on the client.
 .PARAMETER InstallSunshine
   Also download the latest portable Sunshine into .\Sunshine (scripts\install-sunshine.ps1).
+.PARAMETER HelperOnly
+  Register just this folder's helper at sign-in for the current user.
 .PARAMETER Admin
   Internal elevated step (firewall and Sunshine folder protection).
 .NOTES
@@ -90,7 +92,7 @@ if (-not ($NoBuild -and (Test-Path -LiteralPath $launcher -PathType Leaf))) { & 
 if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) { throw 'Annex.exe is missing after build.' }
 
 # Remember the Windows settings as they were before Annex, so uninstall.ps1 can put them back. Each value is
-# recorded once: a value already in setup-state.json (also one written by Setup / repair in Annex.exe) is kept.
+# recorded once: a value already in setup-state.json (including settings recorded by Troubleshoot) is kept.
 $statePath = Join-Path $root 'setup-state.json'
 try {
     $state = if (Test-Path -LiteralPath $statePath) { Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json } else { New-Object psobject }
