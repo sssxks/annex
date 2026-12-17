@@ -159,8 +159,8 @@ namespace Annex.Hud
                     bool compact = lh < 280f;
                     float logoSize = compact ? 36f : 52f, logoGap = compact ? 4f : 8f;
                     float titleH = string.IsNullOrEmpty(StageTitle) ? 0f : 24f;
-                    float buttonGap = compact ? 12f : 22f;
-                    const float bh = 36f;
+                    float buttonGap = compact ? 12f : 18f;
+                    const float bh = 36f, radius = 10f;
                     float maxSubW = Math.Max(80f, Math.Min(lw - 72f, 460f)), subH = 0f;
                     if (hasSubtitle) {
                         if (ShowResolution) subH = 28f;
@@ -170,7 +170,7 @@ namespace Annex.Hud
                         }
                     }
                     float blockH = logoSize + logoGap + titleH + (hasSubtitle ? 4f + subH : 0f) + (hasBtn ? buttonGap + bh : 0f);
-                    float y = Math.Max(12f, (lh - blockH) / 2f - (compact ? 0f : 6f));
+                    float y = Math.Max(12f, (lh - blockH) / 2f + (compact && ShowResolution ? 12f : 0f));
                     LogoMark.Draw(g, Rectangle.Round(new RectangleF((Width - logoSize * s) / 2f, y * s, logoSize * s, logoSize * s)));
                     y += logoSize + logoGap;
 
@@ -188,27 +188,31 @@ namespace Annex.Hud
                     if (hasBtn) {
                         y += buttonGap;
                         bool downAction = pressed == Target.Action, hoverAction = hover == Target.Action;
-                        float iconSz = SetupRequired ? 14f : 12f, textW = HudText.Measure(ActionLabel, HudFontStyle.Semibold, 13f).Width;
-                        float bw = Math.Max(128f, 36f + iconSz + 7f + textW), bx = (lw - bw) / 2f;
+                        const float iconSz = 16f, gap = 8f;
+                        float textW = HudText.Measure(ActionLabel, HudFontStyle.Semibold, 14f).Width;
+                        float contentW = textW + gap + iconSz;
+                        float bw = Math.Max(120f, contentW + 40f), bx = (lw - bw) / 2f;
                         actionBounds = new RectangleF(bx * s, y * s, bw * s, bh * s);
-                        float drawY = y + (downAction ? 0.5f : hoverAction ? -0.5f : 0f);
-                        var drawBoundsPx = new RectangleF(bx * s, drawY * s, bw * s, bh * s);
-
                         GraphicsState saved = g.Save();
                         try {
                             g.ScaleTransform(s, s);
-                            HudShadow.DrawLayeredRounded(g, new RectangleF(bx, drawY, bw, bh), bh / 2f,
-                                downAction ? 2.5f : hoverAction ? 6.5f : 5f,
-                                downAction ? 8f : hoverAction ? 15f : 13f,
-                                downAction ? 76 : hoverAction ? 112 : 96);
+                            HudShadow.DrawLayeredRounded(g, new RectangleF(bx, y, bw, bh), radius,
+                                downAction ? 1f : 3f, downAction ? 4f : 9f, hoverAction ? 80 : 60);
                         } finally { g.Restore(saved); }
 
-                        using (var bpath = Theme.Rounded(drawBoundsPx, (bh * s) / 2f))
-                        using (var fill = new SolidBrush(downAction ? Theme.AccentHeld : hoverAction ? Theme.AccentHover : Theme.Accent))
-                            g.FillPath(fill, bpath);
-                        float startX = bx + (bw - (iconSz + 7f + textW)) / 2f;
-                        HudIcons.Draw(g, SetupRequired ? HudGlyph.Pulse : HudGlyph.Play, new RectangleF(startX * s, (drawY + (bh - iconSz) / 2f) * s, iconSz * s, iconSz * s), Theme.OnAccent, false);
-                        AddText(ActionLabel, HudFontStyle.Semibold, 13f, Theme.OnAccent, new RectangleF(startX + iconSz + 7f, drawY, textW + 4f, bh), StringAlignment.Near, StringAlignment.Center);
+                        Color top = hoverAction ? Theme.AccentHeld : Theme.AccentHover;
+                        Color bottom = hoverAction ? Theme.AccentHover : Theme.Accent;
+                        using (var path = Theme.Rounded(actionBounds, radius * s))
+                        using (Brush fill = downAction || Theme.HighContrast
+                            ? (Brush)new SolidBrush(downAction ? Theme.AccentHeld : Theme.Accent)
+                            : new LinearGradientBrush(actionBounds, top, bottom, LinearGradientMode.Vertical))
+                            g.FillPath(fill, path);
+
+                        float startX = (lw - contentW) / 2f;
+                        AddText(ActionLabel, HudFontStyle.Semibold, 14f, Theme.OnAccent, new RectangleF(startX, y, textW + 4f, bh), StringAlignment.Near, StringAlignment.Center);
+                        float iconX = startX + textW + gap;
+                        HudIcons.Draw(g, SetupRequired ? HudGlyph.Pulse : HudGlyph.ArrowRight,
+                            new RectangleF(iconX * s, (y + (bh - iconSz) / 2f) * s, iconSz * s, iconSz * s), Theme.OnAccent, false);
                     } else actionBounds = RectangleF.Empty;
                 }
             }

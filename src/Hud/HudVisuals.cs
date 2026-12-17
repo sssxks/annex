@@ -14,7 +14,7 @@ namespace Annex.Hud
     {
         None, Pointer, LockOpen, AppWindowPlus, AppGrid, Cast, Ellipsis, Maximize, Minimize,
         Pin, Minus, Close, Copy, ExternalLink, Check, ChevronDown, Monitor, Refresh, Pulse, ShieldCheck,
-        Play, AppWindow, ChevronRight, Power
+        Play, AppWindow, ChevronRight, ArrowRight, Power
     }
 
     static class HudPalette
@@ -225,6 +225,7 @@ namespace Annex.Hud
             [HudGlyph.Play] = "F 7.2 4.5 19.5 12 7.2 19.5",
             [HudGlyph.AppWindow] = "R 2.5 4 19 16 2.2;L 2.7 8.8 21.3 8.8",
             [HudGlyph.ChevronRight] = "M 9.5 6.5 15 12 9.5 17.5",
+            [HudGlyph.ArrowRight] = "L 3.5 12 20 12;M 13 5 20 12 13 19",
             [HudGlyph.Power] = "L 12 2.5 12 11.5;A 4.5 5.5 15 15 -48 276",
         };
 
