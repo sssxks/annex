@@ -304,9 +304,13 @@ namespace Annex.App
             try {
                 DisplaySettings updated = ConfigStore.Load(root).Display.WithResolution(preset.Width, preset.Height, preset.Scale);
                 ConfigStore.SetDisplay(root, updated);
-                window.SetDisplayResolution(updated.Width, updated.Height, updated.Scale);
                 // An explicit reset needs the original RDP scale properties restored on connect.
-                if (preset.Scale != 0 && State() == 1 && ocx != null) {
+                bool live = preset.Scale != 0 && State() == 1 && ocx != null;
+                if (live && rdp != null)
+                    window.ChangeLiveResolution(updated, rdp.CaptureViewerFrame, rdp.SampleFocusFrame);
+                else
+                    window.SetDisplayResolution(updated.Width, updated.Height, updated.Scale);
+                if (live) {
                     try {
                         uint desktopScale = updated.Scale > 0 ? (uint)updated.Scale : 100u;
                         // Proportional 96-DPI physical mm required by IMsRdpClient9::UpdateSessionDisplaySettings.
@@ -367,7 +371,11 @@ namespace Annex.App
                             (w, h) => {
                                 if (window.IsDisposed || !window.IsHandleCreated || rdp == null) return;
                                 rdp.RefreshSmartSizing();
-                                window.BeginInvoke(new Action(() => { if (!window.IsDisposed) rdp?.RefreshSmartSizing(); }));
+                                window.BeginInvoke(new Action(() => {
+                                    if (window.IsDisposed) return;
+                                    rdp?.RefreshSmartSizing();
+                                    window.RemoteDesktopResized(w, h);
+                                }));
                             },
                             delegate {
                                 loginComplete = true;

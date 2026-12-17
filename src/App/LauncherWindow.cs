@@ -72,7 +72,7 @@ namespace Annex.App
         string selectedHostId = HostSelection.NoneId, hostName = "host", customStageSubtitle = "";
         Control viewer;
         bool viewerRevealed;
-        FocusTransition focus;
+        DesktopTransition focus;
         internal bool Revealing => focus != null;
 
         public event EventHandler ConnectRequested, CancelConnectRequested, StartHostRequested, StopHostRequested, SettingsRequested, EndSessionRequested, TroubleshootRequested, MinimizeRequested;
@@ -514,6 +514,33 @@ namespace Annex.App
             SyncHud();
         }
 
+        public void RemoteDesktopResized(int width, int height) =>
+            (focus as ResolutionTransition)?.Resized(width, height);
+
+        public void ChangeLiveResolution(DisplaySettings display, Func<Bitmap> capture, Func<Bitmap> sample)
+        {
+            bool resize = desktopWidth != display.Width || desktopHeight != display.Height;
+            bool animate = connected && viewerRevealed && Visible && !parkedInTray && chromeRevealed
+                && WindowState != FormWindowState.Minimized && StagePanel.MotionEnabled && hudTimer.Enabled;
+            using (Bitmap previous = animate ? capture() : null)
+            using (Bitmap soft = previous == null ? null : RdpBox.SoftenFrame(previous,
+                Math.Min(320, previous.Width / 5), Math.Min(180, previous.Height / 5), 2, true)) {
+                EndFocus();
+                SetDisplayResolution(display.Width, display.Height, display.Scale);
+                if (soft == null || !viewerRevealed) return;
+                var transition = new ResolutionTransition(this, stage.RectangleToScreen(stage.ClientRectangle),
+                    new Size(display.Width, display.Height), resize, sample);
+                try {
+                    transition.Start(previous, soft, !isFullscreen);
+                    foreach (HudForm overlay in overlays) overlay.RaiseOverlay();
+                    focus = transition;
+                } catch (Exception ex) {
+                    transition.Dispose();
+                    AppLog.Write("resolution transition unavailable: " + ex.Message);
+                }
+            }
+        }
+
         public void SetDisplayResolution(int width, int height, int scale = 0)
         {
             if (width >= 200 && height >= 200) {
@@ -845,7 +872,7 @@ namespace Annex.App
         bool ShouldShowHud()
         {
             if (!IsHandleCreated || !Visible || parkedInTray || WindowState == FormWindowState.Minimized || Left < -10000 || Top < -10000) return false;
-            if (focus != null || !connected || pillDock.MovingWindow || stage.IsBooting || AnyPopoverOpen) return true;
+            if (focus is FocusTransition || !connected || pillDock.MovingWindow || stage.IsBooting || AnyPopoverOpen) return true;
             if (CameraLocked) return false; // Hidden relative movement can reach the top edge without a hover.
             long now = hudClock.ElapsedMilliseconds;
             Point cursor = Cursor.Position;
@@ -863,8 +890,9 @@ namespace Annex.App
             lastHudTickMs = now;
 
             if (!viewerRevealed) stage.TickMotion();
-            bool revealing = focus != null;
-            if (revealing && !focus.Tick()) EndFocus();
+            var current = focus;
+            bool revealing = current != null;
+            if (revealing && !current.Tick() && current == focus) EndFocus();
             PollGlobalInput();
             bool needSync = pillDock.TickMotion(dt) || revealing;
             // A 16 ms WinForms timer can round up to two Windows clock ticks.

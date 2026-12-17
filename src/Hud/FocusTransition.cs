@@ -15,6 +15,7 @@ namespace Annex.Hud
         protected sealed class Layer : HudForm
         {
             Bitmap source;
+            public bool Rounded { get; set; }
             protected override bool ClickThrough => true;
             protected override Padding ShadowPad => Padding.Empty;
 
@@ -30,6 +31,11 @@ namespace Annex.Hud
             protected override void PaintSurface(Graphics g, SizeF size)
             {
                 g.CompositingMode = CompositingMode.SourceCopy;
+                if (Rounded) {
+                    float s = Theme.Scale(Owner);
+                    var rect = new RectangleF(s, s, size.Width - 2 * s, size.Height - 2 * s);
+                    using (var path = Theme.Rounded(rect, 7 * s)) g.SetClip(path);
+                }
                 if (source.Size == ContentBounds.Size) g.DrawImageUnscaled(source, Point.Empty);
                 else {
                     g.InterpolationMode = InterpolationMode.Bilinear;

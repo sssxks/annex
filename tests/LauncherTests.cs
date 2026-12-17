@@ -272,6 +272,42 @@ public static class LauncherTests
                 Test.Assert(attach == 1 && cancel == 1, "Cancel did not replace Attach");
             }
         });
+        check("Live resolution masks blank frames, handles aspect changes and releases overlays", delegate {
+            if (!StagePanel.MotionEnabled) return;
+            using (var form = new LauncherWindow()) using (var viewer = new Panel()) {
+                form.ShowInTaskbar = false;
+                form.Size = form.MinimumSize;
+                form.AttachViewer(viewer);
+                form.Show(); Application.DoEvents();
+                form.SetSession("Connected", true, true);
+                form.RevealViewer();
+                int before = form.OwnedForms.Length, probes = 0;
+                Bitmap Frame()
+                {
+                    var frame = new Bitmap(320, 180);
+                    using (var g = Graphics.FromImage(frame)) {
+                        g.Clear(Color.SteelBlue);
+                        g.FillRectangle(Brushes.White, 0, 0, 160, 180);
+                    }
+                    return frame;
+                }
+                Bitmap Sample() => ++probes == 1 ? null : Frame();
+                var target = DisplaySettings.Parse("1600x1200x125");
+                form.ChangeLiveResolution(target, Frame, Sample);
+                Test.Assert(form.Revealing && viewer.Visible && form.OwnedForms.Length == before + 2, "resize cover missing");
+                form.RemoteDesktopResized(1600, 1200);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                while (form.Revealing && watch.ElapsedMilliseconds < 3000) {
+                    Application.DoEvents();
+                    System.Threading.Thread.Sleep(5);
+                }
+                Test.Assert(probes == 2 && !form.Revealing && form.OwnedForms.Length == before, "blank frame exposed or layers leaked");
+                form.ChangeLiveResolution(DisplaySettings.Parse("1600x1200x150"), Frame, Sample);
+                Test.Assert(form.Revealing, "no transition for scale only");
+                form.SetSession("Disconnected", false, true);
+                Test.Assert(!form.Revealing && form.OwnedForms.Length == before, "resize cover survived disconnect");
+            }
+        });
         check("Focus waits for a desktop sample, releases its layers, and aborts on disconnect", delegate {
             if (!StagePanel.MotionEnabled) return;
             using (var form = new LauncherWindow()) using (var viewer = new Panel()) {
