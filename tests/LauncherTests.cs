@@ -348,6 +348,19 @@ public static class LauncherTests
             queue.DeferAutoStart(); queue.ClearPending();
             Test.Assert(!queue.TakeAutoStart() && ReferenceEquals(LauncherPolicy.LocalOnlySnapshot(), LauncherPolicy.LocalOnlySnapshot()), "ClearPending or snapshot cache wrong");
         });
+        check("Dock tips stay clear of menus below the toolbar", delegate {
+            var area = new Rectangle(-1920, 0, 1920, 1080);
+            var dock = new Rectangle(-1154, 100, 388, 66);
+            var label = new Size(85, 39);
+            Point? above = HudTip.DockTipLocation(dock, area, -900, label, 14);
+            Test.Assert(above == new Point(-900, 47), "tip should be centered above the hovered button");
+            dock.Y = 12;
+            Point? side = HudTip.DockTipLocation(dock, area, -900, label, 14);
+            Test.Assert(side.HasValue && side.Value.X > dock.Right && side.Value.Y + label.Height <= dock.Bottom, "fullscreen tip covered menu");
+            dock.X = area.Right - dock.Width;
+            Test.Assert(HudTip.DockTipLocation(dock, area, -90, label, 14)?.X < dock.Left - label.Width, "tip should fit to the left");
+            Test.Assert(!HudTip.DockTipLocation(dock, dock, -90, label, 14).HasValue, "tip should hide when no space remains");
+        });
         check("DropdownForm handles keyboard navigation", delegate {
             using (var dd = new DropdownForm()) {
                 int picked = 0;

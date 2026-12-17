@@ -22,6 +22,7 @@ namespace Annex.Hud
         readonly Stopwatch hoverClock = Stopwatch.StartNew();
         string tipText = "", shortcutText = "";
         Point anchorScreen, anchorTarget;
+        Rectangle dockBounds;
         Spring horizontal;
         double lastFrameMs;
         float tipScale = 1f, progress, startProgress;
@@ -81,12 +82,12 @@ namespace Annex.Hud
             }
         }
 
-        public void ShowFor(Point anchor, string text, string shortcut, bool below, bool rightAlign, float scale)
+        public void ShowFor(Point anchor, string text, string shortcut, bool below, bool rightAlign, float scale, Rectangle dock = default)
         {
             if (string.IsNullOrEmpty(text)) { HideTip(); return; }
             string sc = shortcut ?? "";
             float s = scale > 0.25f ? scale : Theme.Scale(this);
-            if (showing && tipText == text && shortcutText == sc && placeBelow == below && alignRight == rightAlign
+            if (showing && dock == dockBounds && tipText == text && shortcutText == sc && placeBelow == below && alignRight == rightAlign
                 && Math.Abs(anchorTarget.X - anchor.X) <= 2 && Math.Abs(anchorTarget.Y - anchor.Y) <= 2 && Math.Abs(tipScale - s) < 0.01f)
                 return;
             bool adjacent = progress > 0 && placeBelow == below && alignRight == rightAlign
@@ -104,6 +105,7 @@ namespace Annex.Hud
                 morph = adjacent;
                 contentSinceMs = now;
             }
+            dockBounds = dock;
             anchorTarget = anchor; tipText = text; shortcutText = sc; tipScale = s; placeBelow = below; alignRight = rightAlign;
             startProgress = progress;
             hoverSinceMs = now + (delay ? HoverDelayMs : 0);
@@ -316,6 +318,17 @@ namespace Annex.Hud
             surfaceChanged = true;
         }
 
+        // The dock opens menus downward. Keep its tips above or beside it, even in fullscreen.
+        internal static Point? DockTipLocation(Rectangle dock, Rectangle area, int x, Size size, int gap)
+        {
+            int top = dock.Top - gap - size.Height;
+            if (top >= area.Top + 4) return new Point(x, top);
+            int middle = dock.Top + (dock.Height - size.Height) / 2;
+            if (dock.Right + gap + size.Width <= area.Right - 4) return new Point(dock.Right + gap, middle);
+            int left = dock.Left - gap - size.Width;
+            return left >= area.Left + 4 ? new Point(left, middle) : (Point?)null;
+        }
+
         void CommitFrame(float eased)
         {
             float scale = tipScale > 0.25f ? tipScale : Theme.Scale(this);
@@ -328,7 +341,12 @@ namespace Annex.Hud
 
             bool effectiveBelow = placeBelow;
             int cy = effectiveBelow ? anchorScreen.Y + gapBelow : anchorScreen.Y - ch - gapAbove;
-            if (effectiveBelow && cy + ch > area.Bottom - 4 && area.Bottom - ch - 4 <= anchorScreen.Y) {
+            if (!dockBounds.IsEmpty) {
+                Point? locationInDock = DockTipLocation(dockBounds, area, cx, cachedContentSize, gapAbove);
+                if (!locationInDock.HasValue) { if (Visible) Hide(); return; }
+                cx = locationInDock.Value.X;
+                cy = locationInDock.Value.Y;
+            } else if (effectiveBelow && cy + ch > area.Bottom - 4 && area.Bottom - ch - 4 <= anchorScreen.Y) {
                 int flipped = anchorScreen.Y - ch - gapAbove;
                 if (flipped >= area.Top + 4 || (anchorScreen.Y - area.Top) > (area.Bottom - anchorScreen.Y)) { effectiveBelow = false; cy = flipped; }
             } else if (!effectiveBelow && cy < area.Top + 4 && area.Top + 4 + ch >= anchorScreen.Y) {

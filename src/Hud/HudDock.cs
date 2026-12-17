@@ -528,8 +528,10 @@ namespace Annex.Hud
             RepaintLayered();
             if (idx < 0 || !slots[idx].Proxy.Enabled || string.IsNullOrEmpty(slots[idx].Tip)) { tip.HideTip(grace: true); return; }
             RectangleF r = slots[idx].Bounds;
-            if (idx == 0 && splitRelease) tip.ShowFor(LogicalToScreen(new PointF(r.X + (grip ? 14f : 76f), 44f)), grip ? "Move window" : "Release input", grip ? "Drag" : "Hold both Shift keys", true, false, OverlayScale);
-            else tip.ShowFor(LogicalToScreen(new PointF(r.X + r.Width / 2f, 44f)), slots[idx].Tip, slots[idx].Shortcut, true, false, OverlayScale);
+            bool split = idx == 0 && splitRelease;
+            float x = r.X + (split ? (grip ? 14f : 76f) : r.Width / 2f);
+            tip.ShowFor(LogicalToScreen(new PointF(x, 0f)), split && grip ? "Move window" : slots[idx].Tip,
+                split && grip ? "Drag" : slots[idx].Shortcut, false, false, OverlayScale, ContentBounds);
         }
 
         protected override void OnMouseLeave(EventArgs e)
