@@ -245,12 +245,30 @@ public static class LauncherTests
                 form.Close();
             }
         });
+        check("Entry tools stay left and window controls retain their position through attach", delegate {
+            using (var form = new LauncherWindow()) {
+                form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Location = new Point(80, 80);
+                form.SetSession("Ready", false, true);
+                form.Show(); form.Size = form.MinimumSize; Application.DoEvents(); FindButton(form, "Session").PerformClick();
+                float s = Theme.Scale(form);
+                Rectangle corner = form.CornerHudBounds;
+                Test.Assert(form.PillDockBounds.Left == form.Left + Theme.Px(10, s) && form.PillDockBounds.Width < Theme.Px(70, s), "entry tools still centered");
+                var menu = (MorePopoverForm)Array.Find(form.OwnedForms, f => f is MorePopoverForm);
+                Test.Assert(menu.HandleKey(Keys.Down) && menu.HandleKey(Keys.Enter) && form.IsFullscreen, "session menu did not enter fullscreen");
+                form.SetFullscreen(false);
+                form.SetSession("Connecting...", false, true);
+                Test.Assert(!form.PillDockVisible && Test.Find<StagePanel>(form).CanCancel, "connection must cancel from stage");
+                form.SetSession("Connected", true, true);
+                FindButton(form, "Session").PerformClick();
+                Test.Assert(form.CornerHudBounds == corner && form.PillDockBounds.Right < corner.Left, "corner controls shifted or collided");
+            }
+        });
         check("unified top pill dock, corner HUD, fullscreen popover, and resolution submenu stay stable", delegate {
             using (var form = new LauncherWindow()) {
-                form.SetSession("Setup required", false, false); Test.Assert(!form.DockShowsPrimary && !form.DockInBootMode, "setup dock wrong");
-                form.SetSession("Not connected", false, true); Test.Assert(!form.DockShowsPrimary && !form.DockInBootMode && form.CornerShowsClose, "disconnected dock/corner wrong");
-                form.SetSession("Connecting...", false, true); Test.Assert(form.DockInBootMode && !form.DockShowsPrimary && !form.CornerShowsClose, "booting dock/corner wrong");
-                form.SetSession("Connected", true, true); Test.Assert(form.DockShowsPrimary && !form.DockInBootMode && !form.CornerShowsClose, "connected dock/corner wrong");
+                form.SetSession("Setup required", false, false); Test.Assert(!form.DockShowsPrimary && !form.StageIsBooting, "setup dock wrong");
+                form.SetSession("Not connected", false, true); Test.Assert(!form.DockShowsPrimary && !form.StageIsBooting, "disconnected dock/corner wrong");
+                form.SetSession("Connecting...", false, true); Test.Assert(form.StageIsBooting && !form.DockShowsPrimary, "booting dock/corner wrong");
+                form.SetSession("Connected", true, true); Test.Assert(form.DockShowsPrimary && !form.StageIsBooting, "connected dock/corner wrong");
                 form.SetQuickApps(new[] { new AgentApp { Id = "a", Name = "Chrome", Path = @"C:\chrome.exe" }, new AgentApp { Id = "b", Name = "Steam", Path = @"C:\steam.exe" } }, "");
                 Test.Assert(form.QuickAppCount == 2, "quick apps count wrong");
 

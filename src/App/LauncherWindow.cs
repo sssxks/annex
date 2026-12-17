@@ -87,8 +87,7 @@ namespace Annex.App
         public bool LocalOnlyHost => localOnlyHost;
         public bool ParkedInTray => parkedInTray;
         internal bool DockShowsPrimary => pillDock.HasVisiblePrimary;
-        internal bool DockInBootMode => pillDock.InBootMode;
-        internal bool CornerShowsClose => cornerHud.ShowClose;
+        internal Rectangle CornerHudBounds => cornerHud.ContentBounds;
         internal bool CornerHudVisible => cornerHud.Visible;
         internal bool PillDockVisible => pillDock.Visible;
         internal Rectangle PillDockBounds => pillDock.ContentBounds;
@@ -155,8 +154,6 @@ namespace Annex.App
                 (s, e) => TogglePopover(ActivePopover.Stream),
                 (s, e) => TogglePopover(ActivePopover.More),
                 (s, e) => { ClosePopovers(); ToggleFullscreen(); });
-            pillDock.CancelClicked += delegate { ClosePopovers(); Raise(CancelConnectRequested); };
-            pillDock.TroubleshootClicked += delegate { ClosePopovers(); Raise(TroubleshootRequested); };
 
             cornerHud = new CornerHudForm(darkTip, proxyHost,
                 (s, e) => SetPinnedOnTop(!pinnedOnTop),
@@ -172,6 +169,7 @@ namespace Annex.App
             streamPopover.PrimaryActionClicked += delegate { OnHostPrimaryAction(); };
             streamPopover.OpenWebClicked += delegate { Raise(SettingsRequested); };
 
+            morePopover.FullscreenClicked += delegate { ClosePopovers(); ToggleFullscreen(); };
             morePopover.ResolutionMenuRequested += delegate { OpenResolutionDropdown(); };
             morePopover.TroubleshootClicked += delegate { ClosePopovers(); Raise(TroubleshootRequested); };
             morePopover.EndSessionClicked += delegate { ClosePopovers(); Raise(EndSessionRequested); };
@@ -575,7 +573,7 @@ namespace Annex.App
 
         void UpdateMorePopover() =>
             morePopover.Configure(ResolutionName,
-                (connected || orphanedSession) && !ending);
+                (connected || orphanedSession) && !ending, connected, isFullscreen);
 
         void UpdateActions()
         {
@@ -595,8 +593,8 @@ namespace Annex.App
             bool hostRunning = showHost && host.State == HostState.Running;
             bool isBooting = ending || signingOut || connecting || (connected && viewer != null && !viewerRevealed);
             if (!connected && activePopover == ActivePopover.Apps) activePopover = ActivePopover.None;
-            cornerHud.ShowClose = !connected && !isBooting;
-            pillDock.Configure(connected, setupReady, isBooting, busy, ending, inputMode,
+            cornerHud.Glass = connected && !isBooting;
+            pillDock.Configure(connected && !isBooting, setupReady, busy, ending, inputMode,
                 hostRunning, activePopover == ActivePopover.Apps, activePopover == ActivePopover.Stream, activePopover == ActivePopover.More, isFullscreen);
             UpdateMorePopover();
             SyncStreamPopoverState();
@@ -822,7 +820,7 @@ namespace Annex.App
         bool ShouldShowHud()
         {
             if (!IsHandleCreated || !Visible || parkedInTray || WindowState == FormWindowState.Minimized || Left < -10000 || Top < -10000) return false;
-            if (pillDock.MovingWindow || stage.IsBooting || AnyPopoverOpen) return true;
+            if (!connected || pillDock.MovingWindow || stage.IsBooting || AnyPopoverOpen) return true;
             if (CameraLocked) return false; // Hidden relative movement can reach the top edge without a hover.
             long now = hudClock.ElapsedMilliseconds;
             Point cursor = Cursor.Position;
@@ -978,22 +976,24 @@ namespace Annex.App
             Size csz = showCorner ? cornerHud.DesiredSize(s) : Size.Empty;
             int cornerLeft = Right - csz.Width - Theme.Px(10, s);
             if (showCorner && alpha > 0) {
-                int cornerTop = Math.Max(Top, Top + Theme.Px(10, s) + (int)Math.Round(-4f * (1f - eased) * s));
+                int cornerTop = Math.Max(Top, Top + Theme.Px(14, s) + (int)Math.Round(-4f * (1f - eased) * s));
                 cornerHud.ShowOverlay(new Rectangle(cornerLeft, cornerTop, csz.Width, csz.Height), alpha, s);
             } else cornerHud.HideOverlay();
 
-            // 4. Unified Top Pill Dock (shared by windowed and fullscreen modes)
+            // 4. The entry tools stay at the left edge. Only the viewer gets a centered dock.
             if (alpha > 0) {
                 if (pillDock.ResizingPill) hudTimer.Interval = 10;
                 Size dsz = pillDock.DesiredSize(s);
-                int dockLeft = Left + (Width - dsz.Width) / 2;
-                if (showCorner) {
-                    int maxDockRight = cornerLeft - Theme.Px(6, s);
+                bool entry = !connected || stage.IsBooting;
+                int dockLeft = entry ? Left + Theme.Px(10, s) : Left + (Width - dsz.Width) / 2;
+                if (!entry && showCorner) {
+                    int maxDockRight = cornerLeft - Theme.Px(12, s);
                     if (dockLeft + dsz.Width > maxDockRight) dockLeft = Math.Max(Left + Theme.Px(8, s), maxDockRight - dsz.Width);
                 }
-                int dockTop = Math.Max(Top, Top + Theme.Px(12, s) + (int)Math.Round(-5f * (1f - eased) * s));
+                int dockTop = Math.Max(Top, Top + Theme.Px(entry ? 14 : 10, s) + (int)Math.Round(-5f * (1f - eased) * s));
                 darkTip.DockRightLimit = showCorner ? cornerLeft : int.MaxValue;
-                pillDock.ShowOverlay(new Rectangle(dockLeft, dockTop, dsz.Width, dsz.Height), alpha, s);
+                if (stage.IsBooting) pillDock.HideOverlay();
+                else pillDock.ShowOverlay(new Rectangle(dockLeft, dockTop, dsz.Width, dsz.Height), alpha, s);
 
                 // 5. Centered Popovers below Top Pill Dock (clamped to monitor bounds / WorkingArea)
                 int dockCenterX = dockLeft + dsz.Width / 2, dockBottom = dockTop + dsz.Height;
@@ -1008,7 +1008,7 @@ namespace Annex.App
                 {
                     if (!open) { pop.HideOverlay(); return; }
                     Size sz = desired();
-                    int x = Math.Max(area.Left + 6, Math.Min(area.Right - sz.Width - 6, dockCenterX - sz.Width / 2));
+                    int x = Math.Max(area.Left + 6, Math.Min(area.Right - sz.Width - 6, entry ? dockLeft : dockCenterX - sz.Width / 2));
                     int y = Math.Max(area.Top + 6, Math.Min(area.Bottom - sz.Height - 6, popTop));
                     pop.ShowOverlay(new Rectangle(x, y, sz.Width, sz.Height), popAlpha, s);
                 }

@@ -169,14 +169,14 @@ namespace Annex.Hud
         readonly Timer resHoverTimer = new Timer { Interval = 150 };
         readonly RectangleF[] rowRects = new RectangleF[3];
         internal string ResolutionName { get; private set; }
-        bool resMenuOpen, canEndSession;
+        bool resMenuOpen, canEndSession, connected, fullscreen;
 
         protected override Padding ShadowPad => new Padding(32, 22, 32, 42);
-        public event EventHandler ResolutionMenuRequested, TroubleshootClicked, EndSessionClicked;
+        public event EventHandler ResolutionMenuRequested, TroubleshootClicked, EndSessionClicked, FullscreenClicked;
 
         public MorePopoverForm()
         {
-            resHoverTimer.Tick += delegate { resHoverTimer.Stop(); if (Visible && HoverIndex == 0 && !resMenuOpen) OnItemActivated(0); };
+            resHoverTimer.Tick += delegate { resHoverTimer.Stop(); if (connected && Visible && HoverIndex == 0 && !resMenuOpen) OnItemActivated(0); };
         }
 
         public bool ResolutionMenuOpen
@@ -185,8 +185,10 @@ namespace Annex.Hud
             set { if (resMenuOpen != value) { resMenuOpen = value; if (value) resHoverTimer.Stop(); RepaintLayered(); } }
         }
 
-        public void Configure(string resolutionName, bool endEnabled)
+        public void Configure(string resolutionName, bool endEnabled, bool attached, bool isFullscreen)
         {
+            connected = attached;
+            fullscreen = isFullscreen;
             ResolutionName = resolutionName;
             canEndSession = endEnabled;
             if (HoverIndex >= 0 && !IsRowEnabled(HoverIndex)) HoverIndex = -1;
@@ -194,8 +196,7 @@ namespace Annex.Hud
             RepaintLayered();
         }
 
-        [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Uniform HUD overlay sizing API")]
-        public Size DesiredSize(float scale) => new Size(Theme.Px(224, scale), Theme.Px(123, scale));
+        public Size DesiredSize(float scale) => new Size(Theme.Px(224, scale), Theme.Px(connected || canEndSession ? 123 : 82, scale));
 
         public Rectangle ResolutionRowBoundsScreen()
         {
@@ -208,8 +209,12 @@ namespace Annex.Hud
             DrawCard(g, size);
             const float pad = 8f, rowH = 32f, gap = 2f;
             float y = pad, w = size.Width - pad * 2f;
-            DrawRow(g, 0, new RectangleF(pad, y, w, rowH), HudGlyph.Monitor, "Resolution", ResolutionName, true, false, true, resMenuOpen); y += rowH + gap;
-            DrawRow(g, 1, new RectangleF(pad, y, w, rowH), HudGlyph.Pulse, "Troubleshoot…", null, true, false, false, false); y += rowH;
+            var first = new RectangleF(pad, y, w, rowH);
+            if (connected) DrawRow(g, 0, first, HudGlyph.Monitor, "Resolution", ResolutionName, true, false, true, resMenuOpen);
+            else DrawRow(g, 0, first, fullscreen ? HudGlyph.Minimize : HudGlyph.Maximize, fullscreen ? "Exit fullscreen" : "Fullscreen", "F11", true, false, false, false);
+            y += rowH + gap;
+            DrawRow(g, 1, new RectangleF(pad, y, w, rowH), HudGlyph.Wrench, "Troubleshoot…", null, true, false, false, false); y += rowH;
+            if (!connected && !canEndSession) return;
             HudMenuDraw.Separator(g, pad, size.Width, ref y);
             DrawRow(g, 2, new RectangleF(pad, y, w, rowH), HudGlyph.Power, "End session", null, canEndSession, true, false, false);
         }
@@ -248,7 +253,7 @@ namespace Annex.Hud
         protected override void OnHoverChanged(int idx)
         {
             resHoverTimer.Stop();
-            if (idx == 0 && !resMenuOpen) resHoverTimer.Start();
+            if (connected && idx == 0 && !resMenuOpen) resHoverTimer.Start();
         }
 
         protected override void OnItemPressed(int idx) => resHoverTimer.Stop();
@@ -257,6 +262,7 @@ namespace Annex.Hud
         protected override void OnItemActivated(int fire)
         {
             resHoverTimer.Stop();
+            if (fire == 0 && !connected) { FullscreenClicked?.Invoke(this, EventArgs.Empty); return; }
             if (fire == 0) { RepaintLayered(); ResolutionMenuRequested?.Invoke(this, EventArgs.Empty); return; }
             HideOverlay();
             if (fire == 1) TroubleshootClicked?.Invoke(this, EventArgs.Empty);
@@ -266,7 +272,7 @@ namespace Annex.Hud
         public bool HandleKey(Keys key)
         {
             if (key == Keys.Down || key == Keys.Up) { resHoverTimer.Stop(); return StepHover(rowRects.Length, IsRowEnabled, key == Keys.Down); }
-            if (key == Keys.Right && HoverIndex == 0 && IsRowEnabled(0)) { OnItemActivated(0); return true; }
+            if (connected && key == Keys.Right && HoverIndex == 0 && IsRowEnabled(0)) { OnItemActivated(0); return true; }
             if ((key == Keys.Enter || key == Keys.Space) && HoverIndex >= 0 && IsRowEnabled(HoverIndex)) { DownIndex = -1; OnItemActivated(HoverIndex); return true; }
             return false;
         }

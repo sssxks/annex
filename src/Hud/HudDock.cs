@@ -65,14 +65,14 @@ namespace Annex.Hud
         }
     }
 
-    // Top-right 28x28 circular controls: [ Pin ] [ Minus (Hide to tray) ] plus [ Close ] when disconnected.
+    // Top-right 28x28 circular controls: [ Pin ] [ Minus (Hide to tray) ] plus [ Close ].
     sealed class CornerHudForm : InteractiveHudForm
     {
         static readonly HudGlyph[] Glyphs = { HudGlyph.Pin, HudGlyph.Minus, HudGlyph.Close };
         readonly HudTip tip;
         readonly AnnexButton[] proxies;
         readonly RectangleF[] circles = new RectangleF[3];
-        bool pinned, showClose = true;
+        bool pinned, glass;
 
         protected override Padding ShadowPad => new Padding(18, 14, 18, 22);
         protected override HudTip SharedTip => tip;
@@ -85,21 +85,20 @@ namespace Annex.Hud
         }
 
         public bool Pinned { get => pinned; set { if (pinned != value) { pinned = value; proxies[0].AccessibleName = value ? "Unpin from top" : "Pin on top"; RepaintLayered(); } } }
-        public bool ShowClose { get => showClose; set { if (showClose != value) { showClose = value; HoverIndex = DownIndex = -1; RepaintLayered(); } } }
+        public bool Glass { get => glass; set { if (glass != value) { glass = value; HoverIndex = DownIndex = -1; RepaintLayered(); } } }
 
         public Size DesiredSize(float scale)
         {
-            int count = showClose ? 3 : 2;
+            int count = circles.Length;
             return new Size((int)Math.Ceiling((28f * count + 5f * (count - 1) + 2f) * scale), (int)Math.Ceiling(30f * scale));
         }
 
         protected override void PaintSurface(Graphics g, SizeF size)
         {
-            int count = showClose ? 3 : 2;
-            circles[2] = RectangleF.Empty;
+            int count = circles.Length;
             for (int i = 0; i < count; i++) circles[i] = new RectangleF(1f + i * 33f, 1f, 28f, 28f);
-            HudShadow.DrawLayeredEllipses(g, circles, count, 4f, 11f, 96);
-            Color restBg = Theme.HighContrast ? HudPalette.CornerGlass : Color.FromArgb(204, 15, 18, 26);
+            if (glass) HudShadow.DrawLayeredEllipses(g, circles, count, 4f, 11f, 96);
+            Color restBg = Theme.HighContrast ? HudPalette.CornerGlass : Color.FromArgb(glass ? 204 : 1, 15, 18, 26);
             for (int i = 0; i < count; i++) {
                 RectangleF rect = circles[i];
                 bool hov = HoverIndex == i, dn = DownIndex == i, isClose = i == 2, isPin = i == 0 && pinned;
@@ -110,7 +109,7 @@ namespace Annex.Hud
                     using (var fill = new SolidBrush(bg)) g.FillPath(fill, circlePath);
                     if (isClose && hov) using (var pen = new Pen(Theme.Bad, 1f)) g.DrawPath(pen, circlePath);
                     else if (isPin) using (var pen = new Pen(Color.FromArgb(140, Theme.Accent), 1f)) g.DrawPath(pen, circlePath);
-                    else HudChrome.DrawGlassBorder(g, circlePath, rect, 1f);
+                    else if (glass || hov) HudChrome.DrawGlassBorder(g, circlePath, rect, 1f);
                 }
                 float pad = i == 0 ? 7.5f : 7f;
                 HudIcons.Draw(g, Glyphs[i], RectangleF.Inflate(rect, -pad, -pad), ink, isPin);
@@ -119,7 +118,7 @@ namespace Annex.Hud
 
         protected override int HitTest(PointF pt)
         {
-            int count = showClose ? 3 : 2;
+            int count = circles.Length;
             for (int i = 0; i < count; i++) {
                 RectangleF r = circles[i];
                 float dx = pt.X - (r.X + r.Width / 2f), dy = pt.Y - (r.Y + r.Height / 2f), rad = r.Width / 2f;
@@ -132,7 +131,7 @@ namespace Annex.Hud
         {
             if (idx < 0) { tip.HideTip(grace: true); return; }
             RectangleF r = circles[idx];
-            bool rightEdge = idx == (showClose ? 2 : 1);
+            bool rightEdge = idx == circles.Length - 1;
             string label = idx == 0 ? (pinned ? "Unpin from top" : "Pin on top") : idx == 1 ? "Minimize to tray" : "Close Annex";
             tip.ShowFor(LogicalToScreen(new PointF(rightEdge ? r.Right : r.X + r.Width / 2f, r.Bottom)), label, null, true, rightEdge, OverlayScale);
         }
@@ -221,8 +220,7 @@ namespace Annex.Hud
         readonly Slot primarySlot, appSlot, hostSlot, sessionSlot, fullscreenSlot;
         readonly Slot[] slots;
         readonly Stopwatch resizeClock = new Stopwatch();
-        RectangleF bootCancelBounds, bootSetupBounds;
-        bool isConnected, isBooting, canBootSetup = true, splitRelease, hoverGrip;
+        bool isConnected, splitRelease, hoverGrip;
         int hoverIndex = -1, downIndex = -1;
         const float GripWidth = 28f, ResizeDuration = 180f;
         MoveGesture gesture;
@@ -235,11 +233,9 @@ namespace Annex.Hud
         float shadowScale;
 
         protected override Padding ShadowPad => new Padding(28, 24, 28, 36);
-        public event EventHandler CancelClicked, TroubleshootClicked;
         public bool MovingWindow => gesture == MoveGesture.Grip || gesture == MoveGesture.Dragging;
         public bool ResizingPill => resizeClock.IsRunning;
-        public bool HasVisiblePrimary => isConnected && !isBooting;
-        public bool InBootMode => isBooting;
+        public bool HasVisiblePrimary => isConnected;
 
         public PillDockForm(HudTip sharedTip, Control proxyParent, EventHandler onPrimary, EventHandler onOpenApp,
             EventHandler onHost, EventHandler onSession, EventHandler onFullscreen)
@@ -299,6 +295,11 @@ namespace Annex.Hud
         void ShowDockTip(string text, string shortcut = null)
         {
             Rectangle dock = ContentBounds;
+            if (!isConnected && hoverIndex >= 0) {
+                RectangleF r = slots[hoverIndex].Bounds;
+                tip.ShowFor(LogicalToScreen(new PointF(r.Left + r.Width / 2, r.Bottom)), text, shortcut, true, false, OverlayScale);
+                return;
+            }
             var center = new Point(dock.Left + dock.Width / 2, dock.Top + dock.Height / 2);
             tip.ShowFor(center, text, shortcut, false, false, OverlayScale, dock);
         }
@@ -310,18 +311,17 @@ namespace Annex.Hud
             primarySlot.Tip = tipText; primarySlot.Shortcut = shortcut;
         }
 
-        public void Configure(bool connected, bool setupReady, bool booting, bool busy, bool ending, ViewerInputMode inputMode,
+        public void Configure(bool connected, bool setupReady, bool busy, bool ending, ViewerInputMode inputMode,
             bool hostRunning, bool appsPopoverOpen, bool hostPopoverOpen, bool sessionPopoverOpen, bool isFullscreen)
         {
-            bool animate = Visible && isConnected && connected && !isBooting;
-            bool nextBooting = !connected && booting;
+            bool animate = Visible && isConnected && connected;
             bool split = connected && setupReady && !isFullscreen && inputMode == ViewerInputMode.Takeover;
-            if (nextBooting != isBooting || split != splitRelease || isConnected != connected) {
+            if (split != splitRelease || isConnected != connected) {
                 splitRelease = split; gesture = MoveGesture.Idle; hoverGrip = false; moveProgress = nudgeRemaining = gripOffset = 0;
                 if (Capture) Capture = false;
                 hoverIndex = downIndex = -1; Cursor = Cursors.Default; tip.HideTip();
             }
-            isConnected = connected; isBooting = nextBooting; canBootSetup = !ending;
+            isConnected = connected;
 
             if (!setupReady) SetPrimary("Troubleshoot", "Troubleshoot", HudGlyph.Pulse, false, !ending, "Check Windows settings");
             else if (!connected) SetPrimary("Attach", "Start desktop", HudGlyph.Play, false, !ending, "Attach Annex desktop");
@@ -329,9 +329,10 @@ namespace Annex.Hud
             else SetPrimary("Release", "Release", HudGlyph.LockOpen, true, true, "Release input", "Hold both Shift keys");
 
             BeginResize(animate);
-            primarySlot.Visible = appSlot.Visible = connected && !isBooting;
+            primarySlot.Visible = appSlot.Visible = connected;
             appSlot.IsActive = appsPopoverOpen; appSlot.Proxy.Enabled = connected && !busy && !ending;
-            hostSlot.Visible = sessionSlot.Visible = fullscreenSlot.Visible = !isBooting;
+            hostSlot.Visible = sessionSlot.Visible = true;
+            fullscreenSlot.Visible = connected;
             hostSlot.ShowGreenDot = hostRunning; hostSlot.IsActive = hostPopoverOpen; hostSlot.Proxy.Enabled = !ending;
             sessionSlot.IsActive = sessionPopoverOpen; sessionSlot.Proxy.Enabled = true;
             fullscreenSlot.Glyph = isFullscreen ? HudGlyph.Minimize : HudGlyph.Maximize;
@@ -341,25 +342,18 @@ namespace Annex.Hud
 
         SizeF LayoutLogical()
         {
-            const float h = 44f, btnH = 30f, top = (h - btnH) / 2f, gap = 5f;
-            float x = 7f;
-            if (isBooting) {
-                for (int i = 0; i < slots.Length; i++) slots[i].Bounds = RectangleF.Empty;
-                float cw = HudText.Measure("Cancel", HudFontStyle.Semibold, 12.5f).Width + 24f;
-                bootCancelBounds = new RectangleF(x, top, cw, btnH);
-                bootSetupBounds = new RectangleF(x + cw + gap, top, btnH, btnH);
-                return new SizeF(bootSetupBounds.Right + 7f, h);
-            }
-            bootCancelBounds = bootSetupBounds = RectangleF.Empty;
+            const float btnH = 30f;
+            float pad = isConnected ? 6f : 0f, h = btnH + 2 * pad, gap = 2f;
+            float x = pad;
             bool any = false;
             foreach (Slot s in slots) {
                 if (!s.Visible) { s.Bounds = RectangleF.Empty; continue; }
                 if (any) x += gap;
                 float w = s.IsPrimary ? primaryWidth : btnH;
-                s.Bounds = new RectangleF(x, top, w, btnH);
+                s.Bounds = new RectangleF(x, pad, w, btnH);
                 x += w; any = true;
             }
-            return new SizeF(x + 7f, h);
+            return new SizeF(x + pad, h);
         }
 
         public Size DesiredSize(float scale)
@@ -408,24 +402,18 @@ namespace Annex.Hud
         protected override void PaintSurface(Graphics g, SizeF size)
         {
             LayoutLogical();
-            var outer = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
-            DrawDockShadow(g, outer);
-            using (var path = Theme.Rounded(outer, outer.Height / 2f)) {
-                using (var fill = new SolidBrush(HudPalette.HudGlass)) g.FillPath(fill, path);
-                if (MovingWindow) using (var rim = new Pen(Color.FromArgb(166, Theme.Accent), 1.5f)) g.DrawPath(rim, path);
-                else HudChrome.DrawGlassBorder(g, path, outer);
-            }
-
-            if (isBooting) {
-                using (var cpath = Theme.Rounded(bootCancelBounds, bootCancelBounds.Height / 2f)) {
-                    using (var fill = new SolidBrush(downIndex == 0 ? HudPalette.IconActive : hoverIndex == 0 ? HudPalette.IconHover : Color.FromArgb(18, 255, 255, 255))) g.FillPath(fill, cpath);
-                    using (var pen = new Pen(HudPalette.Hairline, 1f)) g.DrawPath(pen, cpath);
+            if (isConnected) {
+                var outer = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
+                DrawDockShadow(g, outer);
+                using (var path = Theme.Rounded(outer, outer.Height / 2f)) {
+                    using (var fill = new SolidBrush(HudPalette.HudGlass)) g.FillPath(fill, path);
+                    if (MovingWindow) using (var rim = new Pen(Color.FromArgb(166, Theme.Accent), 1.5f)) g.DrawPath(rim, path);
+                    else HudChrome.DrawGlassBorder(g, path, outer);
                 }
-                DrawText("Cancel", HudFontStyle.Semibold, 12.5f, Theme.Text, bootCancelBounds, StringAlignment.Center);
-                if (canBootSetup && (hoverIndex == 1 || downIndex == 1))
-                    using (var fill = new SolidBrush(downIndex == 1 ? HudPalette.IconActive : HudPalette.IconHover)) g.FillEllipse(fill, bootSetupBounds);
-                HudIcons.Draw(g, HudGlyph.Pulse, RectangleF.Inflate(bootSetupBounds, -7.5f, -7.5f), canBootSetup ? Theme.Text : Theme.Faint, false);
-                return;
+            } else {
+                // A fully transparent pixel in a layered window passes clicks through to the stage.
+                using (var hit = new SolidBrush(Color.FromArgb(1, Color.Black)))
+                    foreach (Slot slot in slots) if (slot.Visible) g.FillEllipse(hit, slot.Bounds);
             }
 
             float fade = 1f - (1f - moveProgress) * (1f - moveProgress);
@@ -489,7 +477,6 @@ namespace Annex.Hud
 
         int HitSlot(PointF pt)
         {
-            if (isBooting) return bootCancelBounds.Contains(pt) ? 0 : bootSetupBounds.Contains(pt) ? 1 : -1;
             for (int i = 0; i < slots.Length; i++) if (slots[i].Visible && slots[i].Bounds.Contains(pt)) return i;
             return -1;
         }
@@ -523,14 +510,6 @@ namespace Annex.Hud
             bool grip = IsGrip(idx, pt);
             if (idx == hoverIndex && grip == hoverGrip) return;
             hoverGrip = grip; hoverIndex = idx;
-            if (isBooting) {
-                Cursor = idx == 0 || (idx == 1 && canBootSetup) ? Cursors.Hand : Cursors.Default;
-                RepaintLayered();
-                if (idx == 0) ShowDockTip("Cancel attach", "Esc");
-                else if (idx == 1 && canBootSetup) ShowDockTip("Troubleshoot");
-                else tip.HideTip(grace: true);
-                return;
-            }
             Cursor = grip ? Cursors.SizeAll : idx >= 0 && slots[idx].Proxy.Enabled ? Cursors.Hand : Cursors.Default;
             RepaintLayered();
             if (idx < 0 || !slots[idx].Proxy.Enabled || string.IsNullOrEmpty(slots[idx].Tip)) { tip.HideTip(grace: true); return; }
@@ -564,7 +543,7 @@ namespace Annex.Hud
                 gesture = IsGrip(idx, pt) ? MoveGesture.Grip : MoveGesture.Pressed;
                 cursorOrigin = Cursor.Position; windowOrigin = Owner.Location; dragScale = OverlayScale; Capture = true;
             }
-            downIndex = isBooting ? ((idx == 0 || (idx == 1 && canBootSetup)) ? idx : -1) : (idx >= 0 && slots[idx].Proxy.Enabled ? idx : -1);
+            downIndex = idx >= 0 && slots[idx].Proxy.Enabled ? idx : -1;
             tip.HideTip();
             RepaintLayered();
         }
@@ -580,12 +559,11 @@ namespace Annex.Hud
                 gesture = MoveGesture.Idle;
             }
             int hit = HitSlot(PointToLogical(e.Location));
-            int fire = downIndex >= 0 && hit == downIndex && (isBooting ? hit == 0 || canBootSetup : slots[hit].Proxy.Enabled) ? hit : -1;
+            int fire = downIndex >= 0 && hit == downIndex && slots[hit].Proxy.Enabled ? hit : -1;
             downIndex = -1;
             RepaintLayered();
             if (fire < 0) return;
-            if (isBooting) { if (fire == 0) CancelClicked?.Invoke(this, EventArgs.Empty); else if (fire == 1) TroubleshootClicked?.Invoke(this, EventArgs.Empty); }
-            else slots[fire].Proxy.PerformClick();
+            slots[fire].Proxy.PerformClick();
         }
     }
 
