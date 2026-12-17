@@ -12,9 +12,9 @@ namespace Annex.App
     sealed class TroubleshootWindow : Form
     {
         static readonly (string Name, string Headline, Check[] Items)[] Topics = {
-            ("Connection", "Black screen or frozen picture", new[] { Check.Viewer, Check.Sessions, Check.RemoteDesktop }),
-            ("Apps", "Apps won’t open", new[] { Check.Helper, Check.Startup, Check.Folder }),
-            ("Performance", "Slow or paused graphics", new[] { Check.Graphics, Check.FrameInterval, Check.Background, Check.DisplayDriver })
+            ("Connection", "Black screen or frozen picture?", new[] { Check.Viewer, Check.Sessions, Check.RemoteDesktop }),
+            ("Apps", "Apps won’t open?", new[] { Check.Helper, Check.Startup, Check.Folder }),
+            ("Performance", "Slow or paused graphics?", new[] { Check.Graphics, Check.FrameInterval, Check.Background, Check.DisplayDriver })
         };
 
         static string NameOf(Check check) => check switch {
@@ -37,7 +37,7 @@ namespace Annex.App
             Check.Startup => ("Register", "Replace the Annex helper startup entry for your account. Windows will start this folder’s helper at sign-in."),
             Check.Folder => ("Use this folder", "Record this Annex folder for your account. This does not change the sign-in command."),
             Check.Graphics => ("Enable", "Set Windows to prefer hardware graphics for all Remote Desktop sessions on this computer. The policy alone cannot tell whether an app is using the GPU."),
-            Check.FrameInterval => ("Set to 8 ms", "Request a shorter frame interval for remote desktops on this computer. This can increase CPU and GPU usage."),
+            Check.FrameInterval => ("Set to 8 ms", "Set an 8 ms frame interval for remote desktops on this computer. This can increase CPU and GPU usage."),
             Check.Background => ("Enable", "Keep remote desktops rendering when minimized for your Windows account. This may increase background power use."),
             _ => throw new ArgumentOutOfRangeException(nameof(check))
         };
@@ -51,6 +51,7 @@ namespace Annex.App
         readonly Font body = new Font("Segoe UI", 10f), heading = new Font("Segoe UI Semibold", 15f);
         readonly float scale;
         Finding[] results = Array.Empty<Finding>();
+        uint scannedChild;
         int topic;
         bool busy, applying;
         public uint ReconnectTarget { get; private set; }
@@ -87,6 +88,7 @@ namespace Annex.App
             copy = Button("Copy diagnostics", 232, 370, 160, CopyReport);
             refresh = Button("Check again", 398, 370, 140, () => _ = Scan());
             refresh.Kind = ButtonKind.Secondary;
+            Render();
             Shown += async delegate { await Scan(); };
             FormClosing += (_, e) => { if (applying && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
         }
@@ -125,11 +127,11 @@ namespace Annex.App
             }
             title.Text = page.Headline;
             hint.Text = topic switch {
-                0 when Result(Check.Viewer) is Finding.Ready => "Reconnect to refresh the picture and reload display settings. Your desktop stays signed in.",
+                0 when Result(Check.Viewer) is Finding.Ready => "Reconnect to refresh the picture. Your desktop stays signed in.",
                 0 => "Check Windows settings below, then attach from the main window.",
-                1 when Result(Check.Helper) is Finding.Ready => "The helper responded. Try Open app in Annex if a taskbar shortcut opens on your main desktop.",
-                1 => "The helper opens apps inside Annex. Check its sign-in entry and installation folder.",
-                _ => "These settings affect remote desktops. A default value can work fine. Change one setting at a time."
+                1 when Result(Check.Helper) is Finding.Ready => "If a taskbar shortcut fails, try Open app in the Annex toolbar.",
+                1 => "Check helper startup and the installation folder before trying again.",
+                _ => "Defaults can work well. Try one change at a time."
             };
             for (int i = 0; i < rows.Length; i++) {
                 var row = rows[i];
@@ -144,6 +146,7 @@ namespace Annex.App
                 row.Action.Text = f switch {
                     Finding.Ready _ when key == Check.Viewer => "Reconnect",
                     Finding.Change _ => Fix(key).Button,
+                    Finding.Issue _ when key == Check.Helper => "How to start",
                     Finding.Unknown _ or Finding.Issue _ => "Details",
                     _ => ""
                 };
@@ -180,10 +183,11 @@ namespace Annex.App
                     Notice("Desktop changed. Retry.", Theme.Warn);
                     return;
                 }
+                scannedChild = id;
                 results = snapshot;
                 int count = results.Count(NeedsAttention);
                 if (change != null && Result(change.Check) is Finding.Ready) Notice("Change verified", Theme.Good);
-                else if (count > 0) Notice(count == 1 ? "1 needs attention" : count + " need attention", Theme.Warn);
+                else if (count > 0) Notice(count == 1 ? "1 issue found" : count + " issues found", Theme.Warn);
                 else Notice("Checks complete", Theme.Muted);
             } catch (Exception ex) {
                 if (IsDisposed) return;
@@ -202,8 +206,8 @@ namespace Annex.App
             Check key = Topics[topic].Items[index];
             switch (Result(key)) {
                 case Finding.Ready _ when key == Check.Viewer:
-                    ReconnectTarget = attached();
-                    if (ReconnectTarget == 0) { await Scan(); return; }
+                    if (scannedChild == 0 || scannedChild != attached()) { await Scan(); return; }
+                    ReconnectTarget = scannedChild;
                     DialogResult = DialogResult.OK;
                     break;
                 case Finding.Issue issue: AnnexDialog.Tell(this, NameOf(key), issue.Guidance, false); break;
@@ -216,6 +220,13 @@ namespace Annex.App
                     if (AnnexDialog.Ask(this, NameOf(key), details, fix.Button, "Cancel", false)) await Scan(change);
                     break;
             }
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData != Keys.Escape) return base.ProcessCmdKey(ref msg, keyData);
+            if (!applying) Close();
+            return true;
         }
 
         void CopyReport()

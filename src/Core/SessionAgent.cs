@@ -323,7 +323,7 @@ namespace Annex.Core
 
     static class AgentStartup
     {
-        public const string DisabledMessage = "Windows has the Annex helper turned off in Startup apps. Turn on \"annex-helper\" in Settings > Apps > Startup (or Task Manager > Startup apps), then End session and Start desktop.";
+        public const string DisabledMessage = "Windows has the Annex helper turned off. Enable \"annex-helper\" in Settings > Apps > Startup, then choose Check again.";
 
         public static bool Disabled()
         {

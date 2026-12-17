@@ -256,11 +256,13 @@ public static class LauncherTests
 
                 form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Location = new Point(80, 80);
                 form.Show(); Application.DoEvents();
-                FindButton(form, "Session").PerformClick(); Application.DoEvents();
+                // These actions update the overlays synchronously. Pumping unrelated global clicks
+                // between the action and assertion can dismiss the menu under test.
+                FindButton(form, "Session").PerformClick();
                 Test.Assert(form.CornerHudVisible && form.PillDockVisible, "corner/dock hidden in View-Only");
-                form.SetInputMode(ViewerInputMode.Takeover); FindButton(form, "Session").PerformClick(); Application.DoEvents();
+                form.SetInputMode(ViewerInputMode.Takeover); FindButton(form, "Session").PerformClick();
                 Test.Assert(!form.CornerHudVisible && form.PillDockVisible, "corner HUD visible during Takeover");
-                form.SetInputMode(ViewerInputMode.ViewOnly); Application.DoEvents();
+                form.SetInputMode(ViewerInputMode.ViewOnly);
                 Test.Assert(form.CornerHudVisible && form.MorePopoverVisible, "corner HUD did not reappear");
 
                 // Clicking Resolution twice keeps the same submenu open.
@@ -272,7 +274,6 @@ public static class LauncherTests
                 };
                 FindButton(form, "Session").PerformClick();
                 FindButton(form, "Session").PerformClick();
-                Application.DoEvents();
                 Test.Assert(menu.ResolutionName == "4k full", "150% preset name ignored");
                 form.SetDisplayResolution(3840, 2160, 200);
                 Test.Assert(menu.ResolutionName == "4k mini", "scale change did not update preset name");
@@ -288,9 +289,18 @@ public static class LauncherTests
                 click(); Test.Assert(dropdown.IsOpen && openings == 1, "first click did not open submenu");
                 click(); Test.Assert(dropdown.IsOpen && hides == 0 && openings == 1, "second click dismissed or rebuilt submenu");
 
-                form.SetFullscreen(true); FindButton(form, "Session").PerformClick(); Application.DoEvents();
+                form.SetFullscreen(true); FindButton(form, "Session").PerformClick();
                 Test.Assert(form.IsFullscreen && form.PillDockVisible && form.MorePopoverVisible && form.PillDockBounds.Top < form.Top + form.Height / 4 && form.MorePopoverBounds.Top >= form.PillDockBounds.Bottom, "fullscreen top pill/popover placement wrong");
-                form.SetFullscreen(false); form.Close();
+                form.SetFullscreen(false);
+                form.ClosePopovers();
+                FindButton(form, "Session").PerformClick();
+                int opened = 0;
+                form.TroubleshootRequested += delegate { opened++; };
+                var second = new IntPtr(coords.ToInt64() + ((long)Theme.Px(34, Theme.Scale(form)) << 16));
+                Win32.SendMessage(menu.Handle, 0x0201, new IntPtr(1), second);
+                Win32.SendMessage(menu.Handle, 0x0202, IntPtr.Zero, second);
+                Test.Assert(opened == 1 && !form.MorePopoverVisible, "session menu did not open troubleshooting");
+                form.Close();
             }
         });
         check("HUD rendering: DirectWrite HudText, Gaussian HudShadow, WiggleKinematics, NoticeToastForm, and PointFromLParam", delegate {
@@ -347,6 +357,36 @@ public static class LauncherTests
             Test.Assert(queue.Finish()?.Kind == AgentOpKind.QuickAppsRefresh, "queued refresh dropped");
             queue.DeferAutoStart(); queue.ClearPending();
             Test.Assert(!queue.TakeAutoStart() && ReferenceEquals(LauncherPolicy.LocalOnlySnapshot(), LauncherPolicy.LocalOnlySnapshot()), "ClearPending or snapshot cache wrong");
+        });
+        check("Troubleshoot refreshes the live desktop before accepting reconnect", delegate {
+            using (var root = Test.Temp("troubleshoot")) {
+                uint child = 7;
+                var model = new Troubleshooting(root, root.Root + @"\startup.cmd", root.Root + @"\installation.txt",
+                    id => new AgentReply { Status = new HostSnapshot(HostState.Waiting, "PONG", 0) });
+                using (var panel = new TroubleshootWindow(model, () => child)) {
+                    panel.StartPosition = FormStartPosition.Manual;
+                    panel.Location = new Point(-18000, -18000);
+                    panel.Show();
+                    Button ReadyButton(string text)
+                    {
+                        var timer = System.Diagnostics.Stopwatch.StartNew();
+                        while (timer.ElapsedMilliseconds < 3000) {
+                            Application.DoEvents();
+                            var found = Test.Find<Button>(panel, b => b.Text == text && b.Visible && b.Enabled);
+                            if (found != null) return found;
+                            System.Threading.Thread.Sleep(10);
+                        }
+                        throw new TimeoutException(text);
+                    }
+                    var reconnect = ReadyButton("Reconnect");
+                    child = 9;
+                    reconnect.PerformClick();
+                    Test.Assert(panel.ReconnectTarget == 0 && panel.Visible, "reconnected a new session without review");
+                    ReadyButton("Check again").PerformClick();
+                    ReadyButton("Reconnect").PerformClick();
+                    Test.Assert(panel.ReconnectTarget == 9, "reconnect lost the refreshed session");
+                }
+            }
         });
         check("Dock tips stay clear of menus below the toolbar", delegate {
             var area = new Rectangle(-1920, 0, 1920, 1080);

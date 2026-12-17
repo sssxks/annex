@@ -69,7 +69,7 @@ namespace Annex.Core
                         if (result.Status.Message == "PONG") return new Finding.Ready(check, "Responding");
                         return new Finding.Issue(check, "No reply", result.Status.Message == AgentClient.OutdatedAgent
                             ? "A different helper is running. Save your work before signing out. Check the startup folder below first."
-                            : "Check startup below. In the Annex desktop, open File Explorer, enter shell:startup and run annex-helper.cmd. Then check again.");
+                            : "Check Helper at sign-in first. In the Annex desktop, open File Explorer and type shell:startup in the address bar. Open annex-helper.cmd, then choose Check again.");
                     case Check.Startup:
                         return Startup();
                     case Check.Folder:
@@ -110,6 +110,7 @@ namespace Annex.Core
             if (string.Equals(text, prefix + script + "\"", StringComparison.OrdinalIgnoreCase))
                 return new Finding.Ready(Check.Startup, "Registered");
             if (text != null && (!text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                || text.LastIndexOf('"', text.Length - 2) != prefix.Length - 1
                 || !text.EndsWith("\\scripts\\annex-autostart.ps1\"", StringComparison.OrdinalIgnoreCase)
                 || text.IndexOfAny(new[] { '\r', '\n' }) >= 0))
                 return new Finding.Issue(Check.Startup, "Customized", "Inspect annex-helper.cmd in your Startup folder. Annex will not overwrite a custom command.");
@@ -132,7 +133,7 @@ namespace Annex.Core
             if (value is int number && number == setting.Target)
                 return new Finding.Ready(check, check == Check.FrameInterval ? "8 ms" : "Enabled");
             string status = value == null ? "Default" : check == Check.FrameInterval ? actual + " ms"
-                : check == Check.Background ? "Value " + actual : "Disabled";
+                : check == Check.Background ? "Not forced" : "Disabled";
             return new Finding.Change(check, status, actual);
         }
 
