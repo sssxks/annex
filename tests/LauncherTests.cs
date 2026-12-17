@@ -142,7 +142,7 @@ public static class LauncherTests
                 form.SetSession("Connected", true, true);
                 Test.Assert(FindButton(form, "Show desktop") != null, "connected action name not updated");
                 string id = new string('a', 64);
-                form.SetDiscovery(new AgentReply { SelectionId = id, Hosts = new[] { new AgentHost { Id = id, Name = "Apollo", Path = @"C:\long folder æ—¥æœ¬èªž\sunshine.exe", Version = "0.4" } }, Status = new HostSnapshot(HostState.Stopped, "off", 48989) });
+                form.SetDiscovery(new AgentReply { SelectionId = id, Hosts = new[] { new AgentHost { Id = id, Name = "Apollo", Path = @"C:\long folder 日本語\sunshine.exe", Version = "0.4" } }, Status = new HostSnapshot(HostState.Stopped, "off", 48989) });
                 Test.Assert(FindButton(form, "Start Apollo").Enabled && Test.HasText(form, "Apollo is off") && FindButton(form, "Open app").Enabled, "Apollo selection not represented");
                 form.SetDiscovery(new AgentReply { SelectionId = HostSelection.NoneId, Hosts = new[] { new AgentHost { Id = id, Name = "Apollo", Path = @"C:\Apollo\sunshine.exe", Version = "0.4" } }, Status = LauncherPolicy.LocalOnlySnapshot() });
                 Test.Assert(form.LocalOnlyHost && Test.HasText(form, "Local desktop only") && !FindButton(form, "Start host").Visible && !FindButton(form, "Copy address").Enabled && FindButton(form, "Open app").Enabled && FindButton(form, "Takeover").Enabled, "none host posture wrong");
