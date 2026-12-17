@@ -25,7 +25,7 @@ namespace Annex.App
     {
         sealed class HostEntry { public string Id, Label, ShortName; }
         enum ActivePopover { None, Apps, Stream, More }
-        enum DropdownOwner { None, Host, Resolution }
+        enum DropdownOwner { None, Host, Resolution, StageResolution }
 
         const int PopoverAnimMs = 135, NoticeEnterMs = 120, NoticeExitMs = 200;
 
@@ -135,7 +135,8 @@ namespace Annex.App
                 Margin = Padding.Empty,
                 Padding = Padding.Empty
             };
-            stage.StageActionClicked += delegate { Raise(setupReady ? ConnectRequested : TroubleshootRequested); };
+            stage.ResolutionClicked += delegate { OpenResolutionDropdown(fromStage: true); };
+            stage.StageActionClicked += delegate { ClosePopovers(); Raise(setupReady ? ConnectRequested : TroubleshootRequested); };
             stage.MouseDown += OnStageMouseDown;
             stage.MouseMove += OnStageMouseMove;
             stage.MouseUp += OnStageMouseUp;
@@ -239,8 +240,11 @@ namespace Annex.App
             else viewer?.Focus();
         }
 
-        public void SetResolutionOptions(ResolutionPreset[] options) =>
+        public void SetResolutionOptions(ResolutionPreset[] options)
+        {
             resolutionOptions = (options != null && options.Length > 0) ? options : ResolutionPresets.Defaults();
+            UpdateActions();
+        }
 
         static Size ScaledMinimumSize(float scale, double ratio)
         {
@@ -309,6 +313,7 @@ namespace Annex.App
             dropdownOwner = DropdownOwner.None;
             streamPopover.DropdownOpen = false;
             morePopover.ResolutionMenuOpen = false;
+            stage.ResolutionMenuOpen = false;
             floatingDropdown.HideOverlay();
         }
 
@@ -360,10 +365,16 @@ namespace Annex.App
             floatingDropdown.Open(items, streamPopover.SelectorBoundsScreen(), false, 258f, Theme.Scale(this));
         }
 
-        void OpenResolutionDropdown()
+        void OpenResolutionDropdown(bool fromStage = false)
         {
-            if (activePopover != ActivePopover.More || (dropdownOwner == DropdownOwner.Resolution && floatingDropdown.IsOpen)) return;
-            CloseDropdown();
+            if (fromStage) {
+                bool wasOpen = dropdownOwner == DropdownOwner.StageResolution;
+                ClosePopovers();
+                if (wasOpen) return;
+            } else {
+                if (activePopover != ActivePopover.More || (dropdownOwner == DropdownOwner.Resolution && floatingDropdown.IsOpen)) return;
+                CloseDropdown();
+            }
             Raise(ResolutionMenuOpening);
             ResolutionPreset[] list = resolutionOptions ?? ResolutionPresets.Defaults();
             var items = new List<DropdownEntry>();
@@ -380,9 +391,11 @@ namespace Annex.App
             }
             items.Add(new DropdownEntry { Label = "Custom...", SeparatorBefore = items.Count > 0, OnClick = () => { ClosePopovers(); Raise(CustomResolutionRequested); } });
             items.Add(new DropdownEntry { Label = "Edit presets...", OnClick = () => { ClosePopovers(); Raise(EditResolutionsRequested); } });
-            dropdownOwner = DropdownOwner.Resolution;
-            morePopover.ResolutionMenuOpen = true;
-            floatingDropdown.Open(items, morePopover.ResolutionRowBoundsScreen(), true, 192f, Theme.Scale(this));
+            dropdownOwner = fromStage ? DropdownOwner.StageResolution : DropdownOwner.Resolution;
+            morePopover.ResolutionMenuOpen = !fromStage;
+            stage.ResolutionMenuOpen = fromStage;
+            Rectangle anchor = fromStage ? stage.ResolutionBoundsScreen : morePopover.ResolutionRowBoundsScreen();
+            floatingDropdown.Open(items, anchor, !fromStage, 192f, Theme.Scale(this), center: fromStage);
         }
 
         void SelectHostOption(string id)
@@ -515,14 +528,6 @@ namespace Annex.App
             UpdateActions();
         }
 
-        string DefaultStageMetadata()
-        {
-            string res = desktopWidth + " × " + desktopHeight;
-            if (localOnlyHost) return "Local desktop  ·  " + res;
-            string label = (!string.IsNullOrEmpty(hostName) && hostName != "host" && hostName != "No host") ? hostName : "Streaming";
-            return label + "  ·  " + res;
-        }
-
         string SelectedProfileLabel()
         {
             if (localOnlyHost) return "No host (Local desktop only)";
@@ -562,8 +567,10 @@ namespace Annex.App
 
         ResolutionPreset ActiveResolution => ResolutionPresets.FindActive(resolutionOptions, desktopWidth, desktopHeight, desktopScale);
 
+        string ResolutionName => ActiveResolution?.DisplayTag ?? (desktopWidth + "×" + desktopHeight);
+
         void UpdateMorePopover() =>
-            morePopover.Configure(ActiveResolution?.DisplayTag ?? (desktopWidth + "×" + desktopHeight),
+            morePopover.Configure(ResolutionName,
                 (connected || orphanedSession) && !ending);
 
         void UpdateActions()
@@ -592,19 +599,21 @@ namespace Annex.App
 
             stage.IsBooting = isBooting;
             stage.SetupRequired = !setupReady;
+            stage.ShowResolution = false;
             if (isBooting) {
                 stage.StageTitle = (ending || signingOut) ? "Signing out Annex desktop" : "Attaching Annex desktop";
                 stage.StageSubtitle = desktopWidth + " × " + desktopHeight;
                 stage.ActionLabel = "";
             } else if (!connected) {
-                bool defaultTitle = string.IsNullOrEmpty(stage.StageTitle) || stage.StageTitle == StagePanel.DefaultTitle
+                bool defaultTitle = string.IsNullOrEmpty(stage.StageTitle)
                     || stage.StageTitle == "Attaching Annex desktop" || stage.StageTitle == "Signing out Annex desktop" || stage.StageTitle == "One-time desktop setup";
-                if (defaultTitle) stage.StageTitle = setupReady ? StagePanel.DefaultTitle : "One-time desktop setup";
-                stage.ShowMetadata = setupReady && string.IsNullOrEmpty(customStageSubtitle);
+                if (defaultTitle) stage.StageTitle = setupReady ? "" : "One-time desktop setup";
+                stage.ShowResolution = setupReady && string.IsNullOrEmpty(customStageSubtitle);
                 stage.StageSubtitle = !string.IsNullOrEmpty(customStageSubtitle) ? customStageSubtitle
-                    : setupReady ? DefaultStageMetadata() : "Enable Windows child sessions once to attach";
+                    : setupReady ? ResolutionName : "Enable Windows child sessions once to attach";
                 stage.ActionLabel = ending ? "" : !setupReady ? "Troubleshoot…" : orphanedSession ? "Resume" : "Attach";
             }
+            if (!stage.ShowResolution && dropdownOwner == DropdownOwner.StageResolution) CloseDropdown();
             stage.Invalidate();
             if (IsHandleCreated && Visible) SyncHud();
         }
@@ -641,7 +650,7 @@ namespace Annex.App
             if (titleSigningOut) signingOut = true;
             else if (attached || !ending) signingOut = false;
             if (!attached && !connecting && !ending && !signingOut) {
-                stage.StageTitle = ready ? StagePanel.DefaultTitle : "One-time desktop setup";
+                stage.StageTitle = ready ? "" : "One-time desktop setup";
                 customStageSubtitle = "";
             }
             ApplyViewerInputState();
@@ -704,7 +713,7 @@ namespace Annex.App
             stage.IsBooting = isBusyTitle;
             stage.StageTitle = isBusyTitle ? (isSigningOut ? "Signing out Annex desktop" : "Attaching Annex desktop") : safeTitle;
             customStageSubtitle = isBusyTitle ? "" : trimmedBody;
-            stage.StageSubtitle = isBusyTitle ? (desktopWidth + " × " + desktopHeight) : (string.IsNullOrEmpty(customStageSubtitle) ? DefaultStageMetadata() : customStageSubtitle);
+            stage.StageSubtitle = isBusyTitle ? (desktopWidth + " × " + desktopHeight) : (string.IsNullOrEmpty(customStageSubtitle) ? ResolutionName : customStageSubtitle);
             if (viewer != null) viewer.Visible = false;
             stage.Invalidate();
             UpdateActions();
@@ -863,13 +872,14 @@ namespace Annex.App
             if (AnyPopoverOpen && lmb && !mouseLatch) {
                 Point pt = Cursor.Position;
                 bool insideDropdown = floatingDropdown.IsOpen && floatingDropdown.ContentBounds.Contains(pt);
-                bool insidePop = insideDropdown
+                bool onStageResolution = dropdownOwner == DropdownOwner.StageResolution && stage.ResolutionBoundsScreen.Contains(pt);
+                bool insidePop = insideDropdown || onStageResolution
                     || (activePopover == ActivePopover.Apps && appsPopover.ContentBounds.Contains(pt))
                     || (activePopover == ActivePopover.Stream && streamPopover.ContentBounds.Contains(pt))
                     || (activePopover == ActivePopover.More && morePopover.ContentBounds.Contains(pt))
                     || (pillDock.Visible && pillDock.ContentBounds.Contains(pt));
                 if (!insidePop) ClosePopovers();
-                else if (floatingDropdown.IsOpen && !insideDropdown) {
+                else if (floatingDropdown.IsOpen && !insideDropdown && !onStageResolution) {
                     bool onTrigger = (dropdownOwner == DropdownOwner.Host && streamPopover.SelectorBoundsScreen().Contains(pt))
                         || (dropdownOwner == DropdownOwner.Resolution && morePopover.ResolutionRowBoundsScreen().Contains(pt));
                     if (!onTrigger) CloseDropdown();
@@ -1028,7 +1038,6 @@ namespace Annex.App
             if (AnyPopoverOpen) ClosePopovers();
             if (inputMode != ViewerInputMode.ViewOnly) return;
             if (isFullscreen) { if (connected) TriggerTakeoverNudge(); return; }
-            if (!connected && stage.HitsAction(e.Location)) return;
             stageDragging = true; stageMoved = false; dragCursorOrigin = Cursor.Position; dragFormOrigin = Location; stage.Capture = true;
         }
 

@@ -292,7 +292,7 @@ namespace Annex.Hud
         public bool IsOpen => Visible;
         public int EntryCount => entries.Count;
 
-        public void Open(IList<DropdownEntry> items, Rectangle anchorScreen, bool preferSide, float minLogicalWidth, float scale)
+        public void Open(IList<DropdownEntry> items, Rectangle anchorScreen, bool preferSide, float minLogicalWidth, float scale, bool center = false)
         {
             entries.Clear();
             if (items != null) entries.AddRange(items);
@@ -314,6 +314,7 @@ namespace Annex.Hud
             Screen scr = Screen.FromPoint(anchorScreen.Location);
             Rectangle work = scr.WorkingArea.Contains(anchorScreen.Location) ? scr.WorkingArea : scr.Bounds;
             int x = preferSide ? anchorScreen.Right + Theme.Px(6, scale) : anchorScreen.Left;
+            if (center) x += (anchorScreen.Width - pw) / 2;
             int y = preferSide ? anchorScreen.Top - Theme.Px(6, scale) : anchorScreen.Bottom + Theme.Px(4, scale);
             if (preferSide && x + pw > work.Right - 6) x = anchorScreen.Left - pw - Theme.Px(6, scale);
             if (!preferSide && y + ph > work.Bottom - 6) y = anchorScreen.Top - ph - Theme.Px(4, scale);

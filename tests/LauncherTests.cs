@@ -405,6 +405,35 @@ public static class LauncherTests
             Test.Assert(HudTip.DockTipLocation(dock, area, area.Right, label, 14)?.X < dock.Left - label.Width, "tip should fit to the left");
             Test.Assert(!HudTip.DockTipLocation(dock, dock, dock.Right, label, 14).HasValue, "tip should hide when no space remains");
         });
+        check("Ready stage selects a named scale preset without attaching", delegate {
+            using (var form = new LauncherWindow()) {
+                form.SetSession("Not connected", false, true);
+                form.SetResolutionOptions(ResolutionPresets.FromLines(new[] { "3840x2160x150 4k full", "3840x2160x200 4k mini" }));
+                form.SetDisplayResolution(3840, 2160, 200);
+                bool attached = false;
+                form.ConnectRequested += delegate { attached = true; };
+                form.ResolutionSelected += preset => form.SetDisplayResolution(preset.Width, preset.Height, preset.Scale.Value);
+                form.Show(); Application.DoEvents();
+                var stage = Test.Find<StagePanel>(form);
+                var dropdown = (DropdownForm)Array.Find(form.OwnedForms, f => f is DropdownForm);
+                Test.Assert(stage.StageSubtitle == "4k mini", "stage ignored scale");
+                Rectangle r = stage.RectangleToClient(stage.ResolutionBoundsScreen);
+                var coords = new IntPtr(((r.Top + r.Height / 2) << 16) | (r.Left + r.Width / 2));
+                void ClickPreset()
+                {
+                    Win32.SendMessage(stage.Handle, 0x0201, new IntPtr(1), coords);
+                    Win32.SendMessage(stage.Handle, 0x0202, IntPtr.Zero, coords);
+                }
+                ClickPreset();
+                Test.Assert(dropdown.IsOpen && dropdown.EntryCount == 4, "preset menu missing");
+                ClickPreset();
+                Test.Assert(!dropdown.IsOpen, "preset toggle did not close");
+                ClickPreset();
+                dropdown.HandleKey(Keys.Down);
+                dropdown.HandleKey(Keys.Enter);
+                Test.Assert(!attached && !dropdown.IsOpen && stage.StageSubtitle == "4k full", "preset change did not update stage");
+            }
+        });
         check("DropdownForm handles keyboard navigation", delegate {
             using (var dd = new DropdownForm()) {
                 int picked = 0;

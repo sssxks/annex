@@ -16,13 +16,22 @@ namespace Annex.Hud
         readonly Control scaleTarget;
         readonly Func<Point, int> hitResizeGrip;
 
-        public const string DefaultTitle = "Annex";
-        public bool IsBooting, SetupRequired, ShowMetadata;
-        public string StageTitle = DefaultTitle;
+        public bool IsBooting, SetupRequired, ShowResolution;
+        public string StageTitle = "";
         public string StageSubtitle = "";
         public string ActionLabel = "";
         readonly Stopwatch bootClock = new Stopwatch();
-        bool wasBooting, hoverAction, downAction;
+        enum Target { None, Resolution, Action }
+        Target hover, pressed;
+        bool wasBooting, resolutionMenuOpen;
+        Rectangle resolutionBounds;
+        public Rectangle ResolutionBoundsScreen => RectangleToScreen(resolutionBounds);
+        public event EventHandler ResolutionClicked;
+        public bool ResolutionMenuOpen
+        {
+            get => resolutionMenuOpen;
+            set { if (resolutionMenuOpen != value) { resolutionMenuOpen = value; Invalidate(); } }
+        }
         Bitmap backdropBitmap;
         HudCanvas stageSurface;
         RectangleF actionBounds;
@@ -47,7 +56,37 @@ namespace Annex.Hud
             Invalidate();
         }
 
-        public bool HitsAction(Point clientPt) => !string.IsNullOrEmpty(ActionLabel) && !IsBooting && actionBounds.Contains(clientPt);
+        Target HitTest(Point pt)
+        {
+            if (IsBooting) return Target.None;
+            if (ShowResolution && resolutionBounds.Contains(pt)) return Target.Resolution;
+            return !string.IsNullOrEmpty(ActionLabel) && actionBounds.Contains(pt) ? Target.Action : Target.None;
+        }
+
+        HudTextCall DrawResolution(Graphics g, float s, float y, float height, float maxWidth)
+        {
+            const float icon = 14f, pad = 12f, gap = 5f;
+            float width = Math.Min(maxWidth, HudText.Measure(StageSubtitle, HudFontStyle.Mono, 12f).Width + pad * 2 + icon + gap);
+            float x = (Width / s - width) / 2f;
+            var bounds = new RectangleF(x * s, y * s, width * s, height * s);
+            resolutionBounds = Rectangle.Round(bounds);
+            bool active = ResolutionMenuOpen || pressed == Target.Resolution;
+            int alpha = active ? 46 : hover == Target.Resolution ? 34 : 18;
+            using (var path = Theme.Rounded(bounds, bounds.Height / 2f))
+            using (var fill = new SolidBrush(Theme.HighContrast ? SystemColors.Window : Color.FromArgb(alpha, Color.White)))
+            using (var line = new Pen(active || Theme.HighContrast ? Theme.Accent : Color.FromArgb(alpha + 12, Color.White), Math.Max(1f, s))) {
+                g.FillPath(fill, path);
+                g.DrawPath(line, path);
+            }
+            float arrowX = x + width - pad - icon + 2f;
+            HudIcons.Draw(g, HudGlyph.ChevronDown, new RectangleF(arrowX * s, (y + (height - icon) / 2f) * s, icon * s, icon * s), Theme.Text, false);
+            return new HudTextCall {
+                Text = StageSubtitle, Style = HudFontStyle.Mono, CssPx = 12f, Color = Theme.Text,
+                LogicalRect = new RectangleF(x + pad, y, width - pad * 2 - icon - gap, height),
+                HAlign = StringAlignment.Center, VAlign = StringAlignment.Center, Ellipsis = true
+            };
+        }
+
         protected override void OnPaintBackground(PaintEventArgs e) { }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -119,12 +158,12 @@ namespace Annex.Hud
                     bool hasBtn = !string.IsNullOrEmpty(ActionLabel), hasSubtitle = !string.IsNullOrEmpty(StageSubtitle);
                     bool compact = lh < 280f;
                     float logoSize = compact ? 36f : 52f, logoGap = compact ? 4f : 8f;
-                    float titleH = ShowMetadata ? 32f : 24f;
+                    float titleH = string.IsNullOrEmpty(StageTitle) ? 0f : 24f;
                     float buttonGap = compact ? 12f : 22f;
                     const float bh = 36f;
                     float maxSubW = Math.Max(80f, Math.Min(lw - 72f, 460f)), subH = 0f;
                     if (hasSubtitle) {
-                        if (ShowMetadata) subH = 20f;
+                        if (ShowResolution) subH = 28f;
                         else {
                             float lineH = Math.Max(17.5f, HudText.Measure("Ag", HudFontStyle.Ui, 12.5f).Height + 0.5f);
                             subH = Math.Min(lineH * 3f + 4f, Math.Max(20f, HudText.MeasureWrappedHeight(StageSubtitle, HudFontStyle.Ui, 12.5f, maxSubW)));
@@ -135,18 +174,20 @@ namespace Annex.Hud
                     LogoMark.Draw(g, Rectangle.Round(new RectangleF((Width - logoSize * s) / 2f, y * s, logoSize * s, logoSize * s)));
                     y += logoSize + logoGap;
 
-                    AddText(StageTitle, HudFontStyle.Display, ShowMetadata ? 24f : 18f, Theme.HighContrast ? Theme.Text : Color.White,
+                    if (titleH > 0) AddText(StageTitle, HudFontStyle.Display, 18f, Theme.HighContrast ? Theme.Text : Color.White,
                         new RectangleF(24f, y, lw - 48f, titleH), vAlign: StringAlignment.Center, ellipsis: true);
                     y += titleH;
                     if (hasSubtitle) {
                         y += 4f;
-                        AddText(StageSubtitle, HudFontStyle.Ui, 12.5f, Theme.Text, new RectangleF((lw - maxSubW) / 2f, y, maxSubW, subH),
-                            vAlign: StringAlignment.Center, ellipsis: ShowMetadata, wrap: !ShowMetadata);
+                        if (ShowResolution) textCalls.Add(DrawResolution(g, s, y, subH, maxSubW));
+                        else AddText(StageSubtitle, HudFontStyle.Ui, 12.5f, Theme.Text, new RectangleF((lw - maxSubW) / 2f, y, maxSubW, subH),
+                            vAlign: StringAlignment.Center, wrap: true);
                         y += subH;
                     }
 
                     if (hasBtn) {
                         y += buttonGap;
+                        bool downAction = pressed == Target.Action, hoverAction = hover == Target.Action;
                         float iconSz = SetupRequired ? 14f : 12f, textW = HudText.Measure(ActionLabel, HudFontStyle.Semibold, 13f).Width;
                         float bw = Math.Max(128f, 36f + iconSz + 7f + textW), bx = (lw - bw) / 2f;
                         actionBounds = new RectangleF(bx * s, y * s, bw * s, bh * s);
@@ -185,22 +226,40 @@ namespace Annex.Hud
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            bool hit = HitsAction(e.Location);
-            if (hit != hoverAction) { hoverAction = hit; Cursor = hit ? Cursors.Hand : Cursors.Default; Invalidate(); }
+            Target hit = HitTest(e.Location);
+            if (hit == hover) return;
+            hover = hit;
+            Cursor = hit == Target.None ? Cursors.Default : Cursors.Hand;
+            Invalidate();
         }
 
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hoverAction || downAction) { hoverAction = downAction = false; Invalidate(); } }
-        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left && HitsAction(e.Location)) { downAction = true; Invalidate(); return; } base.OnMouseDown(e); }
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (hover == Target.None && pressed == Target.None) return;
+            hover = pressed = Target.None;
+            Cursor = Cursors.Default;
+            Invalidate();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left) {
+                pressed = HitTest(e.Location);
+                if (pressed != Target.None) { Invalidate(); return; }
+            }
+            base.OnMouseDown(e);
+        }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
-            if (downAction) {
-                bool fire = e.Button == MouseButtons.Left && HitsAction(e.Location);
-                downAction = false; Invalidate();
-                if (fire) StageActionClicked?.Invoke(this, EventArgs.Empty);
-                return;
-            }
-            base.OnMouseUp(e);
+            Target target = pressed;
+            if (target == Target.None) { base.OnMouseUp(e); return; }
+            pressed = Target.None;
+            Invalidate();
+            if (e.Button != MouseButtons.Left || target != HitTest(e.Location)) return;
+            if (target == Target.Resolution) ResolutionClicked?.Invoke(this, EventArgs.Empty);
+            else StageActionClicked?.Invoke(this, EventArgs.Empty);
         }
 
         protected override void WndProc(ref Message m)
