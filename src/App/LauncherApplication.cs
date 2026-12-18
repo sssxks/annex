@@ -42,7 +42,7 @@ namespace Annex.App
         AgentHost[] knownHosts = Array.Empty<AgentHost>();
         AgentApp[] knownApps = Array.Empty<AgentApp>();
         AppWindow appWindow;
-        bool explicitExit, detachExit, installing, loginComplete, revealOnConnect, trayBalloonShown;
+        bool installing, loginComplete, revealOnConnect, trayBalloonShown;
         HostSnapshot host = new HostSnapshot(HostState.Waiting, "Start the Annex desktop to check its Sunshine instance.", 0);
 
         uint ActiveChild => phase is SessionPhase.Connected live ? live.Child : 0;
@@ -72,10 +72,9 @@ namespace Annex.App
                 try { if (ocx != null) ocx.AdvancedSettings2.ClearTextPassword = ""; } catch { }
                 tray.ShowBalloonTip(2000, "Annex", cleared ? "Saved password removed. It will be requested next time you launch." : "Could not clear the saved password in annex.state. Check its file permissions and launcher.log.", cleared ? ToolTipIcon.Info : ToolTipIcon.Error);
             });
-            endSessionItem = new ToolStripMenuItem("End session (closes games)", null, delegate { EndSession(); });
+            endSessionItem = new ToolStripMenuItem("End session…", null, delegate { EndSession(); });
             // Close after the tray menu has finished closing, not from inside its click.
-            exitItem = new ToolStripMenuItem("Exit Annex (ends session)", null, delegate {
-                explicitExit = true;
+            exitItem = new ToolStripMenuItem("Exit Annex", null, delegate {
                 if (!window.IsDisposed) { if (window.IsHandleCreated) window.BeginInvoke(new Action(window.Close)); else window.Close(); }
             });
             menu.Items.AddRange(new ToolStripItem[] { showItem, minimizeItem, troubleshootItem, new ToolStripSeparator(), forgetPasswordItem, endSessionItem, exitItem });
@@ -85,7 +84,8 @@ namespace Annex.App
                 showItem.Visible = hidden;
                 minimizeItem.Visible = !hidden;
                 troubleshootItem.Enabled = modalDepth == 0 && phase.Kind != PhaseKind.Prompting && !phase.IsEnding;
-                endSessionItem.Enabled = !phase.IsEnding && (StillConnected(ActiveChild) || HasOrphanChild());
+                exitItem.Enabled = modalDepth == 0 && phase.Kind != PhaseKind.Prompting && !phase.IsEnding;
+                endSessionItem.Enabled = exitItem.Enabled && (StillConnected(ActiveChild) || HasOrphanChild());
                 forgetPasswordItem.Enabled = Program.HasSavedPassword() || password != null;
             };
             tray.ContextMenuStrip = menu; tray.DoubleClick += delegate { Show(); };
@@ -151,24 +151,13 @@ namespace Annex.App
                     DisposeRdp();
                     return;
                 }
-                if (!phase.IsEnding && e.CloseReason == CloseReason.UserClosing && !explicitExit && !detachExit && (State() != 0 || ActiveChild != 0 || HasOrphanChild())) {
-                    if (window.ParkedInTray) window.RestoreFromTray();
-                    if (!RunModal(() => AnnexDialog.Ask(window, "Close Annex and end desktop?", "This signs out the Annex desktop and closes its apps. Unsaved changes will be lost. To keep the desktop running, minimize Annex to the tray.", "End desktop & exit", "Cancel", true))) {
-                        e.Cancel = true;
-                        return;
-                    }
-                }
                 bool logoffPending = phase is SessionPhase.SigningOut;
                 phase = SessionPhase.Exiting;
                 requests.Close(); rpc.ClearPending(); timer.Stop(); watch.Stop(); tray.Visible = false;
                 // Keep the last periodic backdrop. PrintWindow synchronizes with the compositor
                 // and can stall the desktop just as the viewer is being hidden.
                 try { window.HideHudForExit(); window.Hide(); } catch { }
-                if (detachExit) AppLog.Write("detaching viewer without signing out child session");
-                else if (!logoffPending) {
-                    try { logoffPending = Program.LogoffAllUserChildSessions(false) > 0; }
-                    catch (Exception ex) { AppLog.Write("exit cleanup: " + ex.Message); }
-                }
+                if (!logoffPending) AppLog.Write("detaching viewer without signing out child session");
                 // Keep the ActiveX client pumping messages until Windows disconnects it.
                 // Disposing a live client during logoff can stall other GPU applications.
                 if (logoffPending && e.CloseReason == CloseReason.UserClosing && State() != 0) {
@@ -191,7 +180,6 @@ namespace Annex.App
                     return;
                 }
                 if (!phase.IsEnding && modalDepth == 0 && detachSignal.WaitOne(0)) {
-                    detachExit = true;
                     if (!window.IsDisposed) window.Close();
                     return;
                 }
