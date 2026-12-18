@@ -261,6 +261,10 @@ public static class LauncherTests
 
                 form.ToggleFullscreen();
                 Test.Assert(form.IsFullscreen && form.Handle == formHwnd && viewer.Handle == viewerHwnd && viewer.Bounds == LauncherWindow.FitViewport(form.ClientSize, 16.0 / 9) && form.InputMode == ViewerInputMode.Takeover && viewer.Enabled, "entering fullscreen broke HWND or Takeover");
+                form.SetDisplayResolution(1024, 1024);
+                Application.DoEvents();
+                Test.Assert(viewer.Bounds == LauncherWindow.FitViewport(form.ClientSize, 1) && viewer.Handle == viewerHwnd, "fullscreen aspect change lost the viewer");
+                form.SetDisplayResolution(1280, 720);
                 form.ToggleFullscreen();
                 Test.Assert(!form.IsFullscreen && form.Handle == formHwnd && viewer.Handle == viewerHwnd && form.Bounds == initial && form.InputMode == ViewerInputMode.Takeover && viewer.Enabled, "exiting fullscreen broke HWND or bounds");
                 form.ParkToTray(); Test.Assert(form.InputMode == ViewerInputMode.Takeover && !viewer.Enabled, "ParkToTray did not suspend input");

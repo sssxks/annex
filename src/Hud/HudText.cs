@@ -92,6 +92,20 @@ namespace Annex.Hud
         [DllImport("gdi32.dll", ExactSpelling = true)]
         static extern int SetStretchBltMode(IntPtr dc, int mode);
 
+        [DllImport("gdi32.dll", ExactSpelling = true)]
+        static extern bool GdiFlush();
+
+        public bool Sample(IntPtr source, Rectangle area, int[] pixels)
+        {
+            if (pixels.Length != Width * Height) throw new ArgumentException("Unexpected sample size.", nameof(pixels));
+            // COLORONCOLOR selects sparse pixels. The caller averages them in bands.
+            SetStretchBltMode(Hdc, 3);
+            if (!StretchBlt(Hdc, 0, 0, Width, Height, source, area.X, area.Y, area.Width, area.Height, 0x00CC0020)
+                || !GdiFlush()) return false;
+            Marshal.Copy(bits, pixels, 0, pixels.Length);
+            return true;
+        }
+
         // Only for opaque images and an unclipped, untransformed destination.
         public bool StretchOpaque(Graphics target, Size size)
         {

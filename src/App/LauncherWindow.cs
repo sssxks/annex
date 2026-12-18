@@ -226,6 +226,7 @@ namespace Annex.App
             Resize += delegate {
                 EndFocus();
                 LayoutViewer();
+                UpdateAmbient();
                 SyncHud();
             };
             Activated += delegate {
@@ -236,7 +237,12 @@ namespace Annex.App
             };
             Deactivate += delegate { OnLauncherDeactivate(); };
             FormClosing += delegate { HideHudForExit(); };
-            hudTimer.Tick += delegate { PollGlobalInput(); frames.Poll(); };
+            hudTimer.Tick += delegate {
+                PollGlobalInput();
+                frames.Poll();
+                if (ambient != null && Visible && !parkedInTray && WindowState != FormWindowState.Minimized &&
+                    focus == null && IsProcessForeground()) ambient.Tick(hudClock.ElapsedMilliseconds);
+            };
 
             SetDisplayResolution(1280, 720);
             SetHost(host);
@@ -691,6 +697,7 @@ namespace Annex.App
                 stage.ActionLabel = ending ? "" : !setupReady ? "Troubleshoot" : orphanedSession ? "Resume" : "Attach";
             }
             if ((isBooting || !stage.ShowResolution) && dropdownOwner == DropdownOwner.StageResolution) CloseDropdown();
+            UpdateAmbient();
             stage.Invalidate();
             if (IsHandleCreated && Visible) SyncHud();
         }
@@ -808,6 +815,19 @@ namespace Annex.App
         }
 
         public event Action ViewportChanged;
+        AmbientLight ambient;
+
+        void UpdateAmbient()
+        {
+            if (!isFullscreen || !connected || !viewerRevealed || viewer == null || !viewer.IsHandleCreated ||
+                viewer.Bounds == stage.ClientRectangle || WindowState == FormWindowState.Minimized || ending || Theme.HighContrast) {
+                ambient?.Dispose();
+                ambient = null;
+                return;
+            }
+            ambient ??= new AmbientLight(stage);
+            ambient.Layout(viewer.Handle, viewer.Bounds, stage.ClientSize);
+        }
 
         void LayoutViewer(bool force = false)
         {
@@ -817,6 +837,7 @@ namespace Annex.App
             if (viewer is RdpBox box) box.SyncHostBounds(target);
             else viewer.Bounds = target;
             ViewportChanged?.Invoke();
+            UpdateAmbient();
         }
 
         public void AttachViewer(Control control)
@@ -838,6 +859,7 @@ namespace Annex.App
             EndFocus();
             stage.Controls.Remove(control);
             if (ReferenceEquals(viewer, control)) { viewer = null; viewerRevealed = false; }
+            UpdateAmbient();
             SetInputMode(ViewerInputMode.ViewOnly);
             stage.Invalidate();
         }
@@ -1299,6 +1321,8 @@ namespace Annex.App
         {
             if (disposing) {
                 EndFocus();
+                ambient?.Dispose();
+                ambient = null;
                 StopAddressRefresh();
                 hudTimer.Dispose();
                 darkTip.Dispose();
