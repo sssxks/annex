@@ -2,13 +2,15 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Globalization;
+using System.Threading.Tasks;
 using System.Windows.Forms;
+using Annex.Core;
 using Annex.Hud;
+using Annex.Platform;
+using CancellationTokenSource = System.Threading.CancellationTokenSource;
 
 namespace Annex.App
 {
-    // Progress window for scripts\install-sunshine.ps1 -Report (STEP / OK / PROGRESS / DONE / ERROR lines).
     sealed class InstallWindow : Form
     {
         readonly Label step, detail, done, status;
@@ -74,23 +76,32 @@ namespace Annex.App
             CancelRequested?.Invoke(this, EventArgs.Empty);
         }
 
-        public void Report(string line)
+        public DialogResult Install(IWin32Window owner, string root)
         {
-            if (IsDisposed || Disposing || Finished || canceling || string.IsNullOrEmpty(line)) return;
-            int space = line.IndexOf(' ');
-            string kind = space < 0 ? line : line.Substring(0, space), text = space < 0 ? "" : line.Substring(space + 1);
-            switch (kind) {
-                case "STEP": step.Text = text; detail.Text = ""; bar.Value = 0; break;
-                case "OK": done.Text += "\u2713  " + text + Environment.NewLine; break;
-                case "PROGRESS":
-                    int split = text.IndexOf(' ');
-                    if (split > 0 && int.TryParse(text.Substring(0, split), NumberStyles.Integer, CultureInfo.InvariantCulture, out int pct)) {
-                        bar.Value = pct; detail.Text = pct + "%   " + text.Substring(split + 1);
-                    }
-                    break;
-                case "DONE": Finish(true, text); break;
-                case "ERROR": Finish(false, text); break;
-            }
+            using var cancel = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+            CancelRequested += delegate { cancel.Cancel(); };
+            Shown += async delegate {
+                var steps = new Progress<string>(text => {
+                    if (Finished || canceling) return;
+                    if (step.Text != "Starting...") done.Text += "\u2713  " + step.Text + Environment.NewLine;
+                    step.Text = text;
+                    detail.Text = "";
+                    bar.Value = 0;
+                });
+                var download = new Progress<int>(pct => {
+                    if (Finished || canceling) return;
+                    bar.Value = pct;
+                    detail.Text = pct + "%";
+                });
+                try {
+                    await Task.Run(() => SunshineInstaller.Install(root, steps, download, cancel.Token));
+                    Finish(true, "Choose Start Sunshine in Annex.");
+                } catch (Exception ex) {
+                    AppLog.Write("Sunshine installation: " + ex);
+                    Finish(false, canceling ? "Installation canceled." : ex.GetBaseException().Message);
+                }
+            };
+            return ShowDialog(owner);
         }
 
         public void Finish(bool success, string message)

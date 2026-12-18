@@ -159,8 +159,8 @@ namespace Annex.App
             window.QuickAppsRequested += delegate { RefreshQuickApps(); };
             window.QuickAppLaunchRequested += LaunchQuickApp;
             window.InstallRequested += name => {
-                if (name == "Sunshine" && File.Exists(Path.Combine(root, "scripts", "install-sunshine.ps1"))) { InstallSunshine(); return; }
-                string url = name == "Sunshine" ? "https://github.com/LizardByte/Sunshine/releases" : name == "Apollo" ? "https://github.com/ClassicOldSong/Apollo/releases" : null;
+                if (name == "Sunshine") { InstallSunshine(); return; }
+                string url = name == "Apollo" ? "https://github.com/ClassicOldSong/Apollo/releases" : null;
                 if (url != null) TryOpen(url);
             };
             window.ShutdownRequested += delegate { Shutdown(); };
@@ -769,52 +769,19 @@ namespace Annex.App
             } catch (Exception ex) { if (!window.IsDisposed) window.ShowToast(ToastKind.Error, "Host discovery did not finish: " + ex.Message); }
         }
 
-        // Downloads portable Sunshine via scripts\install-sunshine.ps1 in a visible window (the EXE itself never downloads programs).
-        async void InstallSunshine()
+        void InstallSunshine()
         {
             if (installing || phase.IsEnding) return;
-            if (!RunModal(() => AnnexDialog.Ask(window, "Install Sunshine?", "Annex downloads the latest portable Sunshine from LizardByte on GitHub, checks it, and puts it in this Annex folder. It does not touch your main host. Windows asks once for administrator approval.", "Install", "Cancel", false)) || phase.IsEnding || window.IsDisposed) return;
+            if (!RunModal(() => AnnexDialog.Ask(window, "Install Sunshine?", "Download and verify portable Sunshine from GitHub in this folder. It runs without administrator rights. Windows may ask for network access when you start streaming.", "Install", "Cancel", false)) || phase.IsEnding || window.IsDisposed) return;
             installing = true;
-            var progress = new InstallWindow("Installing Sunshine");
-            void SafeUi(Action act)
-            {
-                try { if (!progress.IsDisposed && progress.IsHandleCreated) progress.BeginInvoke(new Action(() => { if (!progress.IsDisposed) act(); })); }
-                catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
-            }
             try {
-                var start = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(root, "scripts", "install-sunshine.ps1") + "\" -Report") {
-                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = root
-                };
-                using (var process = new Process { StartInfo = start, EnableRaisingEvents = true }) {
-                    bool canceled = false, started = false;
-                    progress.CancelRequested += delegate { canceled = true; if (started) try { if (!process.HasExited) process.Kill(); } catch { } };
-                    process.OutputDataReceived += (s, e) => { if (e.Data != null) SafeUi(() => progress.Report(e.Data)); };
-                    process.ErrorDataReceived += (s, e) => { if (!string.IsNullOrEmpty(e.Data)) AppLog.Write("install-sunshine: " + e.Data); };
-                    Task<int> finished = null;
-                    progress.Shown += delegate {
-                        if (canceled) { progress.Finish(false, "Installation canceled."); return; }
-                        try { process.Start(); started = true; process.BeginOutputReadLine(); process.BeginErrorReadLine(); }
-                        catch (Exception ex) { progress.Finish(false, "Could not start PowerShell: " + ex.Message); return; }
-                        finished = Task.Run(() => { process.WaitForExit(); return process.ExitCode; });
-                        _ = finished.ContinueWith(t => {
-                            if (t.IsFaulted && t.Exception != null) AppLog.Write("install-sunshine wait failed: " + t.Exception.GetBaseException().Message);
-                            int code = (!t.IsFaulted && !t.IsCanceled) ? t.Result : -1;
-                            SafeUi(() => {
-                                if (progress.Finished) return;
-                                if (canceled || t.IsCanceled) progress.Finish(false, "Installation canceled.");
-                                else if (t.IsFaulted) progress.Finish(false, "The installer stopped unexpectedly; see launcher.log.");
-                                else progress.Finish(code == 0, code == 0 ? "Sunshine is ready." : "The installer stopped unexpectedly; see launcher.log.");
-                            });
-                        });
-                    };
-                    RunModal(() => progress.ShowDialog(window));
-                    if (finished != null) try { await finished; } catch (Exception ex) { AppLog.Write("install-sunshine exit wait: " + ex.Message); }
-                }
+                using var progress = new InstallWindow("Installing Sunshine");
+                RunModal(() => progress.Install(window, root));
                 if (window.IsDisposed || phase.IsEnding) return;
                 if (StillConnected(ActiveChild)) DispatchAgent(AgentOperation.Host(new AgentRequest { Command = "STATUS" }, false));
                 else DiscoverLocalHosts();
             } catch (Exception ex) { if (!window.IsDisposed) window.ShowToast(ToastKind.Error, "Could not start the Sunshine installer: " + ex.Message); }
-            finally { installing = false; progress.Dispose(); }
+            finally { installing = false; }
         }
 
         void Troubleshoot()

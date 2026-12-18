@@ -83,6 +83,16 @@ static class DesktopSetupTests
                 Test.Assert(InstallationIdentity.SameRoot(install, install.ToUpperInvariant() + Path.DirectorySeparatorChar), "casing/slash broke equality");
                 Test.Assert(!InstallationIdentity.SameRoot(install, Path.Combine(root, "other")) && !InstallationIdentity.SameRoot(install, "relative"), "wrong folder accepted");
             });
+            check("Sunshine rejects unverified downloads and preserves an existing installation", delegate {
+                using var data = new MemoryStream(new byte[] { 1, 2, 3 });
+                Test.Assert(Test.Refused<InvalidDataException>(() => SunshineInstaller.Verify(data, new string('0', 64))), "accepted wrong digest");
+                Test.Assert(Test.Refused<InvalidDataException>(() => SunshineInstaller.Select("{\"assets\":[{\"name\":\"test\"}]}", "test")), "accepted missing digest");
+                string exe = HostConfiguration.Load(install).ExecutablePath;
+                Directory.CreateDirectory(Path.GetDirectoryName(exe));
+                File.WriteAllText(exe, "existing");
+                Test.Assert(Test.Refused<IOException>(() => SunshineInstaller.Install(install, null, null, default).GetAwaiter().GetResult())
+                    && File.ReadAllText(exe) == "existing", "existing host modified");
+            });
             check("setup state records each original value once and keeps earlier ones", delegate {
                 string path = Path.Combine(root, "setup-state.json");
                 File.WriteAllText(path, "{\"fDenyTSConnections\":1,\"RemoteDesktopRulesEnabled\":[\"RemoteDesktop-UserMode-In-TCP\"]}");
