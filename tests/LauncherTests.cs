@@ -239,6 +239,21 @@ public static class LauncherTests
                 form.Close();
             }
         });
+        check("Ambient light samples the two outer edges without mixing in the center", delegate {
+            using var frame = new HudCanvas(400, 320);
+            foreach (bool sides in new[] { true, false }) {
+                using (var g = Graphics.FromImage(frame.Bitmap)) {
+                    g.Clear(Color.Green);
+                    var edge = new Rectangle(0, 0, sides ? frame.Width / 8 : frame.Width, sides ? frame.Height : frame.Height / 8);
+                    g.FillRectangle(Brushes.Red, edge);
+                    edge.Offset(frame.Width - edge.Width, frame.Height - edge.Height);
+                    g.FillRectangle(Brushes.Blue, edge);
+                }
+                var colors = AmbientLight.ReadEdges(frame.Hdc, frame.Size, sides);
+                Test.Assert(colors != null && colors.Length > 0 && colors.Take(colors.Length / 2).All(c => c.R > 240 && c.B < 10)
+                    && colors.Skip(colors.Length / 2).All(c => c.B > 240 && c.R < 10), "ambient edges reversed or mixed");
+            }
+        });
         check("Fullscreen fits either axis and centers odd gutters", delegate {
             Test.Assert(LauncherWindow.FitViewport(new Size(3840, 2160), 1.6) == new Rectangle(192, 0, 3456, 2160), "16:10 stretched");
             Test.Assert(LauncherWindow.FitViewport(new Size(1920, 1201), 16.0 / 9) == new Rectangle(0, 60, 1920, 1080), "letterbox misplaced");

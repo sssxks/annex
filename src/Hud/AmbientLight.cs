@@ -15,6 +15,7 @@ namespace Annex.Hud
         readonly Strip first = new Strip(), last = new Strip();
         IntPtr source;
         Rectangle viewport;
+        Size extent;
         long next;
         bool sampling;
         int generation;
@@ -39,12 +40,10 @@ namespace Annex.Hud
                 : new Rectangle(0, view.Bottom, stage.Width, stage.Height - view.Bottom), sides, false);
         }
 
-        Size extent;
-
         public async void Tick(long now)
         {
             if (sampling || source == IntPtr.Zero || now < next) return;
-            next = now + 80;
+            next = now + 72; // ~13 Hz after WinForms timer quantization.
             int version = generation;
             IntPtr handle = source;
             Size size = viewport.Size;
@@ -61,23 +60,29 @@ namespace Annex.Hud
             } finally { sampling = false; }
         }
 
-        internal static Color[] SampleEdges(IntPtr handle, Size size, bool sides)
+        static Color[] SampleEdges(IntPtr handle, Size size, bool sides)
         {
             if (handle == IntPtr.Zero || size.Width < 2 || size.Height < 2) return null;
+            Win32.GetWindowThreadProcessId(handle, out uint owner);
+            if (owner != Win32.CurrentProcessId) return null;
+            IntPtr dc = Win32.GetDC(handle);
+            if (dc == IntPtr.Zero) return null;
+            try { return ReadEdges(dc, size, sides); }
+            finally { Win32.ReleaseDC(handle, dc); }
+        }
+
+        internal static Color[] ReadEdges(IntPtr dc, Size size, bool sides)
+        {
             int depth = Math.Max(1, (sides ? size.Width : size.Height) / 10);
             var edge = sides ? new Rectangle(0, 0, depth, size.Height) : new Rectangle(0, 0, size.Width, depth);
             using var sample = new HudCanvas(sides ? Depth : Length, sides ? Length : Depth);
             var pixels = new int[Length * Depth];
             var colors = new Color[Bands * 2];
-            IntPtr dc = Win32.GetDC(handle);
-            if (dc == IntPtr.Zero) return null;
-            try {
-                for (int side = 0; side < 2; side++) {
-                    if (!sample.Sample(dc, edge, pixels)) return null;
-                    Average(pixels, sides, colors, side * Bands);
-                    edge.Offset(size.Width - edge.Width, size.Height - edge.Height);
-                }
-            } finally { Win32.ReleaseDC(handle, dc); }
+            for (int side = 0; side < 2; side++) {
+                if (!sample.Sample(dc, edge, pixels)) return null;
+                Average(pixels, sides, colors, side * Bands);
+                edge.Offset(size.Width - edge.Width, size.Height - edge.Height);
+            }
             return colors;
         }
 
@@ -109,6 +114,7 @@ namespace Annex.Hud
 
         sealed class Strip : Control
         {
+            const int FadeSteps = 12;
             Bitmap field;
             bool sides, leading;
             readonly Color[] current = new Color[Bands];
@@ -142,7 +148,7 @@ namespace Annex.Hud
             {
                 if (!Visible) return;
                 bool changed = false;
-                field ??= new Bitmap(sides ? 2 : Bands, sides ? Bands : 2, PixelFormat.Format32bppRgb);
+                field ??= new Bitmap(sides ? FadeSteps : Bands, sides ? Bands : FadeSteps, PixelFormat.Format32bppRgb);
                 for (int i = 0; i < Bands; i++) {
                     var old = current[i];
                     var target = colors[offset + i];
@@ -150,8 +156,9 @@ namespace Annex.Hud
                     if (value == old) continue;
                     current[i] = value;
                     changed = true;
-                    for (int j = 0; j < 2; j++) {
-                        double gain = (j == 1) == leading ? 0.48 : 0.18;
+                    for (int j = 0; j < FadeSteps; j++) {
+                        double distance = (leading ? FadeSteps - 1 - j : j) / (FadeSteps - 1.0);
+                        double gain = 0.16 + 0.34 * (1 - distance) * (1 - distance);
                         Color tint = Color.FromArgb(9 + (int)(value.R * gain), 11 + (int)(value.G * gain), 16 + (int)(value.B * gain));
                         field.SetPixel(sides ? j : i, sides ? i : j, tint);
                     }

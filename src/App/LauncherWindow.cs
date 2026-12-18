@@ -226,7 +226,6 @@ namespace Annex.App
             Resize += delegate {
                 EndFocus();
                 LayoutViewer();
-                UpdateAmbient();
                 SyncHud();
             };
             Activated += delegate {
@@ -833,7 +832,8 @@ namespace Annex.App
         {
             if (viewer == null || stage == null || viewer.IsDisposed) return;
             Rectangle target = isFullscreen ? FitViewport(stage.ClientSize, aspectRatio) : stage.ClientRectangle;
-            if (target.Width <= 0 || target.Height <= 0 || (!force && viewer.Bounds == target)) return;
+            if (target.Width <= 0 || target.Height <= 0) return;
+            if (!force && viewer.Bounds == target) { UpdateAmbient(); return; }
             if (viewer is RdpBox box) box.SyncHostBounds(target);
             else viewer.Bounds = target;
             ViewportChanged?.Invoke();
