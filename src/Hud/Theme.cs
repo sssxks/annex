@@ -51,6 +51,7 @@ namespace Annex.Hud
 
         public static Icon AppIcon;
 
+        public const int DialogInset = 18;
         public const int ActionHeight = 32;
         public static Font DialogBody(float scale) => new Font("Segoe UI", 12.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
         public static Font DialogTitle(float scale) => new Font("Segoe UI Semibold", 15f * scale, FontStyle.Regular, GraphicsUnit.Pixel);

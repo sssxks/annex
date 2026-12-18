@@ -416,7 +416,7 @@ namespace Annex.App
             d.ShowInTaskbar = true;
             float s = Theme.Scale(d);
 
-            int padX = Theme.Px(22, s), padTop = Theme.Px(22, s), padBottom = Theme.Px(20, s), markSize = Theme.Px(40, s);
+            int padX = Theme.Px(Theme.DialogInset, s), padTop = padX, markSize = Theme.Px(32, s);
             int colLeft = padX + markSize + Theme.Px(14, s), colWidth = Theme.Px(374, s), contentRight = colLeft + colWidth;
 
             var mark = new LogoMark { Left = padX, Top = padTop, Size = new Size(markSize, markSize) };
@@ -433,12 +433,12 @@ namespace Annex.App
             field.Top = Math.Max(mark.Bottom, lbl.Top + lbl.PreferredSize.Height) + Theme.Px(14, s);
             error.Top = field.Bottom + Theme.Px(8, s);
 
-            int nextTop = error.Bottom + Theme.Px(10, s);
+            int contentBottom = error.Bottom;
             if (info.PasswordlessOnly) {
                 const string link = "Turn it off in Sign-in options";
                 var hello = new LinkLabel {
                     Text = "Windows allows only Windows Hello sign-in for Microsoft accounts on this PC, which blocks passwords. " + link + ".",
-                    Left = colLeft, Top = nextTop, AutoSize = true, MaximumSize = new Size(colWidth, 0),
+                    Left = colLeft, Top = contentBottom + Theme.Px(10, s), AutoSize = true, MaximumSize = new Size(colWidth, 0),
                     ForeColor = Theme.Muted, LinkColor = Theme.Accent, ActiveLinkColor = Theme.Accent, VisitedLinkColor = Theme.Accent, UseMnemonic = false
                 };
                 hello.LinkArea = new LinkArea(hello.Text.IndexOf(link, StringComparison.Ordinal), link.Length);
@@ -446,12 +446,11 @@ namespace Annex.App
                 d.Controls.Add(hello);
                 int helloH = hello.PreferredSize.Height;
                 hello.AutoSize = false; hello.Size = new Size(colWidth, helloH);
-                nextTop = hello.Bottom + Theme.Px(14, s);
+                contentBottom = hello.Bottom;
             }
 
-            int btnW = Theme.Px(92, s), btnH = Theme.Px(36, s), btnGap = Theme.Px(8, s);
-            var cancel = new AnnexButton { Text = "Cancel", Kind = ButtonKind.Secondary, Left = contentRight - btnW, Top = nextTop, Size = new Size(btnW, btnH), DialogResult = DialogResult.Cancel };
-            var ok = new AnnexButton { Text = "Save", Kind = ButtonKind.Primary, Left = cancel.Left - btnGap - btnW, Top = nextTop, Size = new Size(btnW, btnH) };
+            var cancel = AnnexDialog.MakeButton("Cancel", ButtonKind.Secondary, DialogResult.Cancel, s);
+            var ok = AnnexDialog.MakeButton("Save", ButtonKind.Primary, DialogResult.None, s);
             string refused = null; bool blankConfirmed = false;
             ok.Click += delegate {
                 if (box.Text.Length == 0 && !blankConfirmed) { blankConfirmed = true; error.Text = "No password? Press Save again to sign in without one."; return; }
@@ -461,8 +460,7 @@ namespace Annex.App
                 d.DialogResult = DialogResult.OK;
             };
             box.TextChanged += delegate { blankConfirmed = false; if (box.Text != refused) error.Text = ""; };
-            d.Controls.Add(ok); d.Controls.Add(cancel);
-            d.ClientSize = new Size(contentRight + padX, ok.Bottom + padBottom);
+            AnnexDialog.LayoutButtonRow(d, contentRight, contentBottom, cancel, ok);
             d.AcceptButton = ok; d.CancelButton = cancel; d.Shown += delegate { box.Focus(); };
             return d;
         }
