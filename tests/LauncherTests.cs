@@ -220,13 +220,13 @@ public static class LauncherTests
                 form.DetachViewer(rdp); form.Close();
             }
         });
-        check("orphaned session enables End session and ParkToTray preserves workspace while pausing hudTimer", delegate {
+        check("orphaned session enables Shutdown and ParkToTray preserves workspace while pausing hudTimer", delegate {
             using (var form = new LauncherWindow()) using (var dummy = new Panel()) {
                 form.SetSession("Not connected", false, true);
-                Button end = FindButton(form, "End session...");
-                Test.Assert(end != null && !end.Enabled, "End session enabled with no session");
-                form.SetOrphanedSession(true); Test.Assert(end.Enabled, "orphan did not enable End session");
-                form.SetOrphanedSession(false); Test.Assert(!end.Enabled, "End session stayed enabled");
+                Button end = FindButton(form, "Shutdown");
+                Test.Assert(end != null && !end.Enabled, "Shutdown enabled with no session");
+                form.SetOrphanedSession(true); Test.Assert(end.Enabled, "orphan did not enable Shutdown");
+                form.SetOrphanedSession(false); Test.Assert(!end.Enabled, "Shutdown stayed enabled");
 
                 form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Bounds = new Rectangle(120, 140, 960, 680);
                 form.AttachViewer(dummy); form.RevealViewer(); form.Show(); Application.DoEvents();

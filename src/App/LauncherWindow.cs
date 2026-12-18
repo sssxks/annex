@@ -186,7 +186,7 @@ namespace Annex.App
             desktop = HudForm.MakeProxy("Start desktop", (s, e) => Raise(ConnectRequested));
             startHost = HudForm.MakeProxy("Start Sunshine", (s, e) => Raise(StartHostRequested));
             settings = HudForm.MakeProxy("Open Sunshine settings", (s, e) => Raise(SettingsRequested));
-            endSession = HudForm.MakeProxy("End session...", (s, e) => Raise(EndSessionRequested));
+            endSession = HudForm.MakeProxy("Shutdown", (s, e) => Raise(EndSessionRequested));
             address = new TextBox { ReadOnly = true, Text = "Available when host is running", AccessibleName = "Client pairing address" };
             copyAddress = HudForm.MakeProxy("Copy address", (s, e) => CopyClientAddress(true));
             settingsAddress = new TextBox { ReadOnly = true, Text = "Available when Sunshine is running", AccessibleName = "Sunshine web UI URL" };

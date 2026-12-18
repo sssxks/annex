@@ -92,7 +92,7 @@ namespace Annex.App
                     window.Close();
                 }));
             }
-            detachItem = Item("Detach (keep session)", HudGlyph.ExternalLink, delegate { ExitLauncher(true); });
+            detachItem = Item("Detach", HudGlyph.ExternalLink, delegate { ExitLauncher(true); });
             exitItem = Item("Exit Annex (ends session)", HudGlyph.Power, delegate { ExitLauncher(false); });
             menu.Items.AddRange(new ToolStripItem[] {
                 showItem, minimizeItem, new ToolStripSeparator(),
@@ -892,7 +892,7 @@ namespace Annex.App
             AppLog.Write("viewer disconnected, extended reason " + reason);
             if (!wasConnected && (reason == 12 || reason == 18 || reason == 5) && HasOrphanChild()) {
                 ReturnToIdle();
-                window.ShowGuidance("Could not resume this desktop", "Try Resume desktop again. End session closes all its apps.");
+                window.ShowGuidance("Could not resume this desktop", "Try Resume desktop again. Shutdown closes all its apps.");
                 return true;
             }
             if (reason != 2 && reason != 12) return false;
@@ -941,9 +941,9 @@ namespace Annex.App
             var approval = liveChild != 0 ? new SessionConfirmation(requests, liveChild) : null;
             if (liveChild != 0 && !approval.CanProceed(liveChild)) return;
             if (window.ParkedInTray) window.RestoreFromTray();
-            if (!RunModal(() => AnnexDialog.Ask(window, "End the Annex session?", "This signs out the Annex desktop. Games and apps running in it will close. Annex stays open so you can start a new one.", "Sign out", "Cancel", true)) || phase.IsEnding) return;
+            if (!RunModal(() => AnnexDialog.Ask(window, "Shut down the Annex desktop?", "This signs out only the Annex desktop and closes its games and apps. Unsaved changes will be lost. Annex stays open.", "Shut down", "Cancel", true)) || phase.IsEnding) return;
             if (liveChild != 0 && (!approval.CanProceed(ActiveChild) || !StillConnected(approval.Child))) {
-                window.ShowToast(ToastKind.Warning, "The desktop connection changed. Review it and choose End session again.");
+                window.ShowToast(ToastKind.Warning, "The desktop connection changed. Review it and choose Shutdown again.");
                 return;
             }
             if (liveChild == 0) { Program.LogoffAllUserChildSessions(true); window.SetOrphanedSession(false); ReturnToIdle(); return; }

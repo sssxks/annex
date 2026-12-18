@@ -6,9 +6,9 @@ Windows Pro can run one *child session* per user: a second logon session that li
 Annex enables it, signs it in through the built-in RDP control over loopback, and shows it in its window.
 A small helper starts with that session and runs Sunshine there when you click **Start Host**.
 The child session only has a display while Annex is attached. Use **Minimize to tray** to keep the display active for streaming.
-Choose **Detach (keep session)** in the tray menu to exit Annex and leave the desktop signed in.
+Choose **Detach** in the tray menu to exit Annex and leave the desktop signed in.
 Reopen Annex to resume it. **Exit Annex (ends session)** signs out immediately and closes all desktop apps.
-Closing the window asks for confirmation first. **Session → End session…** signs out and leaves Annex open.
+Closing the window asks for confirmation first. **Session → Shutdown** signs out and leaves Annex open.
 
 With a saved password, Annex starts or resumes the desktop automatically. Uncheck **Connect on launch**
 in the tray menu to wait for a manual connection. This sets `auto_connect = false` under `[launcher]`
@@ -75,7 +75,7 @@ only read settings and probe the attached helper. Each change requires confirmat
 the result before reporting success.
 
 - **Connection** — For a black or frozen picture, choose **Reconnect**. This reattaches the viewer
-  and reloads display settings. A failed reconnect leaves the desktop signed in. **End session**
+  and reloads display settings. A failed reconnect leaves the desktop signed in. **Shutdown**
   closes apps and discards unsaved work.
 - **Apps** — Check the helper, its sign-in command and the recorded installation folder separately.
   If the helper has stopped, first check **Helper at sign-in**. In the Annex desktop, enter
@@ -86,7 +86,7 @@ the result before reporting success.
   excludes paths, command lines, logs and account details.
 
 - **"Helper is from a different or older Annex.exe"**: you updated Annex while an Annex desktop was
-  signed in. Click **End session**, then **Attach**.
+  signed in. Click **Shutdown**, then **Attach**.
 - **Touch or controller input fails in a game running as administrator.** Setup protects the
   selected external Apollo or Sunshine profile when it is new. For an existing profile, check
   that you trust the paired devices and their commands, then stop the streaming host.

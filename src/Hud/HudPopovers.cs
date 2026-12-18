@@ -248,7 +248,7 @@ namespace Annex.Hud
             DrawRow(g, 1, new RectangleF(pad, y, w, rowH), HudGlyph.Wrench, "Troubleshoot…", null, true, false, false, false); y += rowH;
             if (!connected && !canEndSession) return;
             HudMenuDraw.Separator(g, pad, size.Width, ref y);
-            DrawRow(g, 2, new RectangleF(pad, y, w, rowH), HudGlyph.Power, "End session", null, canEndSession, true, false, false);
+            DrawRow(g, 2, new RectangleF(pad, y, w, rowH), HudGlyph.Power, "Shutdown", null, canEndSession, true, false, false);
         }
 
         void DrawRow(Graphics g, int index, RectangleF r, HudGlyph glyph, string text, string meta, bool enabled, bool danger, bool showChevron, bool active)

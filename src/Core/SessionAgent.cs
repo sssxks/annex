@@ -223,7 +223,7 @@ namespace Annex.Core
 
     sealed class AgentClient
     {
-        public const string OutdatedAgent = "The Annex helper in this desktop is from a different or older Annex.exe. Use End session, then Start desktop to load the current helper.";
+        public const string OutdatedAgent = "The Annex helper in this desktop is from a different or older Annex.exe. Use Shutdown, then Start desktop to load the current helper.";
         readonly string root;
         public AgentClient(string baseDirectory) { root = baseDirectory; }
 
