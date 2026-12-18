@@ -93,7 +93,7 @@ namespace Annex.App
                 }));
             }
             detachItem = Item("Detach", HudGlyph.ExternalLink, delegate { ExitLauncher(true); });
-            exitItem = Item("Exit Annex (ends session)", HudGlyph.Power, delegate { ExitLauncher(false); });
+            exitItem = Item("Shutdown", HudGlyph.Power, delegate { ExitLauncher(false); });
             menu.Items.AddRange(new ToolStripItem[] {
                 showItem, minimizeItem, new ToolStripSeparator(),
                 autoConnectItem, troubleshootItem, forgetPasswordItem, new ToolStripSeparator(),
@@ -111,7 +111,7 @@ namespace Annex.App
                 bool hasSession = State() != 0 || ActiveChild != 0 || HasOrphanChild();
                 detachItem.Visible = hasSession;
                 detachItem.Enabled = exitItem.Enabled;
-                exitItem.Text = hasSession ? "Exit Annex (ends session)" : "Exit Annex";
+                exitItem.Text = hasSession ? "Shutdown" : "Exit Annex";
                 exitItem.Tag = hasSession ? HudGlyph.Power : HudGlyph.Close;
                 forgetPasswordItem.Enabled = Program.HasSavedPassword() || password != null;
             };
