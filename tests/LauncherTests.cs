@@ -254,6 +254,17 @@ public static class LauncherTests
                     && colors.Skip(colors.Length / 2).All(c => c.B > 240 && c.R < 10), "ambient edges reversed or mixed");
             }
         });
+        check("Fullscreen soft scenes retain the correct margins and blend across each boundary", delegate {
+            using var frame = new Bitmap(320, 180);
+            using var scene = new Bitmap(320, 180);
+            using (var g = Graphics.FromImage(frame)) g.Clear(Color.White);
+            var screen = new Size(3840, 2160);
+            void Compose(double ratio) => ResolutionTransition.ComposeSoftScene(scene, frame, screen, LauncherWindow.FitViewport(screen, ratio), null);
+            Compose(21.0 / 9);
+            Test.Assert(scene.GetPixel(160, 2).R < 40 && scene.GetPixel(2, 90).R > 230 && scene.GetPixel(160, 21).R is > 60 and < 210, "lost the soft top margin");
+            Compose(16.0 / 10);
+            Test.Assert(scene.GetPixel(2, 90).R < 40 && scene.GetPixel(160, 2).R > 230 && scene.GetPixel(16, 90).R is > 60 and < 210, "lost the soft left margin");
+        });
         check("Fullscreen fits either axis and centers odd gutters", delegate {
             Test.Assert(LauncherWindow.FitViewport(new Size(3840, 2160), 1.6) == new Rectangle(192, 0, 3456, 2160), "16:10 stretched");
             Test.Assert(LauncherWindow.FitViewport(new Size(1920, 1201), 16.0 / 9) == new Rectangle(0, 60, 1920, 1080), "letterbox misplaced");

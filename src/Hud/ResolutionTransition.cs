@@ -56,14 +56,19 @@ namespace Annex.Hud
                 return;
             }
             using var scene = new Bitmap(frame.Width, frame.Height);
+            ComposeSoftScene(scene, frame, bounds.Size, view, light);
+            layer.SetFrame(scene, bounds, alpha, new Rectangle(Point.Empty, bounds.Size));
+        }
+
+        internal static void ComposeSoftScene(Bitmap scene, Bitmap frame, Size extent, Rectangle view, AmbientLight light)
+        {
             using (var g = Graphics.FromImage(scene)) {
                 g.Clear(HudPalette.Dialog);
-                g.ScaleTransform((float)frame.Width / bounds.Width, (float)frame.Height / bounds.Height);
+                g.ScaleTransform((float)scene.Width / extent.Width, (float)scene.Height / extent.Height);
                 light?.Draw(g);
                 g.DrawImage(frame, view, 0, 0, frame.Width, frame.Height, GraphicsUnit.Pixel);
             }
             FrameBlur.BlurNonBlackInPlace(scene, 3, 3, false);
-            layer.SetFrame(scene, bounds, alpha, new Rectangle(Point.Empty, bounds.Size));
         }
 
         public void Resized(int width, int height)
@@ -95,10 +100,16 @@ namespace Annex.Hud
                 return true;
             }
 
-            if (ms >= 285) return false;
-            veil.ShowOverlay(bounds, (byte)Math.Round(255 * (1 - Ease(ms, 0, 165))), 1);
-            if (desktop.Visible)
-                desktop.ShowOverlay(bounds, (byte)Math.Round(255 * (1 - Ease(ms, 65, 285))), 1);
+            // During a change of aspect only one full-screen layer fades at a time.
+            // Finish blending the two soft scenes before exposing sharp pixels.
+            int blendEnd = changingAspect ? 145 : 165;
+            int revealStart = changingAspect ? blendEnd : 65;
+            int revealEnd = revealStart + 220;
+            if (ms >= revealEnd) return false;
+            if (veil.Visible)
+                veil.ShowOverlay(bounds, (byte)Math.Round(255 * (1 - Ease(ms, 0, blendEnd))), 1);
+            if (desktop.Visible && ms >= revealStart)
+                desktop.ShowOverlay(bounds, (byte)Math.Round(255 * (1 - Ease(ms, revealStart, revealEnd))), 1);
             return true;
         }
 
