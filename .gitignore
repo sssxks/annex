@@ -16,7 +16,7 @@ monitors.csv
 sunshine-lite.zip
 dist/
 
-# local Sunshine install (downloaded by setup.ps1)
+# Optional Sunshine installed by Annex
 Sunshine/
 
 # dev leftovers (root copies only)
@@ -28,9 +28,5 @@ Sunshine/
 display.cfg
 resolutions.cfg
 stage-backdrop.png
-setup-admin.log
-
-# third-party tools downloaded by setup.ps1 -RouteAudio
-tools/
 
 __pycache__/

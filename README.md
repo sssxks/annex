@@ -33,12 +33,12 @@ Pair using the address shown and keep Annex open while you play.
 
 [Setup and troubleshooting](docs/details.md) · [Upstream project](https://github.com/mattxslv/annex) · [MIT license](LICENSE)
 
-## Remove a standalone installation
+## Uninstall
 
-Sign out of the Annex desktop and close Annex. Run `.\Annex.exe -restore` from its folder
-to restore the saved Windows settings and remove the sign-in shortcut. Then remove the folder
-if you no longer need its settings or optional Sunshine files. For installer-based installations,
-use Windows Settings > Apps instead.
+Sign out of the Annex desktop. Choose **Uninstall Annex** from the tray menu, or exit
+Annex and use **Windows Settings → Apps → Installed apps → Annex → Uninstall**.
+You can also run `.\Annex.exe --uninstall`. The same dialog lets you keep settings,
+the saved sign-in and optional Sunshine. Isolated app profiles are kept by default.
 
 ## Build from source
 

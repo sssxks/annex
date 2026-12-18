@@ -37,7 +37,7 @@ try {
             if ($name -eq 'Annex-portable.zip') {
                 Assert-True ($entries.Count -eq 4 -and $entries -ccontains 'LICENSE' -and $entries -ccontains 'THIRD-PARTY-NOTICES.txt') 'Unexpected portable contents'
             } else {
-                foreach ($required in @('README.md', 'LICENSE', 'app.manifest', 'src/App/Annex.cs', 'src/Hud/HudText.cs', 'src/Core/SessionAgent.cs', 'src/Core/SessionExec.cs', 'cli/Annex.Cli.csproj', 'cli/Program.cs', 'tests/LauncherTests.cs', 'installer/wizard-100.bmp', 'scripts/setup.ps1', 'scripts/build.ps1')) {
+                foreach ($required in @('README.md', 'LICENSE', 'app.manifest', 'src/App/Annex.cs', 'src/Hud/HudText.cs', 'src/Core/SessionAgent.cs', 'src/Core/SessionExec.cs', 'cli/Annex.Cli.csproj', 'cli/Program.cs', 'tests/LauncherTests.cs', 'src/Core/WindowsSettings.cs', 'src/App/Uninstall.cs', 'scripts/build.ps1')) {
                     Assert-True ($entries -ccontains $required) "Missing $required in $name"
                 }
             }

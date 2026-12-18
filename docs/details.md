@@ -28,15 +28,24 @@ While Annex has focus, hold **both Shift keys together for half a second** to sw
   (`bEnumerateHWBeforeSW`). Without it Windows 10 draws the Annex desktop on the CPU, which makes it
   slow and laggy.
 - Adds `annex-helper.lnk` to your Startup folder. It launches `Annex.exe -agent` directly.
-- The installer can also add a firewall rule and make the Sunshine folder admin-write only. Sunshine runs as administrator (so input reaches games
-  that do too), and this keeps other programs from changing what it runs. Edit its settings through
-  the Sunshine web page.
-- Optional (*route audio*): sends Annex's own sound to the silent Steam Streaming Speakers, so the Annex
-  desktop's audio plays only on your client. Uninstalling removes this.
+- Registers this folder under **Windows Settings → Apps → Installed apps**.
+- Leaves the existing Windows firewall rules unchanged. Install optional Sunshine from
+  **Streaming host**. Windows may ask for network access when you first start it.
 
-Annex records the original Windows settings in `setup-state.json` for uninstall. If the installer
-reports an incomplete setup, open **Troubleshoot…** to check individual settings. Run the installer
-again to finish installation tasks such as firewall or streaming host setup.
+## Restoring Windows settings
+
+Keep `annex.state` beside `Annex.exe`. It stores the original and applied Windows settings,
+the protected sign-in, preview and host selection. Treat this file as private.
+Setup and Troubleshoot record each original value before changing it. Uninstall restores
+only recorded settings that still match the applied value. Windows changes made later are kept.
+
+If this file is damaged or has an unsupported version, Annex refuses to overwrite it.
+Recover a good copy from this installation. A missing snapshot cannot reconstruct old Windows settings.
+
+Sign out of the child desktop before uninstalling. Choose **Uninstall Annex** from the tray menu
+or run `.\Annex.exe --uninstall` after closing the launcher. Uninstall never removes the entire folder.
+It can remove the optional Sunshine it installed. External hosts and unrelated files stay in place.
+Review the separate option for isolated browser and VS Code profiles before confirming.
 
 ## Resolution and scale
 
@@ -95,7 +104,7 @@ the result before reporting success.
   Choose **Troubleshoot… → Apps → Game input permissions → Protect** and start the host again.
   This lets the host run as administrator and restricts edits to its Annex profile to administrators.
   You can leave the desktop and game running. Review custom apps or settings manually if Annex
-  declines to protect them. For the bundled Sunshine installation, run setup again.
+  declines to protect them. Portable Sunshine runs without administrator rights.
 - **Sign-in fails**: use your Windows account password, not the Windows Hello PIN.
   - **Microsoft account**: use your Microsoft account password. If you have only ever signed in with a
     PIN on this PC, lock the PC and sign in once with the password so Windows learns it.
@@ -112,8 +121,7 @@ the result before reporting success.
   it runs as a Windows service, which the Annex desktop's copy does not. Choose **Start Host** in Annex: it closes the
   stuck copy (Windows may ask for approval) and starts a fresh one.
 - Logs: `launcher.log` (its `start:` line lists the Windows build, account type and these settings; attach it
-  to issues), `autostart.log` and `Sunshine\Sunshine\config\sunshine.log` in the Annex folder
-  (`%LOCALAPPDATA%\Programs\Annex` when installed).
+  to issues), `autostart.log` and `Sunshine\Sunshine\config\sunshine.log` in the Annex folder.
 
 ## Streaming addresses
 
@@ -144,14 +152,8 @@ api_url = "http://127.0.0.1:9091"
 
 ## Build and package
 
-The [upstream installers](https://github.com/mattxslv/annex/releases) are for the original project. To use this branch’s picture-in-picture controls and CLI, build from source.
-
-The [README](../README.md) setup command preserves your existing Remote Desktop firewall rules
-with `-KeepRemoteDesktop`. Omit that flag to disable the inbound rules. Add `-InstallSunshine`
-to download portable Sunshine during setup.
-
-Run `scripts\build.ps1` to build without changing Windows settings, `scripts\test.ps1` to run the tests,
-or `scripts\package.ps1 -Installer` to build an installer with [Inno Setup](https://jrsoftware.org/isinfo.php).
+Run `scripts\build.ps1` to build without changing Windows settings, `scripts\test.ps1` to run the
+regression checks, or `scripts\package.ps1` to produce the executable, archives and SHA-256 checksums.
 
 ## Credits
 
