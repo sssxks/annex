@@ -267,10 +267,10 @@ namespace Annex.Hud
                     LogicalRect = new RectangleF(box.Right + 9, y, tw + 4, h), VAlign = StringAlignment.Center });
             }
             float normal = (1 - busy) * Math.Max(0, 1 - setupAmount * 3);
-            Content("Attach", HudGlyph.Play, normal * (1 - resume));
+            Content("Start", HudGlyph.Play, normal * (1 - resume));
             Content("Resume", HudGlyph.Refresh, normal * resume);
             Content("Troubleshoot", HudGlyph.Wrench, Math.Max(0, setupAmount * 2 - 1));
-            Content("Attaching", HudGlyph.None, busy * (1 - cancel), true);
+            Content(ActionLabel == "Resuming" ? "Resuming" : "Starting", HudGlyph.None, busy * (1 - cancel), true);
             Content("Cancel", HudGlyph.Close, busy * cancel);
             g.Restore(saved);
         }

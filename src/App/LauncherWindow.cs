@@ -55,7 +55,7 @@ namespace Annex.App
         readonly Stopwatch hudClock = Stopwatch.StartNew();
         readonly List<HostEntry> hostEntries = new List<HostEntry>();
 
-        HostSnapshot host = new HostSnapshot(HostState.Waiting, "Attach the Annex desktop to check its streaming host.", 0);
+        HostSnapshot host = new HostSnapshot(HostState.Waiting, "Start the Annex desktop to check its streaming host.", 0);
         ViewerInputMode inputMode = ViewerInputMode.ViewOnly;
         ActivePopover activePopover = ActivePopover.None;
         DropdownOwner dropdownOwner = DropdownOwner.None;
@@ -641,7 +641,7 @@ namespace Annex.App
                 HostState.Starting => ("Starting...", false),
                 HostState.Checking => ("Checking...", false),
                 HostState.Missing => ("Install Sunshine", !busy && !ending),
-                _ => !connected ? ("Attach desktop first", false) : ("Start Host", hasSelection && !busy && !ending && LauncherPolicy.CanStartHost(host, connected))
+                _ => !connected ? ("Start desktop first", false) : ("Start Host", hasSelection && !busy && !ending && LauncherPolicy.CanStartHost(host, connected))
             };
             int webPort = validPort && host.BasePort < 65535 ? host.BasePort + 1 : 0;
             streamPopover.Configure(statusWord, statusColor, SelectedProfileLabel(), localOnlyHost,
@@ -685,18 +685,20 @@ namespace Annex.App
             stage.CanCancel = isBooting && !connected && !ending && !signingOut;
             stage.ShowResolution = false;
             if (isBooting) {
-                stage.StageTitle = (ending || signingOut) ? "Signing out Annex desktop" : "Attaching Annex desktop";
+                stage.StageTitle = (ending || signingOut) ? "Signing out Annex desktop" : "Opening Annex desktop";
                 stage.ShowResolution = !ending && !signingOut;
                 stage.StageSubtitle = ResolutionName;
-                stage.ActionLabel = stage.ShowResolution ? "Attaching" : "";
+                // The session stops being orphaned before its first frame is visible.
+                bool resuming = orphanedSession || (connected && stage.ActionLabel == "Resuming");
+                stage.ActionLabel = stage.ShowResolution ? (resuming ? "Resuming" : "Starting") : "";
             } else if (!connected) {
                 bool defaultTitle = string.IsNullOrEmpty(stage.StageTitle)
-                    || stage.StageTitle == "Attaching Annex desktop" || stage.StageTitle == "Signing out Annex desktop" || stage.StageTitle == "Desktop setup";
+                    || stage.StageTitle == "Opening Annex desktop" || stage.StageTitle == "Signing out Annex desktop" || stage.StageTitle == "Desktop setup";
                 if (defaultTitle) stage.StageTitle = setupReady ? "" : "Desktop setup";
                 stage.ShowResolution = setupReady && string.IsNullOrEmpty(customStageSubtitle);
                 stage.StageSubtitle = !string.IsNullOrEmpty(customStageSubtitle) ? customStageSubtitle
-                    : setupReady ? ResolutionName : "Enable Windows child sessions to connect.";
-                stage.ActionLabel = ending ? "" : !setupReady ? "Troubleshoot" : orphanedSession ? "Resume" : "Attach";
+                    : setupReady ? ResolutionName : "Enable Windows child sessions to start the desktop.";
+                stage.ActionLabel = ending ? "" : !setupReady ? "Troubleshoot" : orphanedSession ? "Resume" : "Start";
             }
             if ((isBooting || !stage.ShowResolution) && dropdownOwner == DropdownOwner.StageResolution) CloseDropdown();
             UpdateAmbient();
@@ -799,7 +801,7 @@ namespace Annex.App
             string trimmedBody = string.IsNullOrWhiteSpace(body) ? "" : body.Trim();
             if (trimmedBody.Length > 280) trimmedBody = trimmedBody.Substring(0, 277).TrimEnd() + "...";
             stage.IsBooting = isBusyTitle;
-            stage.StageTitle = isBusyTitle ? (isSigningOut ? "Signing out Annex desktop" : "Attaching Annex desktop") : safeTitle;
+            stage.StageTitle = isBusyTitle ? (isSigningOut ? "Signing out Annex desktop" : "Opening Annex desktop") : safeTitle;
             customStageSubtitle = isBusyTitle ? "" : trimmedBody;
             stage.StageSubtitle = string.IsNullOrEmpty(customStageSubtitle) ? ResolutionName : customStageSubtitle;
             EndFocus();

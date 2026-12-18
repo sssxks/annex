@@ -21,7 +21,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1 -KeepRemoteDesktop
 .\Annex.exe
 ```
 
-Click **Attach** and enter your Windows password (not your PIN). Try this from the same folder:
+Click **Start** and enter your Windows password (not your PIN). Try this from the same folder:
 
 ```powershell
 .\Annex.com exec --detach -- notepad.exe

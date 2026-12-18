@@ -397,7 +397,7 @@ namespace Annex.Hud
             isConnected = connected;
 
             if (!setupReady) SetPrimary("Troubleshoot", "Troubleshoot", HudGlyph.Pulse, false, !ending, "Check Windows settings");
-            else if (!connected) SetPrimary("Attach", "Start desktop", HudGlyph.Play, false, !ending, "Attach Annex desktop");
+            else if (!connected) SetPrimary("Start", "Start desktop", HudGlyph.Play, false, !ending, "Start Annex desktop");
             else if (inputMode == ViewerInputMode.ViewOnly) SetPrimary("Takeover", "Takeover", HudGlyph.Pointer, false, !ending, "Control Annex desktop");
             else SetPrimary("Release", "Release", HudGlyph.LockOpen, true, true, "Release input", "Hold both Shift keys");
 

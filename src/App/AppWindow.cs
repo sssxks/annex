@@ -153,7 +153,7 @@ namespace Annex.App
             bool empty = list.Items.Count == 0;
             if (empty) {
                 string query = search.Text.Trim();
-                emptyLabel.Text = !available ? "Connect the Annex desktop to view apps."
+                emptyLabel.Text = !available ? "Start the Annex desktop to view apps."
                     : !appsLoaded ? "Loading apps..."
                     : query.Length > 0 ? "No apps match \"" + query + "\""
                     : "No apps found. Use Browse app... to add one.";

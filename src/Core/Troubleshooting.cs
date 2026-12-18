@@ -64,7 +64,7 @@ namespace Annex.Core
                     case Check.Viewer:
                         return child == 0 ? (Finding)new Finding.Unchecked(check, "Not attached") : new Finding.Ready(check, "Connected");
                     case Check.Helper:
-                        if (child == 0) return new Finding.Unchecked(check, "Attach to check");
+                        if (child == 0) return new Finding.Unchecked(check, "Start desktop to check");
                         var result = ping(child);
                         if (result.Status.Message == "PONG") return new Finding.Ready(check, "Responding");
                         return new Finding.Issue(check, "No reply", result.Status.Message == AgentClient.OutdatedAgent

@@ -187,7 +187,7 @@ namespace Annex.Core
         public static HostSnapshot ForSession(HostSnapshot previous, uint oldChild, uint newChild, bool localOnly = false)
         {
             if (localOnly) return localOnlySnapshot;
-            if (newChild == 0) return oldChild == 0 ? previous : new HostSnapshot(HostState.Waiting, "Attach the Annex desktop to check or start its streaming host.", 0);
+            if (newChild == 0) return oldChild == 0 ? previous : new HostSnapshot(HostState.Waiting, "Start the Annex desktop to check or start its streaming host.", 0);
             return oldChild != newChild ? new HostSnapshot(HostState.Checking, "Checking the host in the attached Annex desktop...", 0) : previous;
         }
 

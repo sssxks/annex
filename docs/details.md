@@ -10,7 +10,7 @@ Choose **Detach** in the tray menu to exit Annex and leave the desktop signed in
 Reopen Annex to resume it. **Shutdown** in the tray menu immediately signs out the desktop, closes its apps and exits Annex.
 Closing the window asks for confirmation first. **Session → Shutdown** signs out and leaves Annex open.
 
-With a saved password, Annex starts or resumes the desktop automatically. Uncheck **Connect on launch**
+With a saved password, Annex starts or resumes the desktop automatically. Uncheck **Start on launch**
 in the tray menu to wait for a manual connection. This sets `auto_connect = false` under `[launcher]`
 in `annex.toml` and keeps the saved password.
 
@@ -86,7 +86,7 @@ the result before reporting success.
   excludes paths, command lines, logs and account details.
 
 - **"Helper is from a different or older Annex.exe"**: you updated Annex while an Annex desktop was
-  signed in. Click **Shutdown**, then **Attach**.
+  signed in. Click **Shutdown**, then **Start**.
 - **Touch or controller input fails in a game running as administrator.** Setup protects the
   selected external Apollo or Sunshine profile when it is new. For an existing profile, check
   that you trust the paired devices and their commands, then stop the streaming host.

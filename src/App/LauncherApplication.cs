@@ -67,13 +67,13 @@ namespace Annex.App
             showItem = Item("Show Annex", HudGlyph.AppWindow, delegate { Show(); });
             minimizeItem = Item("Minimize to tray", HudGlyph.Minus, delegate { MinimizeToTray(); });
             troubleshootItem = Item("Troubleshoot…", HudGlyph.Wrench, delegate { Troubleshoot(); });
-            var autoConnectItem = Item("Connect on launch", HudGlyph.Check, (sender, e) => {
+            var autoConnectItem = Item("Start on launch", HudGlyph.Check, (sender, e) => {
                 try {
                     ConfigStore.SetAutoConnect(root, !((ToolStripMenuItem)sender).Checked);
                     displayConfig.Reload();
                 } catch (Exception ex) {
                     AppLog.Write("save auto-connect: " + ex.Message);
-                    tray.ShowBalloonTip(3000, "Could not save Connect on launch", ex.Message, ToolTipIcon.Error);
+                    tray.ShowBalloonTip(3000, "Could not save Start on launch", ex.Message, ToolTipIcon.Error);
                 }
             });
             forgetPasswordItem = Item("Forget saved password", HudGlyph.LockOpen, delegate {

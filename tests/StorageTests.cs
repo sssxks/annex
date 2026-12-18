@@ -13,7 +13,7 @@ static class StorageTests
 
     public static void Run(Action<string, Action> check)
     {
-        check("Connect on launch defaults on and persists independently of display edits", delegate {
+        check("Start on launch defaults on and persists independently of display edits", delegate {
             using (var root = Test.Temp("auto-connect")) {
                 string path = ConfigStore.FilePath(root);
                 File.WriteAllText(path, "[display]\nwidth=1280\nheight=800\nscale=100\n# keep me");

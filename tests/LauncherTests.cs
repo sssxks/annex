@@ -298,7 +298,7 @@ public static class LauncherTests
                 form.Close();
             }
         });
-        check("Attach and Cancel share the same target at minimum size", delegate {
+        check("Start and Cancel share the same target at minimum size", delegate {
             using (var form = new LauncherWindow()) {
                 int attach = 0, cancel = 0;
                 form.ConnectRequested += delegate { attach++; };
@@ -317,7 +317,7 @@ public static class LauncherTests
                     Win32.SendMessage(stage.Handle, 0x0202, IntPtr.Zero, coords);
                 }
                 ClickButton();
-                Test.Assert(attach == 1 && cancel == 0, "Attach did not fire");
+                Test.Assert(attach == 1 && cancel == 0, "Start did not fire");
                 form.SetSession("Connecting...", false, true);
                 stage.Refresh();
                 Test.Assert(stage.ActionBounds == button, "action moved while connecting");
