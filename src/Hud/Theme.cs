@@ -169,6 +169,8 @@ namespace Annex.Hud
                 Color ink = !item.Enabled ? Faint : glyph == HudGlyph.Power ? Bad : Text;
                 e.TextColor = ink;
                 Rectangle label = e.TextRectangle;
+                // WinForms can keep a 96-DPI image gutter on a scaled display.
+                label.X = Math.Max(label.X, Px(34, s));
                 label.Y = (item.Height - label.Height) / 2;
                 e.TextRectangle = label;
                 base.OnRenderItemText(e);
