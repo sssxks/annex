@@ -33,6 +33,13 @@ Pair using the address shown and keep Annex open while you play.
 
 [Setup and troubleshooting](docs/details.md) · [Upstream project](https://github.com/mattxslv/annex) · [MIT license](LICENSE)
 
+## Remove a standalone installation
+
+Sign out of the Annex desktop and close Annex. Run `.\Annex.exe -restore` from its folder
+to restore the saved Windows settings and remove the sign-in shortcut. Then remove the folder
+if you no longer need its settings or optional Sunshine files. For installer-based installations,
+use Windows Settings > Apps instead.
+
 ## Build from source
 
 With the .NET SDK installed, run `scripts\package.ps1` from a Git checkout.

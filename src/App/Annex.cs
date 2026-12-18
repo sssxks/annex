@@ -487,9 +487,17 @@ namespace Annex.App
                 catch { } finally { reporting = false; }
             };
             try {
-                if (command.Length != 0) { AppLog.Write("Unknown command: " + command); return 2; }
+                if (command == "-restore" && args.Length == 2) {
+                    if (!AnnexDialog.Ask(null, "Confirm Windows restore", "Restore the saved settings for " + baseDir + "?", "Restore", "Cancel", true)) return 1;
+                    return DesktopSetup.Run(baseDir, args[1], true);
+                }
                 using (var singleton = new Mutex(false, "Local\\Annex.Launcher." + Win32.CurrentUserSid.Value, out bool created)) {
                     if (!created) { MessageBox.Show("Annex is already running in this Windows session. Open it from its tray icon.", "Annex"); return 0; }
+                    if (command == "-restore") {
+                        if (!AnnexDialog.Ask(null, "Restore Windows settings?", "Remove this folder’s sign-in helper and restore the Remote Desktop, graphics and child session settings saved before setup. Your Annex files will stay in place.", "Restore", "Cancel", true)) return 1;
+                        return DesktopSetup.Run(baseDir, null, true);
+                    }
+                    if (command.Length != 0) { AppLog.Write("Unknown command: " + command); return 2; }
                     OfferSetup();
                     using (var app = new LauncherApplication(baseDir)) return app.Run();
                 }

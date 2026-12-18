@@ -93,6 +93,18 @@ static class DesktopSetupTests
                 Test.Assert(Test.Refused<IOException>(() => SunshineInstaller.Install(install, null, null, default).GetAwaiter().GetResult())
                     && File.ReadAllText(exe) == "existing", "existing host modified");
             });
+            check("Restore validates the whole snapshot before changing Windows and removes originally absent values", delegate {
+                int writes = 0;
+                bool sessions = true;
+                void Write(string key, string name, int? value) {
+                    writes++;
+                    if (name == "DWMFRAMEINTERVAL") Test.Assert(!value.HasValue, "missing value became zero");
+                }
+                Test.Assert(Test.Refused<InvalidDataException>(() => SetupState.RestoreValues("{\"ChildSessions\":false}", Write, v => sessions = v))
+                    && writes == 0 && sessions, "partial snapshot changed settings");
+                SetupState.RestoreValues("{\"ChildSessions\":false,\"fDenyTSConnections\":1,\"DWMFRAMEINTERVAL\":null,\"SuppressWhenMinimized\":2,\"bEnumerateHWBeforeSW\":0}", Write, v => sessions = v);
+                Test.Assert(writes == 4 && !sessions, "restore did not apply all original settings");
+            });
             check("setup state records each original value once and keeps earlier ones", delegate {
                 string path = Path.Combine(root, "setup-state.json");
                 File.WriteAllText(path, "{\"fDenyTSConnections\":1,\"RemoteDesktopRulesEnabled\":[\"RemoteDesktop-UserMode-In-TCP\"]}");

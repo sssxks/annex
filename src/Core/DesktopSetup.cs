@@ -7,6 +7,7 @@ using System.Text;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using Microsoft.VisualBasic.FileIO;
 using Annex.Platform;
 
 namespace Annex.Core
@@ -92,7 +93,7 @@ namespace Annex.Core
             } catch (Exception ex) { return new DesktopSetupResult(false, "Windows setup did not finish: " + ex.Message + " Some earlier settings may have changed; repair explicitly after resolving the error."); }
         }
 
-        public static int Run(string root, string expectedUser)
+        public static int Run(string root, string expectedUser, bool restore = false)
         {
             using (var identity = WindowsIdentity.GetCurrent()) {
                 string sid = identity.User.Value;
@@ -102,7 +103,7 @@ namespace Annex.Core
                 }
                 if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)) {
                     try {
-                        using (var process = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "-setup " + sid) { UseShellExecute = true, Verb = "runas", WorkingDirectory = root })) {
+                        using (var process = Process.Start(new ProcessStartInfo(Application.ExecutablePath, (restore ? "-restore " : "-setup ") + sid) { UseShellExecute = true, Verb = "runas", WorkingDirectory = root })) {
                             if (process == null) return 1;
                             process.WaitForExit();
                             return process.ExitCode;
@@ -111,6 +112,11 @@ namespace Annex.Core
                 }
             }
             try {
+                if (restore) {
+                    SetupState.Restore(root);
+                    MessageBox.Show("Windows settings restored. Your Annex files are still in place.", "Annex", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return 0;
+                }
                 var plan = Create(root);
                 string state = Path.Combine(plan.InstallRoot, "setup-state.json");
                 FileLock.WithLock(state, () => SetupState.RecordMissing(state, SetupState.NativeOriginals()));
@@ -184,12 +190,57 @@ namespace Annex.Core
             if (changed) AtomicFile.WriteAllText(path, serializer.Serialize(state));
         }
 
+        internal static void RestoreValues(string json, Action<string, string, int?> write, Action<bool> sessions)
+        {
+            var state = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>;
+            if (state == null || !state.TryGetValue("ChildSessions", out var saved) || !(saved is bool enabled))
+                throw new InvalidDataException("Missing the original Windows session setting.");
+            var settings = new[] {
+                ("fDenyTSConnections", DesktopSetup.TerminalServerKey, "fDenyTSConnections"),
+                ("DWMFRAMEINTERVAL", DesktopSetup.WinStationsKey, "DWMFRAMEINTERVAL"),
+                ("SuppressWhenMinimized", DesktopSetup.ClientKey, "RemoteDesktop_SuppressWhenMinimized"),
+                (HardwareGraphics.ValueName, HardwareGraphics.PolicyKey, HardwareGraphics.ValueName)
+            };
+            foreach (var (key, _, _) in settings)
+                if (!state.TryGetValue(key, out var value) || (value != null && !(value is int)))
+                    throw new InvalidDataException("Missing or invalid original value for " + key + ".");
+            foreach (var (key, path, name) in settings) write(path, name, (int?)state[key]);
+            sessions(enabled);
+        }
+
+        public static void Restore(string root)
+        {
+            if (!InstallationIdentity.SameRoot(root, InstallationIdentity.Load()))
+                throw new IOException("Run Restore from the registered Annex folder.");
+            if (Win32.WTSGetChildSessionId(out uint id) && id != 0 && id != uint.MaxValue)
+                throw new IOException("Sign out of the Annex desktop first.");
+            string state = Path.Combine(root, "setup-state.json");
+            string link = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "annex-helper.lnk");
+            if (File.Exists(Path.ChangeExtension(link, ".cmd")))
+                throw new IOException("Use the original installer or uninstall script for a script-based installation.");
+            if (File.Exists(link) && !(HelperShortcut.Inspect(link, root) is Finding.Ready))
+                throw new IOException("Review the existing Annex startup shortcut before restoring settings.");
+            RestoreValues(File.ReadAllText(state), (path, name, value) => {
+                if (value.HasValue) Registry.SetValue(path, name, value.Value, RegistryValueKind.DWord);
+                else {
+                    int split = path.IndexOf('\\');
+                    var hive = path.StartsWith("HKEY_CURRENT_USER", StringComparison.Ordinal) ? Registry.CurrentUser : Registry.LocalMachine;
+                    using var key = hive.OpenSubKey(path.Substring(split + 1), true);
+                    key?.DeleteValue(name, false);
+                }
+            }, enabled => {
+                if (!Win32.WTSEnableChildSessions(enabled)) throw new IOException("Could not restore Windows child sessions.");
+            });
+            foreach (string path in new[] { link, state, InstallationIdentity.RecordPath })
+                if (File.Exists(path)) FileSystem.DeleteFile(path, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
+        }
+
         public static IDictionary<string, Func<object>> NativeOriginals() =>
             new Dictionary<string, Func<object>>(StringComparer.Ordinal) {
                 { "fDenyTSConnections", () => Registry.GetValue(DesktopSetup.TerminalServerKey, "fDenyTSConnections", null) },
                 { "DWMFRAMEINTERVAL", () => Registry.GetValue(DesktopSetup.WinStationsKey, "DWMFRAMEINTERVAL", null) },
                 { "SuppressWhenMinimized", () => Registry.GetValue(DesktopSetup.ClientKey, "RemoteDesktop_SuppressWhenMinimized", null) },
-                { "ChildSessions", () => Win32.ChildSessionsEnabled(out bool enabled) && enabled },
+                { "ChildSessions", () => Win32.ChildSessionsEnabled(out bool enabled) ? enabled : throw new IOException("Could not read Windows child session settings.") },
                 { HardwareGraphics.ValueName, () => Registry.GetValue(HardwareGraphics.PolicyKey, HardwareGraphics.ValueName, null) },
             };
     }
