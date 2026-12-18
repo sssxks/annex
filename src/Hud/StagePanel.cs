@@ -9,25 +9,27 @@ using Annex.Platform;
 
 namespace Annex.Hud
 {
+    enum StageAction { None, Start, Resume, Starting, Resuming, Troubleshoot }
+
     // Full-bleed stage painting the pre-blurred backdrop + vignette, Ready/Setup CTA,
-    // animated Auto-Attach spinner, and forwarding 8px edge resize hit-tests.
+    // animated startup spinner, and forwarding 8px edge resize hit-tests.
     sealed class StagePanel : Panel
     {
         readonly Control scaleTarget;
         readonly Func<Point, int> hitResizeGrip;
 
-        public bool IsBooting, SetupRequired, ShowResolution;
+        public bool IsBooting, ShowResolution;
         public string StageTitle = "";
         public const string SetupSubtitle = "Enable Windows child sessions.";
         public string StageSubtitle = "";
-        public string ActionLabel = "";
+        public StageAction Action;
         readonly Stopwatch clock = Stopwatch.StartNew();
         long lastFrame, hoverSince;
-        bool wasAttaching;
+        bool wasStarting;
         float? guidanceActionY;
-        bool CancelReady => CanCancel && cancel >= .5f && wasAttaching;
+        bool CancelReady => CanCancel && cancel >= .5f && wasStarting;
         float setup, busy, resume, cancel, press, highlight;
-        public bool Attaching => IsBooting && ActionLabel.Length > 0;
+        public bool IsStarting => Action is StageAction.Starting or StageAction.Resuming;
         public bool CanCancel;
         Rectangle ToClient(Rectangle bounds)
         {
@@ -49,17 +51,17 @@ namespace Annex.Hud
             long now = clock.ElapsedMilliseconds;
             float dt = lastFrame == 0 || !HudMotion.Enabled ? 500 : Math.Min(64, now - lastFrame);
             lastFrame = now;
-            if (wasAttaching != Attaching) {
-                wasAttaching = Attaching;
+            if (wasStarting != IsStarting) {
+                wasStarting = IsStarting;
                 cancel = 0;
                 pressed = Target.None;
                 hoverSince = now;
             }
             bool active = hover == Target.Action;
-            bool changed = Approach(ref setup, SetupRequired && !IsBooting, dt / 420f);
-            changed |= Approach(ref busy, Attaching, dt / 200f);
-            changed |= Approach(ref resume, ActionLabel == "Resume", dt / 190f);
-            changed |= Approach(ref cancel, Attaching && CanCancel && active && now - hoverSince > 480, dt / 150f);
+            bool changed = Approach(ref setup, Action == StageAction.Troubleshoot, dt / 420f);
+            changed |= Approach(ref busy, IsStarting, dt / 200f);
+            changed |= Approach(ref resume, Action == StageAction.Resume, dt / 190f);
+            changed |= Approach(ref cancel, IsStarting && CanCancel && active && now - hoverSince > 480, dt / 150f);
             changed |= Approach(ref highlight, active, dt / 140f);
             changed |= Approach(ref press, pressed == Target.Action, dt / 90f);
             if (active) Cursor = !IsBooting || CancelReady ? Cursors.Hand : Cursors.Default;
@@ -95,8 +97,8 @@ namespace Annex.Hud
         public void EndResize() { resizeUnit = null; Invalidate(); }
         float LayoutUnit(float s) => Math.Min(Math.Min(Width / s, Height / s * 16 / 9), 1184);
         (int Aspect, int GlowWidth, int GlowHeight) backdropKey;
-        (Size Size, float Scale, float Unit, string Title, string Subtitle, string Action,
-            bool Booting, bool Setup, bool Resolution, bool Menu, Target Hover, Target Pressed,
+        (Size Size, float Scale, float Unit, string Title, string Subtitle, StageAction Action,
+            bool Booting, bool Resolution, bool Menu, Target Hover, Target Pressed,
             float SetupAmount, float Busy, float Resume, float Cancel, float Press, float Highlight) controlsKey;
         RectangleF spinnerBox;
         Color spinnerInk;
@@ -132,7 +134,7 @@ namespace Annex.Hud
         {
             if (IsBooting && !CanCancel) return Target.None;
             if (!IsBooting && ShowResolution && ToClient(resolutionBounds).Contains(pt)) return Target.Resolution;
-            return !string.IsNullOrEmpty(ActionLabel) && ActionBounds.Contains(pt) ? Target.Action : Target.None;
+            return Action != StageAction.None && ActionBounds.Contains(pt) ? Target.Action : Target.None;
         }
 
         HudTextCall DrawResolution(Graphics g, float s, float centerX, float y, float opacity)
@@ -271,7 +273,7 @@ namespace Annex.Hud
             Content("Start", HudGlyph.Play, normal * (1 - resume));
             Content("Resume", HudGlyph.Refresh, normal * resume);
             Content("Troubleshoot", HudGlyph.Wrench, Math.Max(0, setupAmount * 2 - 1));
-            Content(ActionLabel == "Resuming" ? "Resuming" : "Starting", HudGlyph.None, busy * (1 - cancel), true);
+            Content(Action == StageAction.Resuming ? "Resuming" : "Starting", HudGlyph.None, busy * (1 - cancel), true);
             Content("Cancel", HudGlyph.Close, busy * cancel);
             g.Restore(saved);
         }
@@ -331,8 +333,8 @@ namespace Annex.Hud
                 foreground = new HudCanvas(fw, fh);
             }
             // Work in canvas coordinates so moving the group needs no rerasterization.
-            var key = (foreground.Size, s, unit, StageTitle, StageSubtitle, ActionLabel,
-                IsBooting, SetupRequired, ShowResolution, ResolutionMenuOpen, hover, pressed,
+            var key = (foreground.Size, s, unit, StageTitle, StageSubtitle, Action,
+                IsBooting, ShowResolution, ResolutionMenuOpen, hover, pressed,
                 setup, busy, resume, cancel, press, highlight);
             if (controlsKey == key) return;
             controlsKey = key;
@@ -351,22 +353,22 @@ namespace Annex.Hud
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 actionBounds = RectangleF.Empty;
                 resolutionBounds = Rectangle.Empty;
-                if (!Attaching) guidanceActionY = null;
-                if (IsBooting && !Attaching) {
+                if (!IsStarting) guidanceActionY = null;
+                if (IsBooting && !IsStarting) {
                     spinnerBox = new RectangleF((cx - 14) * s, (cy - 34) * s, 28 * s, 28 * s);
                     spinnerInk = Theme.Accent;
                     spinnerStroke = 2.5f * s;
                     Label(StageTitle, cy + 4, 26, 16, Theme.Text, true);
-                } else if (ActionLabel.Length > 0) {
+                } else if (Action != StageAction.None) {
                     float t = Smooth(setup), gap = 28 + .015f * unit;
-                    bool guidance = !SetupRequired && !ShowResolution && !Attaching;
+                    bool guidance = Action != StageAction.Troubleshoot && !ShowResolution && !IsStarting;
                     if (guidance) {
                         float height = Math.Min(68, Math.Max(20, HudText.MeasureWrappedHeight(StageSubtitle, HudFontStyle.Ui, 13, Math.Min(lw - 32, 480))));
                         Label(StageTitle, cy - height / 2 - 37, 28, 17, Theme.Text, true);
                         Label(StageSubtitle, cy - height / 2 - 6, height, 13, Theme.Text);
                         guidanceActionY = height / 2 + 28;
                         DrawAction(g, text, s, cx, cy + guidanceActionY.Value, 126, 0);
-                    } else if (Attaching && guidanceActionY.HasValue) {
+                    } else if (IsStarting && guidanceActionY.HasValue) {
                         // Preserve the retry target under the pointer through Cancel.
                         DrawAction(g, text, s, cx, cy + guidanceActionY.Value, 126, 0);
                     } else {

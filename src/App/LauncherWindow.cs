@@ -681,7 +681,6 @@ namespace Annex.App
             SyncStreamPopoverState();
 
             stage.IsBooting = isBooting;
-            stage.SetupRequired = !setupReady;
             stage.CanCancel = isBooting && !connected && !ending && !signingOut;
             stage.ShowResolution = false;
             if (isBooting) {
@@ -689,8 +688,8 @@ namespace Annex.App
                 stage.ShowResolution = !ending && !signingOut;
                 stage.StageSubtitle = ResolutionName;
                 // Keep Resume active until the first frame is visible.
-                bool resuming = detachedSession || (connected && stage.ActionLabel == "Resuming");
-                stage.ActionLabel = stage.ShowResolution ? (resuming ? "Resuming" : "Starting") : "";
+                bool resuming = detachedSession || (connected && stage.Action == StageAction.Resuming);
+                stage.Action = !stage.ShowResolution ? StageAction.None : resuming ? StageAction.Resuming : StageAction.Starting;
             } else if (!connected) {
                 bool defaultTitle = string.IsNullOrEmpty(stage.StageTitle)
                     || stage.StageTitle == "Opening Annex desktop" || stage.StageTitle == "Signing out Annex desktop" || stage.StageTitle == "Desktop setup";
@@ -698,8 +697,8 @@ namespace Annex.App
                 stage.ShowResolution = setupReady && string.IsNullOrEmpty(customStageSubtitle);
                 stage.StageSubtitle = !string.IsNullOrEmpty(customStageSubtitle) ? customStageSubtitle
                     : setupReady ? ResolutionName : StagePanel.SetupSubtitle;
-                stage.ActionLabel = ending ? "" : !setupReady ? "Troubleshoot" : detachedSession ? "Resume" : "Start";
-            }
+                stage.Action = !setupReady ? StageAction.Troubleshoot : detachedSession ? StageAction.Resume : StageAction.Start;
+            } else stage.Action = StageAction.None;
             if ((isBooting || !stage.ShowResolution) && dropdownOwner == DropdownOwner.StageResolution) CloseDropdown();
             UpdateAmbient();
             stage.Invalidate();
@@ -886,7 +885,7 @@ namespace Annex.App
         {
             if (viewer == null) return;
             EndFocus();
-            if (sample != null && stage.Attaching && !viewerRevealed && Visible && !parkedInTray
+            if (sample != null && stage.IsStarting && !viewerRevealed && Visible && !parkedInTray
                 && WindowState != FormWindowState.Minimized && HudMotion.Enabled && hudTimer.Enabled) {
                 stage.Refresh();
                 if (stage.BackgroundFrame != null && stage.ControlsFrame != null) {
@@ -895,7 +894,8 @@ namespace Annex.App
             }
             signingOut = false;
             stage.IsBooting = false;
-            stage.StageTitle = stage.StageSubtitle = stage.ActionLabel = "";
+            stage.StageTitle = stage.StageSubtitle = "";
+            stage.Action = StageAction.None;
             // Apply the viewport before and after ActiveX activation.
             LayoutViewer(force: true);
             viewerRevealed = true;

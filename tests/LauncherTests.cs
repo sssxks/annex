@@ -220,6 +220,23 @@ public static class LauncherTests
                 form.DetachViewer(rdp); form.Close();
             }
         });
+        check("Resume stays active until the desktop is visible", delegate {
+            using (var form = new LauncherWindow()) using (var viewer = new Panel()) {
+                form.AttachViewer(viewer);
+                var stage = Test.Find<StagePanel>(form);
+                form.SetSession("Ready", false, true);
+                Test.Assert(stage.Action == StageAction.Start, "expected Start");
+                form.SetDetachedSession(true);
+                Test.Assert(stage.Action == StageAction.Resume, "expected Resume");
+                form.SetSession("Connecting...", false, true);
+                Test.Assert(stage.Action == StageAction.Resuming, "expected Resuming");
+                form.SetSession("Connected", true, true);
+                form.SetDetachedSession(false);
+                Test.Assert(stage.Action == StageAction.Resuming, "lost Resume before first frame");
+                form.RevealViewer();
+                Test.Assert(stage.Action == StageAction.None, "action remained after reveal");
+            }
+        });
         check("detached session enables Shutdown and ParkToTray preserves workspace while pausing hudTimer", delegate {
             using (var form = new LauncherWindow()) using (var dummy = new Panel()) {
                 form.SetSession("Not connected", false, true);
