@@ -308,7 +308,7 @@ namespace Annex.Hud
             EventHandler onHost, EventHandler onSession, EventHandler onFullscreen)
         {
             tip = sharedTip;
-            primarySlot = new Slot { Proxy = MakeProxy("Start desktop", onPrimary), Glyph = HudGlyph.Pointer, Label = "Takeover", IsPrimary = true };
+            primarySlot = new Slot { Proxy = MakeProxy("Takeover", onPrimary), Glyph = HudGlyph.Pointer, Label = "Takeover", IsPrimary = true };
             appSlot = new Slot { Proxy = MakeProxy("Open app", onOpenApp), Glyph = HudGlyph.AppWindowPlus, Tip = "Open app" };
             hostSlot = new Slot { Proxy = MakeProxy("Streaming host", onHost), Glyph = HudGlyph.Cast, Tip = "Streaming host" };
             sessionSlot = new Slot { Proxy = MakeProxy("Session", onSession), Glyph = HudGlyph.Ellipsis, Tip = "Session" };
@@ -397,8 +397,7 @@ namespace Annex.Hud
             isConnected = connected;
 
             if (!setupReady) SetPrimary("Troubleshoot", "Troubleshoot", HudGlyph.Pulse, false, !ending, "Check Windows settings");
-            else if (!connected) SetPrimary("Start", "Start desktop", HudGlyph.Play, false, !ending, "Start Annex desktop");
-            else if (inputMode == ViewerInputMode.ViewOnly) SetPrimary("Takeover", "Takeover", HudGlyph.Pointer, false, !ending, "Control Annex desktop");
+            else if (!connected || inputMode == ViewerInputMode.ViewOnly) SetPrimary("Takeover", "Takeover", HudGlyph.Pointer, false, connected && !ending, "Control Annex desktop");
             else SetPrimary("Release", "Release", HudGlyph.LockOpen, true, true, "Release input", "Hold both Shift keys");
 
             BeginResize(animate && HudMotion.Enabled);

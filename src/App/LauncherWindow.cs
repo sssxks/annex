@@ -145,8 +145,7 @@ namespace Annex.App
             stage.ResolutionClicked += delegate { OpenResolutionDropdown(fromStage: true); };
             stage.StageActionClicked += delegate {
                 ClosePopovers();
-                if (stage.CanCancel) Raise(CancelStartRequested);
-                else if (!stage.IsBooting) Raise(setupReady ? StartDesktopRequested : TroubleshootRequested);
+                Raise(setupReady ? StartDesktopRequested : TroubleshootRequested);
             };
             stage.MouseDown += OnStageMouseDown;
             stage.MouseMove += OnStageMouseMove;
@@ -460,8 +459,7 @@ namespace Annex.App
         {
             ClosePopovers();
             if (!setupReady) Raise(TroubleshootRequested);
-            else if (!connected) Raise(StartDesktopRequested);
-            else ToggleTakeover();
+            else if (connected) ToggleTakeover();
         }
 
         public void ToggleTakeover() => SetInputMode(inputMode == ViewerInputMode.Takeover ? ViewerInputMode.ViewOnly : ViewerInputMode.Takeover);
@@ -659,7 +657,6 @@ namespace Annex.App
         void UpdateActions()
         {
             if (!connected && inputMode == ViewerInputMode.Takeover) { inputMode = ViewerInputMode.ViewOnly; ApplyViewerInputState(); }
-            desktop.Enabled = setupReady && !ending;
             desktop.Text = desktop.AccessibleName = connected ? "Show desktop" : detachedSession ? "Resume desktop" : "Start desktop";
             shutdown.Enabled = (connected || detachedSession) && !ending;
 
@@ -680,8 +677,8 @@ namespace Annex.App
             UpdateMorePopover();
             SyncStreamPopoverState();
 
+            desktop.Enabled = setupReady && !isBooting;
             stage.IsBooting = isBooting;
-            stage.CanCancel = isBooting && !connected && !ending && !signingOut;
             stage.ShowResolution = false;
             if (isBooting) {
                 stage.StageTitle = (ending || signingOut) ? "Signing out Annex desktop" : "Opening Annex desktop";
@@ -1176,7 +1173,7 @@ namespace Annex.App
             if (keyData == Keys.Escape) {
                 if (floatingDropdown.IsOpen) { CloseDropdown(); return true; }
                 if (activePopover != ActivePopover.None) { ClosePopovers(); return true; }
-                if (stage.CanCancel) { Raise(CancelStartRequested); return true; }
+                if (stage.IsStarting && !connected) { Raise(CancelStartRequested); return true; }
             }
             if (keyData == Keys.F11) { f11Latch = true; ToggleFullscreen(); return true; }
             if (floatingDropdown.IsOpen && (keyData == Keys.Up || keyData == Keys.Down || keyData == Keys.Enter || keyData == Keys.Space || keyData == Keys.Left)) {

@@ -315,7 +315,7 @@ public static class LauncherTests
                 form.Close();
             }
         });
-        check("Start and Cancel share the same target at minimum size", delegate {
+        check("Startup ignores pointer input and accepts Escape at minimum size", delegate {
             using (var form = new LauncherWindow()) {
                 int starts = 0, cancel = 0;
                 form.StartDesktopRequested += delegate { starts++; };
@@ -333,25 +333,24 @@ public static class LauncherTests
                     Win32.SendMessage(stage.Handle, 0x0201, new IntPtr(1), coords);
                     Win32.SendMessage(stage.Handle, 0x0202, IntPtr.Zero, coords);
                 }
+                Win32.SendMessage(stage.Handle, 0x0200, IntPtr.Zero, coords);
                 ClickButton();
                 Test.Assert(starts == 1 && cancel == 0, "Start did not fire");
-                form.SetSession("Connecting...", false, true);
-                stage.Refresh();
-                Test.Assert(stage.ActionBounds == button, "action moved while connecting");
-                ClickButton();
-                Test.Assert(starts == 1 && cancel == 0, "second click cancelled before Cancel was visible");
-                Win32.SendMessage(stage.Handle, 0x0200, IntPtr.Zero, coords);
-                // Drive the synthetic hover without dispatching a real cursor leave.
-                stage.TickMotion();
-                System.Threading.Thread.Sleep(500);
-                for (int i = 0; i < 3; i++) {
+                foreach (bool resume in new[] { false, true }) {
+                    int before = cancel;
+                    form.SetDetachedSession(resume);
+                    form.SetSession("Connecting...", false, true);
+                    stage.Refresh();
+                    Test.Assert(stage.ActionBounds == button, "action moved while connecting");
+                    ClickButton();
+                    Win32.SendMessage(stage.Handle, 0x0200, IntPtr.Zero, coords);
                     stage.TickMotion();
-                    System.Threading.Thread.Sleep(60);
+                    ClickButton();
+                    Test.Assert(stage.Cursor == Cursors.Default && starts == 1 && cancel == before, "progress accepted pointer input");
+                    var escape = Message.Create(form.Handle, 0x0100, (IntPtr)Keys.Escape, IntPtr.Zero);
+                    Test.Assert(form.PreProcessMessage(ref escape) && cancel == before + 1, "Escape did not cancel");
+                    form.SetSession("Ready", false, true);
                 }
-                stage.Refresh();
-                ClickButton();
-                Test.Assert(starts == 1 && cancel == 1, "visible Cancel was not clickable");
-                form.SetSession("Ready", false, true);
                 form.ShowGuidance("Could not resume this desktop", "Try Resume again.");
                 stage.Refresh();
                 var retry = stage.ActionBounds;
@@ -444,7 +443,7 @@ public static class LauncherTests
                 Test.Assert(menu.HandleKey(Keys.Down) && menu.HandleKey(Keys.Enter) && form.IsFullscreen, "session menu did not enter fullscreen");
                 form.SetFullscreen(false);
                 form.SetSession("Connecting...", false, true);
-                Test.Assert(!form.PillDockVisible && Test.Find<StagePanel>(form).CanCancel, "connection must cancel from stage");
+                Test.Assert(!form.PillDockVisible && !FindButton(form, "Start desktop").Enabled, "startup exposed a second Start action");
                 form.SetSession("Connected", true, true);
                 FindButton(form, "Session").PerformClick();
                 Test.Assert(form.CornerHudBounds == corner && form.PillDockBounds.Right < corner.Left, "corner controls shifted or collided");

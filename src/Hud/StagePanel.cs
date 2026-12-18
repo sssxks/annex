@@ -18,19 +18,27 @@ namespace Annex.Hud
         readonly Control scaleTarget;
         readonly Func<Point, int> hitResizeGrip;
 
-        public bool IsBooting, ShowResolution;
+        public bool ShowResolution;
+        bool isBooting;
+        public bool IsBooting {
+            get => isBooting;
+            set {
+                if (value && !isBooting) {
+                    hover = pressed = Target.None;
+                    Cursor = Cursors.Default;
+                }
+                isBooting = value;
+            }
+        }
         public string StageTitle = "";
         public const string SetupSubtitle = "Enable Windows child sessions.";
         public string StageSubtitle = "";
         public StageAction Action;
         readonly Stopwatch clock = Stopwatch.StartNew();
-        long lastFrame, hoverSince;
-        bool wasStarting;
+        long lastFrame;
         float? guidanceActionY;
-        bool CancelReady => CanCancel && cancel >= .5f && wasStarting;
-        float setup, busy, resume, cancel, press, highlight;
+        float setup, busy, resume, press, highlight;
         public bool IsStarting => Action is StageAction.Starting or StageAction.Resuming;
-        public bool CanCancel;
         Rectangle ToClient(Rectangle bounds)
         {
             if (!bounds.IsEmpty && foreground != null) bounds.Offset(ControlsOrigin);
@@ -51,20 +59,12 @@ namespace Annex.Hud
             long now = clock.ElapsedMilliseconds;
             float dt = lastFrame == 0 || !HudMotion.Enabled ? 500 : Math.Min(64, now - lastFrame);
             lastFrame = now;
-            if (wasStarting != IsStarting) {
-                wasStarting = IsStarting;
-                cancel = 0;
-                pressed = Target.None;
-                hoverSince = now;
-            }
             bool active = hover == Target.Action;
             bool changed = Approach(ref setup, Action == StageAction.Troubleshoot, dt / 420f);
             changed |= Approach(ref busy, IsStarting, dt / 200f);
             changed |= Approach(ref resume, Action == StageAction.Resume, dt / 190f);
-            changed |= Approach(ref cancel, IsStarting && CanCancel && active && now - hoverSince > 480, dt / 150f);
             changed |= Approach(ref highlight, active, dt / 140f);
             changed |= Approach(ref press, pressed == Target.Action, dt / 90f);
-            if (active) Cursor = !IsBooting || CancelReady ? Cursors.Hand : Cursors.Default;
             if (!changed && (!IsBooting || !HudMotion.Enabled || spinnerBox.IsEmpty)) return false;
             if (!changed && !spinnerBox.IsEmpty) {
                 var dirty = Rectangle.Ceiling(RectangleF.Inflate(spinnerBox, spinnerStroke + 2, spinnerStroke + 2));
@@ -99,7 +99,7 @@ namespace Annex.Hud
         (int Aspect, int GlowWidth, int GlowHeight) backdropKey;
         (Size Size, float Scale, float Unit, string Title, string Subtitle, StageAction Action,
             bool Booting, bool Resolution, bool Menu, Target Hover, Target Pressed,
-            float SetupAmount, float Busy, float Resume, float Cancel, float Press, float Highlight) controlsKey;
+            float SetupAmount, float Busy, float Resume, float Press, float Highlight) controlsKey;
         RectangleF spinnerBox;
         Color spinnerInk;
         float spinnerStroke;
@@ -132,8 +132,8 @@ namespace Annex.Hud
 
         Target HitTest(Point pt)
         {
-            if (IsBooting && !CanCancel) return Target.None;
-            if (!IsBooting && ShowResolution && ToClient(resolutionBounds).Contains(pt)) return Target.Resolution;
+            if (IsBooting) return Target.None;
+            if (ShowResolution && ToClient(resolutionBounds).Contains(pt)) return Target.Resolution;
             return Action != StageAction.None && ActionBounds.Contains(pt) ? Target.Action : Target.None;
         }
 
@@ -273,8 +273,7 @@ namespace Annex.Hud
             Content("Start", HudGlyph.Play, normal * (1 - resume));
             Content("Resume", HudGlyph.Refresh, normal * resume);
             Content("Troubleshoot", HudGlyph.Wrench, Math.Max(0, setupAmount * 2 - 1));
-            Content(Action == StageAction.Resuming ? "Resuming" : "Starting", HudGlyph.None, busy * (1 - cancel), true);
-            Content("Cancel", HudGlyph.Close, busy * cancel);
+            Content(Action == StageAction.Resuming ? "Resuming" : "Starting", HudGlyph.None, busy, true);
             g.Restore(saved);
         }
 
@@ -335,7 +334,7 @@ namespace Annex.Hud
             // Work in canvas coordinates so moving the group needs no rerasterization.
             var key = (foreground.Size, s, unit, StageTitle, StageSubtitle, Action,
                 IsBooting, ShowResolution, ResolutionMenuOpen, hover, pressed,
-                setup, busy, resume, cancel, press, highlight);
+                setup, busy, resume, press, highlight);
             if (controlsKey == key) return;
             controlsKey = key;
             spinnerBox = RectangleF.Empty;
@@ -369,7 +368,7 @@ namespace Annex.Hud
                         guidanceActionY = height / 2 + 28;
                         DrawAction(g, text, s, cx, cy + guidanceActionY.Value, 126, 0);
                     } else if (IsStarting && guidanceActionY.HasValue) {
-                        // Preserve the retry target under the pointer through Cancel.
+                        // Keep the progress indicator aligned with the retry button.
                         DrawAction(g, text, s, cx, cy + guidanceActionY.Value, 126, 0);
                     } else {
                         float mark = (35 + unit * .034f) * (1 - .24f * t);
@@ -399,8 +398,8 @@ namespace Annex.Hud
             base.OnMouseMove(e);
             Target hit = HitTest(e.Location);
             if (hit == hover) return;
-            hover = hit; hoverSince = clock.ElapsedMilliseconds;
-            Cursor = hit == Target.None || (IsBooting && !CancelReady) ? Cursors.Default : Cursors.Hand;
+            hover = hit;
+            Cursor = hit == Target.None ? Cursors.Default : Cursors.Hand;
             Invalidate();
         }
 
@@ -416,12 +415,8 @@ namespace Annex.Hud
         protected override void OnMouseDown(MouseEventArgs e)
         {
             if (e.Button == MouseButtons.Left) {
+                if (IsStarting && ActionBounds.Contains(e.Location)) return;
                 pressed = HitTest(e.Location);
-                if (pressed == Target.Action && IsBooting && !CancelReady) {
-                    pressed = Target.None;
-                    if (hover != Target.Action) { hover = Target.Action; hoverSince = clock.ElapsedMilliseconds; }
-                    return;
-                }
                 if (pressed != Target.None) { Invalidate(); return; }
             }
             base.OnMouseDown(e);
@@ -435,7 +430,7 @@ namespace Annex.Hud
             Invalidate();
             if (e.Button != MouseButtons.Left || target != HitTest(e.Location)) return;
             if (target == Target.Resolution) ResolutionClicked?.Invoke(this, EventArgs.Empty);
-            else if (!IsBooting || CancelReady) StageActionClicked?.Invoke(this, EventArgs.Empty);
+            else StageActionClicked?.Invoke(this, EventArgs.Empty);
         }
 
         protected override void WndProc(ref Message m)
