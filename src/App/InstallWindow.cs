@@ -11,7 +11,7 @@ namespace Annex.App
     // Progress window for scripts\install-sunshine.ps1 -Report (STEP / OK / PROGRESS / DONE / ERROR lines).
     sealed class InstallWindow : Form
     {
-        readonly Label titleLabel, step, detail, done, status;
+        readonly Label step, detail, done, status;
         readonly ProgressLine bar;
         readonly AnnexButton action;
         Font bodyFont, titleFont;
@@ -24,17 +24,16 @@ namespace Annex.App
 
         public InstallWindow(string title)
         {
-            Theme.StyleDialog(this, "Annex");
+            Theme.StyleDialog(this, title ?? "Install Sunshine");
 
-            titleLabel = new Label { Text = title ?? "", ForeColor = Theme.Text, UseMnemonic = false, AutoEllipsis = true };
             step = new Label { ForeColor = Theme.Text, UseMnemonic = false, AutoEllipsis = true, Text = "Starting..." };
             bar = new ProgressLine();
-            detail = new Label { ForeColor = Theme.Faint, UseMnemonic = false, AutoEllipsis = true };
+            detail = new Label { ForeColor = Theme.Muted, UseMnemonic = false, AutoEllipsis = true };
             done = new Label { ForeColor = Theme.Muted, UseMnemonic = false, AutoEllipsis = true };
             status = new Label { ForeColor = Theme.Muted, UseMnemonic = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
             action = new AnnexButton { Text = "Cancel", AccessibleName = "Cancel", Kind = ButtonKind.Secondary, Enabled = true, DialogResult = DialogResult.None };
             action.Click += delegate { if (!Finished) RequestCancel(); else if (!Modal) Close(); };
-            Controls.AddRange(new Control[] { titleLabel, step, bar, detail, done, status, action });
+            Controls.AddRange(new Control[] { step, bar, detail, done, status, action });
 
             ApplyScale(Theme.Scale(this));
             HandleCreated += delegate { float actual = Theme.Scale(this); if (Math.Abs(actual - appliedScale) > 0.01f) ApplyScale(actual); };
@@ -48,22 +47,22 @@ namespace Annex.App
             Font oldBody = bodyFont, oldTitle = titleFont;
             bodyFont = Theme.DialogBody(scale);
             titleFont = Theme.DialogTitle(scale);
-            Font = bodyFont; titleLabel.Font = titleFont;
+            Font = bodyFont; step.Font = titleFont;
             oldBody?.Dispose(); oldTitle?.Dispose();
 
-            int pad = Theme.Px(24, scale), width = Theme.Px(500, scale), contentW = width - pad * 2, lineH = bodyFont.Height;
-            titleLabel.SetBounds(pad, Theme.Px(20, scale), contentW, Math.Max(Theme.Px(28, scale), titleFont.Height + Theme.Px(4, scale)));
-            step.SetBounds(pad, titleLabel.Bottom + Theme.Px(12, scale), contentW, Math.Max(Theme.Px(38, scale), lineH * 2 + Theme.Px(4, scale)));
-            bar.SetBounds(pad, step.Bottom + Theme.Px(8, scale), contentW, Math.Max(6, Theme.Px(8, scale)));
+            int pad = Theme.Px(Theme.DialogInset, scale), width = Theme.Px(464, scale), contentW = width - pad * 2, lineH = bodyFont.Height;
+            step.SetBounds(pad, pad, contentW, titleFont.Height * 2 + Theme.Px(2, scale));
+            step.TextAlign = ContentAlignment.MiddleLeft;
+            bar.SetBounds(pad, step.Bottom + Theme.Px(8, scale), contentW, Theme.Px(5, scale));
             detail.SetBounds(pad, bar.Bottom + Theme.Px(8, scale), contentW, Math.Max(Theme.Px(20, scale), lineH + Theme.Px(2, scale)));
-            done.SetBounds(pad, detail.Bottom + Theme.Px(12, scale), contentW, Math.Max(Theme.Px(104, scale), lineH * 5 + Theme.Px(8, scale)));
+            done.SetBounds(pad, detail.Bottom + Theme.Px(12, scale), contentW, Math.Max(Theme.Px(84, scale), lineH * 5 + Theme.Px(8, scale)));
 
             int btnW = Math.Max(Theme.Px(112, scale), TextRenderer.MeasureText("Canceling...", bodyFont).Width + Theme.Px(28, scale));
             int btnH = Math.Max(Theme.Px(Theme.ActionHeight, scale), lineH + Theme.Px(12, scale));
             int statusH = Math.Max(Math.Max(btnH, Theme.Px(46, scale)), lineH * 3 + Theme.Px(4, scale));
             status.SetBounds(pad, done.Bottom + Theme.Px(10, scale), Math.Max(Theme.Px(120, scale), contentW - btnW - Theme.Px(16, scale)), statusH);
             action.SetBounds(pad + contentW - btnW, status.Top + (status.Height - btnH) / 2, btnW, btnH);
-            ClientSize = new Size(width, Math.Max(status.Bottom, action.Bottom) + Theme.Px(20, scale));
+            ClientSize = new Size(width, Math.Max(status.Bottom, action.Bottom) + pad);
         }
 
         void RequestCancel()
@@ -100,9 +99,10 @@ namespace Annex.App
             bool wasCanceling = canceling;
             Finished = true; canceling = false;
             bar.Finish(success);
+            Text = "Sunshine installation";
             step.Text = success ? "Sunshine is ready" : wasCanceling ? "Installation canceled" : "Sunshine was not installed";
             step.ForeColor = success ? Theme.Good : wasCanceling ? Theme.Warn : Theme.Bad;
-            if (success || wasCanceling) detail.Text = "";
+            detail.Text = "";
             status.Text = message ?? "";
             status.ForeColor = success || wasCanceling ? Theme.Muted : Theme.Bad;
             action.Text = action.AccessibleName = "Close";
@@ -212,7 +212,7 @@ namespace Annex.App
                         } else if (displayed > 0.05f) {
                             float fillW = Math.Min(track.Width, Math.Max(track.Height, track.Width * Math.Min(100f, displayed) / 100f));
                             using (var fillPath = Theme.Rounded(new RectangleF(track.X, track.Y, fillW, track.Height), radius))
-                            using (Brush fill = Theme.HighContrast ? (Brush)new SolidBrush(SystemColors.Highlight) : new LinearGradientBrush(new RectangleF(0, 0, Width, Height), Theme.Accent, Theme.Accent2, LinearGradientMode.Horizontal))
+                            using (var fill = new SolidBrush(Theme.Accent))
                                 g.FillPath(fill, fillPath);
                         }
                     } finally { g.Restore(state); }
