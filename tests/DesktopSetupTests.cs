@@ -45,6 +45,10 @@ static class DesktopSetupTests
                 });
                 Test.Assert(checks.Inspect(Check.Helper, 0) is Finding.Unchecked && pings == 0, "probed detached helper");
                 Test.Assert(checks.Inspect(Check.Helper, 7) is Finding.Ready && pings == 1, "live helper not detected");
+                var registration = checks.Inspect(Check.Startup, 0);
+                Test.Assert(registration is Finding.Change, registration.Status);
+                checks.Apply((Finding.Change)registration);
+                Test.Assert(checks.Inspect(Check.Startup, 0) is Finding.Ready && !File.Exists(Path.Combine(root, "startup.cmd")), "standalone helper registration failed");
                 var missing = (Finding.Change)checks.Inspect(Check.Folder, 0);
                 Test.Assert(!File.Exists(path), "inspection modified installation");
                 File.WriteAllText(path, "changed");

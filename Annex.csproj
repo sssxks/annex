@@ -19,6 +19,7 @@
     <PackageReference Include="Fody" Version="6.9.3" PrivateAssets="all" />
     <PackageReference Include="Costura.Fody" Version="6.2.0" PrivateAssets="all" />
     <EmbeddedResource Include="THIRD-PARTY-NOTICES.txt" />
+    <Reference Include="Microsoft.VisualBasic" />
     <Reference Include="Microsoft.CSharp" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Security" />

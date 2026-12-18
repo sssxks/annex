@@ -69,7 +69,7 @@ namespace Annex.Core
                         if (result.Status.Message == "PONG") return new Finding.Ready(check, "Responding");
                         return new Finding.Issue(check, "No reply", result.Status.Message == AgentClient.OutdatedAgent
                             ? "A different helper is running. Save your work before signing out. Check the startup folder below first."
-                            : "Check Helper at sign-in first. In the Annex desktop, open File Explorer and type shell:startup in the address bar. Open annex-helper.cmd, then choose Check again.");
+                            : "Check Helper at sign-in first. In the Annex desktop, open File Explorer and type shell:startup in the address bar. Open annex-helper, then choose Check again.");
                     case Check.GameInput:
                         return HostProtection.Inspect(root);
                     case Check.Startup:
@@ -104,12 +104,15 @@ namespace Annex.Core
         Finding Startup()
         {
             if (AgentStartup.ReadDisabled()) return new Finding.Issue(Check.Startup, "Disabled", AgentStartup.DisabledMessage);
+            string link = Path.ChangeExtension(startup, ".lnk");
             string script = Path.Combine(root, "scripts", "annex-autostart.ps1");
-            if (!File.Exists(script) || !File.Exists(Path.Combine(root, "scripts", "setup.ps1")))
-                return new Finding.Issue(Check.Startup, "Scripts missing", "Restore the scripts folder from this Annex installation.");
+            if (File.Exists(link)) {
+                if (File.Exists(startup)) return new Finding.Issue(Check.Startup, "Duplicate", "Review the two annex-helper entries in your Startup folder.");
+                return HelperShortcut.Inspect(link, root);
+            }
             string text = ReadSmallFile(startup);
             const string prefix = "@powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"";
-            if (string.Equals(text, prefix + script + "\"", StringComparison.OrdinalIgnoreCase))
+            if (File.Exists(script) && string.Equals(text, prefix + script + "\"", StringComparison.OrdinalIgnoreCase))
                 return new Finding.Ready(Check.Startup, "Registered");
             if (text != null && (!text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
                 || text.LastIndexOf('"', text.Length - 2) != prefix.Length - 1
@@ -158,9 +161,7 @@ namespace Annex.Core
             } else if (check == Check.Folder) {
                 InstallationIdentity.Save(record, root);
             } else if (check == Check.Startup) {
-                string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
-                Start(powershell, new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-                    Path.Combine(root, "scripts", "setup.ps1"), "-HelperOnly" }, false);
+                HelperShortcut.Register(startup, root);
             } else {
                 string key = check == Check.Sessions ? "ChildSessions" : Setting(check).Key;
                 var state = Path.Combine(root, "setup-state.json");
