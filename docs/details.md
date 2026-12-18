@@ -106,6 +106,27 @@ the result before reporting success.
   to issues), `autostart.log` and `Sunshine\Sunshine\config\sunshine.log` in the Annex folder
   (`%LOCALAPPDATA%\Programs\Annex` when installed).
 
+## Streaming addresses
+
+In **Streaming host**, use the arrow beside the address to choose a network. Click the
+address to copy it with the current host port. For a custom hostname or IP, omit the port
+and enter IPv6 without brackets. Annex remembers the source in `annex.toml` and uses it
+again when available. If the source disappears, check the displayed fallback before copying.
+
+Annex checks active LAN adapters with an IPv4 gateway and the official Windows Tailscale
+client in Program Files. It offers the computer name as a fallback. Use a Tailscale IPv4
+address when the connecting device cannot resolve the MagicDNS name.
+
+To include a running sing-box endpoint, set the local API service URL in `annex.toml`.
+Use the port configured for your API service, which may differ from the example below.
+This integration uses the gRPC-Web status stream over loopback HTTP without credentials.
+Leave the integration disabled if your API requires a secret.
+
+```toml
+[sing_box]
+api_url = "http://127.0.0.1:9091"
+```
+
 ## Streaming limits
 
 - One child session per Windows user. The desktop is SDR only, with a practical frame rate limit of about 120 fps.

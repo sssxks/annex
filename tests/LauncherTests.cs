@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Reflection;
+using System.Linq;
 using System.Windows.Forms;
 using Annex.Platform;
 using Annex.Core;
@@ -30,6 +31,21 @@ public static class LauncherTests
 
     public static void Run(Action<string, Action> check)
     {
+        check("Tailscale status uses self, honors MagicDNS and ignores disconnected nodes", delegate {
+            const string json = """{"BackendState":"Running","Self":{"Online":true,"DNSName":"renamed.tail.ts.net.","TailscaleIPs":["fd7a::1","100.67.89.1"]},"CurrentTailnet":{"MagicDNSEnabled":true},"Peer":{"other":{"DNSName":"wrong."}}}""";
+            var choices = ClientAddress.ParseStatus(json).ToArray();
+            Test.Assert(choices.Length == 2 && choices[0].Host == "100.67.89.1" && choices[1].Host == "renamed.tail.ts.net", "wrong local node");
+            Test.Assert(ClientAddress.ParseStatus(json.Replace("Enabled\":true", "Enabled\":false")).Single().Host == choices[0].Host, "disabled DNS offered");
+            Test.Assert(!ClientAddress.ParseStatus(json.Replace("Running", "Stopped")).Any() && !ClientAddress.ParseStatus("{}").Any(), "missing or stopped node offered");
+        });
+        check("Custom targets follow host port changes in both copy and pairing instructions", delegate {
+            Test.Assert(!ClientAddress.ValidHost("pc:9999") && !ClientAddress.ValidHost("https://pc") && ClientAddress.ValidHost("fd7a::1"), "invalid host validation");
+            using var form = CreateWithSunshine(HostState.Running, true);
+            form.SetAddressConfig(Config.Parse("[streaming]\naddress = 'custom'\ncustom_host = 'fd7a::1'"));
+            Test.Assert(FindField(form, "Client pairing address").Text == "[fd7a::1]:48989", "wrong copy target");
+            form.SetHost(new HostSnapshot(HostState.Running, "running", 49989));
+            Test.Assert(FindSteps(form).Text.Contains("[fd7a::1]:49989") && FindField(form, "Client pairing address").Text == "[fd7a::1]:49989", "stale port");
+        });
         check("LauncherPolicy handles session transitions, discovery snapshots, host actions, settings URL, and pairing guide", delegate {
             foreach (HostState state in new[] { HostState.Missing, HostState.Unknown, HostState.Waiting }) {
                 var discovery = new HostSnapshot(state, "local", 0);
