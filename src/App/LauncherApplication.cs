@@ -250,7 +250,7 @@ namespace Annex.App
             void ReportInvalidConfig(string message)
             {
                 AppLog.Write("annex.toml: " + message);
-                window.ShowToast(ToastKind.Error, "Keeping current display. " + message);
+                window.ShowToast(ToastKind.Error, "Keeping current settings. " + message);
             }
             config.Invalid += ReportInvalidConfig;
             if (config.LastError != null) window.Shown += delegate { ReportInvalidConfig(config.LastError); };

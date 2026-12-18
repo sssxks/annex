@@ -27,8 +27,39 @@ static class StorageTests
             }
         });
 
+        check("Unknown TOML names reject the edit and identify the key or table", delegate {
+            foreach (var (text, name) in new[] {
+                ("[launcher]\nother_flag = false", "launcher.other_flag"),
+                ("\"display\".Width = 640", "display.Width"),
+                ("[apps]\nextra.path = 1", "apps.extra.path"),
+                ("typo = true", "typo"),
+                ("[extra]", "extra"),
+                ("[display.options]", "display.options"),
+                ("[[display]]", "display")
+            }) {
+                try { Config.Parse(text); }
+                catch (InvalidDataException ex) {
+                    Test.Assert(ex.Message.Contains(name), "missing " + name + " in " + ex.Message);
+                    continue;
+                }
+                throw new Exception("accepted unknown name: " + name);
+            }
+            using (var root = Test.Temp("unknown-key"))
+            using (var monitor = new ConfigMonitor(root)) {
+                string path = ConfigStore.EnsureFile(root);
+                ConfigStore.SetAutoStartDesktop(root, false);
+                monitor.Reload();
+                string invalid = Config.Default().Format() + "\n[streaming]\nadress = 'lan'\n";
+                File.WriteAllText(path, invalid);
+                monitor.Reload();
+                Test.Assert(monitor.LastError?.Contains("streaming.adress") == true && !monitor.Current.AutoStartDesktop, "invalid reload replaced settings");
+                Test.Assert(Test.Refused<InvalidDataException>(() => ConfigStore.SetAutoStartDesktop(root, true)), "edited invalid file");
+                Test.Assert(Test.Refused<InvalidDataException>(() => ConfigStore.RegisterApp(root, @"C:\Apps\Tool.exe")), "app edit bypassed validation");
+                Test.Assert(File.ReadAllText(path) == invalid, "invalid source changed");
+            }
+        });
         check("Config.Parse handles TOML display, presets, Windows strings, comments, and invalid dimensions", delegate {
-            string toml = "\uFEFF# Top header comment\r\n[display]\r\nwidth = 2_560 # inline width comment\r\nheight = 1600\r\nscale = 150\r\npresets = [\r\n  # handheld\r\n  \"1280x800x100 Deck\", # inline preset comment\r\n  '2560x1600xAuto', # literal preset\r\n  \"2560x1600xAuto Duplicate\",\r\n]\r\n\r\n[[ignored_array_table]]\r\nwidth = 640\r\n\r\n[extra]\r\nflag = true\r\ninline = { a = 1, b = \"two\" }\r\nmulti = \"\"\"\r\nline 1\r\nline 2\"\"\"\r\n\r\n[apps]\r\nregistered = [\r\n  'C:\\Games\\Hades\\Hades.exe',\r\n  \"C:\\\\Users\\\\O'Brien\\\\\\u65E5\\u672C\\u8A9E.exe\",\r\n  'c:\\games\\hades\\hades.exe',\r\n]\r\n";
+            string toml = "\uFEFF# Top header comment\r\n[display]\r\nwidth = 2_560 # inline width comment\r\nheight = 1600\r\nscale = 150\r\npresets = [\r\n  # handheld\r\n  \"1280x800x100 Deck\", # inline preset comment\r\n  '2560x1600xAuto', # literal preset\r\n  \"2560x1600xAuto Duplicate\",\r\n]\r\n\r\n[apps]\r\nregistered = [\r\n  'C:\\Games\\Hades\\Hades.exe',\r\n  \"C:\\\\Users\\\\O'Brien\\\\\\u65E5\\u672C\\u8A9E.exe\",\r\n  'c:\\games\\hades\\hades.exe',\r\n]\r\n";
             Config cfg = Config.Parse(toml);
             Test.Assert(cfg.Display.Width == 2560 && cfg.Display.Height == 1600 && cfg.Display.Scale == 150, "wrong display: " + cfg.Display.Format());
             Test.Assert(cfg.Presets.Length == 2 && cfg.Presets[0].DisplayTag == "Deck" && cfg.Presets[1].DisplayTag == "16:10", "preset mismatch");
@@ -127,7 +158,7 @@ static class StorageTests
         check("ConfigStore edits dotted and quoted keys without rewriting unrelated TOML", delegate {
             using (var root = Test.Temp("cfg-spans")) {
                 string path = ConfigStore.FilePath(root);
-                const string before = "# \U0001F3A3\n\"display\".width = 1_920 # width\ndisplay.height = 1080\ndisplay.scale = 150\n[extra]\nother = { x = '#[]' }\n[apps]\nregistered = [\n    # keep\n    'a#b.exe' # first\n]\n";
+                const string before = "# \U0001F3A3\n\"display\".width = 1_920 # width\ndisplay.height = 1080\ndisplay.scale = 150\n[streaming]\ncustom_host = '#[]'\n[apps]\nregistered = [\n    # keep\n    'a#b.exe' # first\n]\n";
                 File.WriteAllText(path, before);
                 ConfigStore.SetDisplay(root, DisplaySettings.Parse("1280x800x100"));
                 ConfigStore.RegisterApp(root, @"C:\Games\Tool.exe");

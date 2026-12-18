@@ -8,9 +8,17 @@ using Tomlyn.Syntax;
 
 namespace Annex.Core
 {
-    // Keep the original text outside the edited tokens, including comments and unknown tables.
+    // Keep the original text outside the edited tokens, including comments and whitespace.
     sealed class ConfigDocument
     {
+        static readonly Dictionary<string, string[]> keys = new Dictionary<string, string[]>(StringComparer.Ordinal) {
+            ["launcher"] = new[] { "auto_start_desktop" },
+            ["display"] = new[] { "width", "height", "scale", "presets" },
+            ["apps"] = new[] { "registered" },
+            ["streaming"] = new[] { "address", "custom_host" },
+            ["sing_box"] = new[] { "api_url" }
+        };
+
         readonly DocumentSyntax document;
 
         ConfigDocument(DocumentSyntax document) { this.document = document; }
@@ -19,7 +27,29 @@ namespace Annex.Core
         {
             DocumentSyntax doc = SyntaxParser.Parse(text, "annex.toml");
             if (doc.HasErrors) throw new InvalidDataException(doc.Diagnostics.ToString());
+            foreach (var item in doc.KeyValues) Validate(null, item.Key);
+            foreach (var table in doc.Tables) {
+                string section = Name(table.Name.Key);
+                if (table is not TableSyntax || table.Name.DotKeys.ChildrenCount != 0 || !keys.ContainsKey(section))
+                    throw new InvalidDataException($"Unknown table {table.Name} in annex.toml.");
+                foreach (var item in table.Items) Validate(section, item.Key);
+            }
             return new ConfigDocument(doc);
+        }
+
+        static void Validate(string section, KeySyntax key)
+        {
+            string name = Name(key.Key);
+            int dots = key.DotKeys.ChildrenCount;
+            if (section == null && dots == 1) {
+                section = name;
+                name = Name(key.DotKeys.First().Key);
+            } else if (section == null || dots != 0) {
+                string prefix = section == null ? "" : section + ".";
+                throw new InvalidDataException($"Unknown key {prefix}{key} in annex.toml.");
+            }
+            if (!keys.TryGetValue(section, out var allowed) || !allowed.Contains(name, StringComparer.Ordinal))
+                throw new InvalidDataException($"Unknown key {section}.{name} in annex.toml.");
         }
 
         static string Name(BareKeyOrStringValueSyntax key) =>

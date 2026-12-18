@@ -14,6 +14,8 @@ With a saved password, Annex starts or resumes the desktop automatically. Unchec
 in the tray menu to choose Start or Resume manually. This sets `auto_start_desktop = false` under `[launcher]`
 in `annex.toml` and keeps the saved password.
 
+Annex rejects unknown keys and tables in `annex.toml`. If a reload fails, the last valid settings stay in effect.
+
 ## Release input without the mouse
 
 While Annex has focus, hold **both Shift keys together for half a second** to switch to view-only mode. This works in PiP and fullscreen, including when a game hides the pointer and the toolbar. Click **Takeover** to resume.
