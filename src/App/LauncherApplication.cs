@@ -29,7 +29,7 @@ namespace Annex.App
         readonly Timer watch = new Timer { Interval = 250 };
         readonly NotifyIcon tray;
         readonly ContextMenuStrip menu = new ContextMenuStrip();
-        readonly ToolStripMenuItem showItem, minimizeItem, troubleshootItem, forgetPasswordItem, endSessionItem, exitItem;
+        readonly ToolStripMenuItem showItem, minimizeItem, troubleshootItem, forgetPasswordItem, detachItem, exitItem;
         readonly Icon ownedIcon, ownedTrayIcon;
         readonly System.Threading.EventWaitHandle detachSignal;
         RdpBox rdp;
@@ -42,7 +42,7 @@ namespace Annex.App
         AgentHost[] knownHosts = Array.Empty<AgentHost>();
         AgentApp[] knownApps = Array.Empty<AgentApp>();
         AppWindow appWindow;
-        bool installing, loginComplete, revealOnConnect, trayBalloonShown;
+        bool explicitExit, detachExit, installing, loginComplete, revealOnConnect, trayBalloonShown;
         HostSnapshot host = new HostSnapshot(HostState.Waiting, "Start the Annex desktop to check its Sunshine instance.", 0);
 
         uint ActiveChild => phase is SessionPhase.Connected live ? live.Child : 0;
@@ -87,15 +87,22 @@ namespace Annex.App
                 try { if (ocx != null) ocx.AdvancedSettings2.ClearTextPassword = ""; } catch { }
                 tray.ShowBalloonTip(2000, "Annex", cleared ? "Saved password removed. It will be requested next time you launch." : "Could not clear the saved password in annex.state. Check its file permissions and launcher.log.", cleared ? ToolTipIcon.Info : ToolTipIcon.Error);
             });
-            endSessionItem = Item("End session…", HudGlyph.Power, delegate { EndSession(); });
-            // Close after the tray menu has finished closing, not from inside its click.
-            exitItem = Item("Exit Annex", HudGlyph.Close, delegate {
-                if (!window.IsDisposed) { if (window.IsHandleCreated) window.BeginInvoke(new Action(window.Close)); else window.Close(); }
-            });
+            // Let the menu close before disposing the viewer.
+            void ExitLauncher(bool detach)
+            {
+                if (window.IsDisposed) return;
+                window.BeginInvoke(new Action(() => {
+                    detachExit = detach;
+                    explicitExit = !detach;
+                    window.Close();
+                }));
+            }
+            detachItem = Item("Detach (keep session)", HudGlyph.ExternalLink, delegate { ExitLauncher(true); });
+            exitItem = Item("Exit Annex (ends session)", HudGlyph.Power, delegate { ExitLauncher(false); });
             menu.Items.AddRange(new ToolStripItem[] {
                 showItem, minimizeItem, new ToolStripSeparator(),
                 autoConnectItem, troubleshootItem, forgetPasswordItem, new ToolStripSeparator(),
-                endSessionItem, exitItem
+                detachItem, exitItem
             });
             menu.Opening += (s, e) => {
                 if (window.IsDisposed || phase == null) { e.Cancel = true; return; }
@@ -106,7 +113,11 @@ namespace Annex.App
                 autoConnectItem.Enabled = displayConfig.LastError == null;
                 troubleshootItem.Enabled = modalDepth == 0 && phase.Kind != PhaseKind.Prompting && !phase.IsEnding;
                 exitItem.Enabled = troubleshootItem.Enabled;
-                endSessionItem.Enabled = exitItem.Enabled && (StillConnected(ActiveChild) || HasOrphanChild());
+                bool hasSession = State() != 0 || ActiveChild != 0 || HasOrphanChild();
+                detachItem.Visible = hasSession;
+                detachItem.Enabled = exitItem.Enabled;
+                exitItem.Text = hasSession ? "Exit Annex (ends session)" : "Exit Annex";
+                exitItem.Tag = hasSession ? HudGlyph.Power : HudGlyph.Close;
                 forgetPasswordItem.Enabled = Program.HasSavedPassword() || password != null;
             };
             tray.ContextMenuStrip = menu; tray.DoubleClick += delegate { Show(); };
@@ -172,13 +183,24 @@ namespace Annex.App
                     DisposeRdp();
                     return;
                 }
+                if (!phase.IsEnding && e.CloseReason == CloseReason.UserClosing && !explicitExit && !detachExit && (State() != 0 || ActiveChild != 0 || HasOrphanChild())) {
+                    if (window.ParkedInTray) window.RestoreFromTray();
+                    if (!RunModal(() => AnnexDialog.Ask(window, "Close Annex and end desktop?", "This signs out the Annex desktop and closes its apps. Unsaved changes will be lost. To keep the session, choose Detach from the tray menu.", "End desktop & exit", "Cancel", true))) {
+                        e.Cancel = true;
+                        return;
+                    }
+                }
                 bool logoffPending = phase is SessionPhase.SigningOut;
                 phase = SessionPhase.Exiting;
                 requests.Close(); rpc.ClearPending(); timer.Stop(); watch.Stop(); tray.Visible = false;
                 // Keep the last periodic backdrop. PrintWindow synchronizes with the compositor
                 // and can stall the desktop just as the viewer is being hidden.
                 try { window.HideHudForExit(); window.Hide(); } catch { }
-                if (!logoffPending) AppLog.Write("detaching viewer without signing out child session");
+                if (detachExit) AppLog.Write("detaching viewer without signing out child session");
+                else if (!logoffPending) {
+                    try { logoffPending = Program.LogoffAllUserChildSessions(false) > 0; }
+                    catch (Exception ex) { AppLog.Write("exit cleanup: " + ex.Message); }
+                }
                 // Keep the ActiveX client pumping messages until Windows disconnects it.
                 // Disposing a live client during logoff can stall other GPU applications.
                 if (logoffPending && e.CloseReason == CloseReason.UserClosing && State() != 0) {
@@ -202,6 +224,7 @@ namespace Annex.App
                     return;
                 }
                 if (!phase.IsEnding && modalDepth == 0 && detachSignal.WaitOne(0)) {
+                    detachExit = true;
                     if (!window.IsDisposed) window.Close();
                     return;
                 }

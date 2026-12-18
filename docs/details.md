@@ -6,8 +6,9 @@ Windows Pro can run one *child session* per user: a second logon session that li
 Annex enables it, signs it in through the built-in RDP control over loopback, and shows it in its window.
 A small helper starts with that session and runs Sunshine there when you click **Start Host**.
 The child session only has a display while Annex is attached. Use **Minimize to tray** to keep the display active for streaming.
-Closing the window or choosing **Exit Annex** disconnects the viewer and leaves the session signed in.
-Reopen Annex to resume it. **End session…** asks for confirmation, signs out the desktop and closes its apps.
+Choose **Detach (keep session)** in the tray menu to exit Annex and leave the desktop signed in.
+Reopen Annex to resume it. **Exit Annex (ends session)** signs out immediately and closes all desktop apps.
+Closing the window asks for confirmation first. **Session → End session…** signs out and leaves Annex open.
 
 With a saved password, Annex starts or resumes the desktop automatically. Uncheck **Connect on launch**
 in the tray menu to wait for a manual connection. This sets `auto_connect = false` under `[launcher]`
