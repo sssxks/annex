@@ -16,6 +16,8 @@ namespace Annex.Hud
         readonly Size requested;
         long probeAt;
         bool releasing;
+        bool changingAspect;
+        int SoftenDuration => changingAspect ? 255 : 135;
         Rectangle incoming;
         AmbientLight margins;
 
@@ -36,13 +38,32 @@ namespace Annex.Hud
             owner.AddOwnedForm(veil);
         }
 
-        public void Start(Bitmap previous, Bitmap softened, bool rounded, Rectangle outgoing, AmbientLight light)
+        public void Start(Bitmap previous, Bitmap softened, Rectangle outgoing, Rectangle destination, AmbientLight light)
         {
-            desktop.Rounded = veil.Rounded = rounded;
+            desktop.Rounded = veil.Rounded = outgoing.IsEmpty;
+            changingAspect = outgoing != destination;
             desktop.OriginalSize = veil.OriginalSize = previous.Size;
             desktop.SetFrame(previous, bounds, 255, outgoing, light);
-            veil.SetFrame(softened, bounds, 1, outgoing, light);
+            SetSoftFrame(veil, softened, outgoing, light, 1);
             clock.Start();
+        }
+
+        // Composite before softening so the old and new viewport edges never form a double frame.
+        void SetSoftFrame(Layer layer, Bitmap frame, Rectangle view, AmbientLight light, byte alpha)
+        {
+            if (!changingAspect || view.Size == bounds.Size) {
+                layer.SetFrame(frame, bounds, alpha, view, light);
+                return;
+            }
+            using var scene = new Bitmap(frame.Width, frame.Height);
+            using (var g = Graphics.FromImage(scene)) {
+                g.Clear(HudPalette.Dialog);
+                g.ScaleTransform((float)frame.Width / bounds.Width, (float)frame.Height / bounds.Height);
+                light?.Draw(g);
+                g.DrawImage(frame, view, 0, 0, frame.Width, frame.Height, GraphicsUnit.Pixel);
+            }
+            FrameBlur.BlurNonBlackInPlace(scene, 3, 3, false);
+            layer.SetFrame(scene, bounds, alpha, new Rectangle(Point.Empty, bounds.Size));
         }
 
         public void Resized(int width, int height)
@@ -55,8 +76,8 @@ namespace Annex.Hud
         {
             long ms = clock.ElapsedMilliseconds;
             if (!releasing) {
-                veil.ShowOverlay(bounds, (byte)Math.Max(1, Math.Round(255 * Ease(ms, 0, 135))), 1);
-                if (ms < 135 || (ms < probeAt && ms < 1300)) return true;
+                veil.ShowOverlay(bounds, (byte)Math.Max(1, Math.Round(255 * Ease(ms, 0, SoftenDuration))), 1);
+                if (ms < SoftenDuration || (ms < probeAt && ms < 1300)) return true;
                 if (!TrySample(ms >= 1300, out var next)) return true;
                 using (next) {
                     if (disposed) return false;
@@ -66,7 +87,7 @@ namespace Annex.Hud
                         desktop.HideOverlay();
                     } else {
                         desktop.OriginalSize = Size.Empty;
-                        desktop.SetFrame(next, bounds, 255, incoming, margins);
+                        SetSoftFrame(desktop, next, incoming, margins, 255);
                     }
                 }
                 releasing = true;

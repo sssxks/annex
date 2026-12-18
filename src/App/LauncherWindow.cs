@@ -567,7 +567,8 @@ namespace Annex.App
                         if (soft == null || !viewerRevealed) return null;
                         bool resize = desktopWidth != display.Width || desktopHeight != display.Height;
                         transition = new ResolutionTransition(this, target, new Size(display.Width, display.Height), resize, capture, RdpBox.SoftenFocusFrame);
-                        transition.Start(previous, soft, !isFullscreen, isFullscreen ? viewer.Bounds : Rectangle.Empty, ambient);
+                        Rectangle destination = isFullscreen ? FitViewport(target.Size, display.AspectRatio) : Rectangle.Empty;
+                        transition.Start(previous, soft, isFullscreen ? viewer.Bounds : Rectangle.Empty, destination, ambient);
                         foreach (HudForm overlay in overlays) overlay.RaiseOverlay();
                         return transition;
                     }
