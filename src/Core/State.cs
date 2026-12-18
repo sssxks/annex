@@ -171,10 +171,12 @@ namespace Annex.Core
 
         public static string FilePath(string root) => Path.Combine(root, FileName);
 
-        static StateData ReadDecoded(string path)
+        static StateData ReadDecoded(string path, bool required = false)
         {
             byte[] bytes = AtomicFile.TryReadAllBytes(path, StateCodec.MaxFileBytes, rejectOversize: true);
-            return bytes != null ? StateCodec.Decode(bytes) : new StateData();
+            if (bytes != null) return StateCodec.Decode(bytes);
+            if (required) throw new FileNotFoundException("Missing annex.state. Windows settings were left unchanged.", path);
+            return new StateData();
         }
 
         public static StateData Load(string root)
@@ -183,19 +185,13 @@ namespace Annex.Core
             catch (Exception) { return new StateData(); }
         }
 
-        public static StateData ReadRequired(string root)
-        {
-            string path = FilePath(root);
-            var bytes = AtomicFile.TryReadAllBytes(path, StateCodec.MaxFileBytes, rejectOversize: true);
-            if (bytes == null) throw new FileNotFoundException("Missing annex.state. Windows settings were left unchanged.", path);
-            return StateCodec.Decode(bytes);
-        }
+        public static StateData ReadRequired(string root) => ReadDecoded(FilePath(root), required: true);
 
-        internal static void Update(string root, Action<StateData> mutate)
+        internal static void Update(string root, Action<StateData> mutate, bool required = false)
         {
             string path = FilePath(root);
             FileLock.WithLock(path, () => {
-                StateData state = ReadDecoded(path);
+                StateData state = ReadDecoded(path, required);
                 mutate(state);
                 AtomicFile.WriteAllBytes(path, StateCodec.Encode(state));
             });
@@ -216,7 +212,7 @@ namespace Annex.Core
             string path = FilePath(root);
             FileLock.WithLock(path, () => {
                 if (!File.Exists(path)) return;
-                StateData state = ReadDecoded(path);
+                StateData state = ReadDecoded(path, required: true);
                 state.Credential = null;
                 AtomicFile.WriteAllBytes(path, StateCodec.Encode(state));
             });

@@ -89,6 +89,7 @@ namespace Annex.Core
             string pid = Win32.GetCurrentProcessId().ToString(CultureInfo.InvariantCulture);
             using var ready = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Annex.Uninstall." + pid);
             File.Copy(Application.ExecutablePath, copy);
+            File.SetAttributes(copy, FileAttributes.Temporary);
             var info = new ProcessStartInfo(copy, "--finish-uninstall " + pid + (Settings ? " remove" : " keep")) {
                 UseShellExecute = false, WorkingDirectory = Path.GetTempPath()
             };
@@ -126,7 +127,7 @@ namespace Annex.Core
                     throw new IOException("Windows restore is incomplete. Run uninstall again.");
                 RecycleFile(exe);
                 if (args[2] == "remove") RecycleFile(StateStore.FilePath(folder));
-                else StateStore.Update(folder, data => data.Setup = null);
+                else StateStore.Update(folder, data => data.Setup = null, required: true);
                 InstallationIdentity.Remove(InstallationIdentity.RecordPath, folder);
             });
             return 0;

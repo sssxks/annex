@@ -506,6 +506,13 @@ namespace Annex.App
                     }
                     if (command == "--uninstall") return Uninstall.Run(baseDir, Uninstall.Confirm(null, baseDir));
                     if (command.Length != 0) { AppLog.Write("Unknown command: " + command); return 2; }
+                    if (File.Exists(StateStore.FilePath(baseDir))) {
+                        try { StateStore.ReadRequired(baseDir); }
+                        catch (Exception ex) {
+                            AnnexDialog.Tell(null, "Cannot read annex.state", ex.Message + " Recover a valid copy from this installation before continuing.", true);
+                            return 1;
+                        }
+                    }
                     Configure(true);
                     Removal removal;
                     using (var app = new LauncherApplication(baseDir)) {

@@ -180,6 +180,8 @@ static class StorageTests
             byte[] badVersion = (byte[])encoded.Clone(); badVersion[4] = 99;
             byte[] bitFlip = (byte[])encoded.Clone(); bitFlip[14] ^= 1;
             using var root = Test.Temp("strict");
+            Test.Assert(Test.Refused<FileNotFoundException>(() => StateStore.Update(root, data => data.Setup = null, required: true))
+                && !File.Exists(StateStore.FilePath(root)), "restore recreated a missing file");
             foreach (byte[] bad in new[] { Array.Empty<byte>(), bitFlip, encoded.Take(encoded.Length - 3).ToArray(), new byte[StateCodec.MaxFileBytes + 1], badVersion }) {
                 File.WriteAllBytes(StateStore.FilePath(root), bad);
                 void Write() => StateStore.SetBackdrop(root, new byte[] { 1 });

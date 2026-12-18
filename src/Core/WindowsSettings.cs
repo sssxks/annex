@@ -82,7 +82,9 @@ namespace Annex.Core
         {
             FileLock.WithLock(StateStore.FilePath(root), () => {
                 string digest = null;
+                SetupSnapshot previous = null;
                 StateStore.Update(root, data => {
+                    previous = data.Setup == null ? null : SetupSnapshot.Decode(data.Setup.Encode());
                     Verify(data.Setup);
                     var snapshot = data.Setup ??= new SetupSnapshot();
                     if (only.HasValue) Capture(snapshot, only.Value, Read, Sessions);
@@ -92,9 +94,13 @@ namespace Annex.Core
                     }
                     digest = MachineDigest(snapshot);
                 });
-                if (digest != null && only != Check.Background) {
+                if (digest == null || digest == MachineDigest(previous)) return;
+                try {
                     using var key = Registry.LocalMachine.CreateSubKey(VerificationKey);
                     key.SetValue(Owner, digest);
+                } catch {
+                    StateStore.Update(root, data => data.Setup = previous, required: true);
+                    throw;
                 }
             });
         }
@@ -147,10 +153,15 @@ namespace Annex.Core
                     if (data.Setup == null || !snapshot.Encode().SequenceEqual(data.Setup.Encode()))
                         throw new IOException("Setup changed during restore. Check annex.state.");
                     data.Setup = new SetupSnapshot();
-                });
+                }, required: true);
                 if (MachineDigest(snapshot) != null) {
-                    using var key = Registry.LocalMachine.OpenSubKey(VerificationKey, true);
-                    key.DeleteValue(Owner);
+                    try {
+                        using var key = Registry.LocalMachine.OpenSubKey(VerificationKey, true);
+                        key.DeleteValue(Owner);
+                    } catch {
+                        StateStore.Update(root, data => data.Setup = snapshot, required: true);
+                        throw;
+                    }
                 }
             });
         }
