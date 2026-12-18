@@ -149,10 +149,8 @@ namespace Annex.App
                 }
                 phase = SessionPhase.Exiting;
                 requests.Close(); rpc.ClearPending(); timer.Stop(); watch.Stop(); tray.Visible = false;
-                // Capture a privacy-safe pre-blurred backdrop while still visible, then hide UI and trigger
-                // a single-wave non-blocking child logoff (skipping separate ocx.Disconnect first so Windows
-                // tears down the session and RdpIdd together instead of firing two separate PnP disruption waves).
-                CaptureBackdropSnapshot();
+                // Keep the last periodic backdrop. PrintWindow synchronizes with the compositor
+                // and can stall the desktop just as the viewer is being hidden.
                 try { window.HideHudForExit(); window.Hide(); } catch { }
                 int loggedOff = 0;
                 if (detachExit) AppLog.Write("detaching viewer without signing out child session");
@@ -307,7 +305,7 @@ namespace Annex.App
         bool encodingBackdrop;
         int backdropVersion;
 
-        // Shutdown and disconnect must finish the snapshot before teardown.
+        // Only an explicit reconnect needs a fresh frame for the transition.
         void CaptureBackdropSnapshot()
         {
             if (rdp == null || State() != 1 || !window.Visible || window.ParkedInTray) return;
@@ -896,7 +894,6 @@ namespace Annex.App
             }
             if (liveChild == 0) { Program.LogoffAllUserChildSessions(true); window.SetOrphanedSession(false); ReturnToIdle(); return; }
             SessionPhase previousPhase = phase;
-            CaptureBackdropSnapshot();
             phase = new SessionPhase.SigningOut(clock.ElapsedMilliseconds);
             requests.Update(0, false); rpc.ClearPending(); window.SetEnding(true);
             // Cover the viewer first: it paints white while the desktop signs out.
