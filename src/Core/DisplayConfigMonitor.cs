@@ -17,6 +17,7 @@ namespace Annex.Core
         public string LastError { get; private set; }
 
         public Config Current { get; private set; } = Config.Default();
+        public event Action<Config> AddressChanged;
         public event Action<ResolutionPreset[]> PresetsChanged;
         public event Action<DisplaySettings> DisplayChanged;
         public event Action<string> Invalid;
@@ -61,6 +62,8 @@ namespace Annex.Core
             LastError = null;
             Config previous = Current;
             Current = next;
+            if (previous.AddressKey != next.AddressKey || previous.CustomHost != next.CustomHost || previous.SingBoxUrl != next.SingBoxUrl)
+                AddressChanged?.Invoke(next);
             if (!previous.Presets.Select(Key).SequenceEqual(next.Presets.Select(Key)))
                 PresetsChanged?.Invoke(next.Presets);
             DisplaySettings a = previous.Display, b = next.Display;

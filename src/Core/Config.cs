@@ -11,6 +11,9 @@ namespace Annex.Core
     {
         public const int MaxRegisteredApps = 16;
         public readonly DisplaySettings Display;
+        public string AddressKey { get; private set; }
+        public string CustomHost { get; private set; }
+        public string SingBoxUrl { get; private set; }
         public readonly ResolutionPreset[] Presets;
         public readonly string[] RegisteredApps;
 
@@ -27,7 +30,11 @@ namespace Annex.Core
         {
             if (!requireDisplay && string.IsNullOrWhiteSpace(tomlText)) return Default();
             ConfigDocument doc = ConfigDocument.Parse(tomlText);
-            return new Config(ParseDisplay(doc, requireDisplay), ParsePresets(doc), ParseRegisteredApps(doc));
+            return new Config(ParseDisplay(doc, requireDisplay), ParsePresets(doc), ParseRegisteredApps(doc)) {
+                AddressKey = (doc.Value("streaming", "address") as StringValueSyntax)?.Value,
+                CustomHost = (doc.Value("streaming", "custom_host") as StringValueSyntax)?.Value,
+                SingBoxUrl = (doc.Value("sing_box", "api_url") as StringValueSyntax)?.Value
+            };
         }
 
         static DisplaySettings ParseDisplay(ConfigDocument doc, bool requireDisplay)
@@ -113,6 +120,17 @@ namespace Annex.Core
                     AtomicFile.WriteAllText(path, Config.Default().Format());
             });
             return path;
+        }
+
+        public static void SetAddress(string root, ClientAddress choice)
+        {
+            string path = FilePath(root);
+            FileLock.WithLock(path, () => {
+                string updated = ConfigDocument.SetValue(ReadOrDefault(path), "streaming", "address", ConfigDocument.FormatString(choice.Key, false));
+                if (choice.Key == "custom")
+                    updated = ConfigDocument.SetValue(updated, "streaming", "custom_host", ConfigDocument.FormatString(choice.Host, false));
+                WriteValidated(path, updated);
+            });
         }
 
         public static void SetDisplay(string root, DisplaySettings display)
