@@ -11,10 +11,10 @@ namespace Annex.App
 {
     sealed class TroubleshootWindow : Form
     {
-        static readonly (string Name, string Headline, Check[] Items)[] Topics = {
-            ("Connection", "Black screen or frozen picture?", new[] { Check.Viewer, Check.Sessions, Check.RemoteDesktop }),
-            ("Apps", "App and game input issues", new[] { Check.Helper, Check.Startup, Check.Folder, Check.GameInput }),
-            ("Performance", "Slow or paused graphics?", new[] { Check.Graphics, Check.FrameInterval, Check.Background, Check.DisplayDriver })
+        static readonly (string Name, HudGlyph Icon, Check[] Items)[] Topics = {
+            ("Connection", HudGlyph.Monitor, new[] { Check.Viewer, Check.Sessions, Check.RemoteDesktop }),
+            ("Apps", HudGlyph.AppGrid, new[] { Check.Helper, Check.Startup, Check.Folder, Check.GameInput }),
+            ("Performance", HudGlyph.Pulse, new[] { Check.Graphics, Check.FrameInterval, Check.Background, Check.DisplayDriver })
         };
 
         static string NameOf(Check check) => check switch {
@@ -48,9 +48,9 @@ namespace Annex.App
         readonly Func<uint> attached;
         readonly AnnexButton[] tabs = new AnnexButton[Topics.Length];
         readonly (Label Name, Label Status, AnnexButton Action)[] rows = new (Label, Label, AnnexButton)[4];
-        readonly Label title, hint, message;
+        readonly Label hint, message;
         readonly AnnexButton refresh, copy;
-        readonly Font body = new Font("Segoe UI", 10f), heading = new Font("Segoe UI Semibold", 15f);
+        readonly Font body;
         readonly float scale;
         Finding[] results = Array.Empty<Finding>();
         uint scannedChild;
@@ -62,33 +62,29 @@ namespace Annex.App
         {
             checks = diagnostics;
             attached = currentChild;
-            Text = "Troubleshoot";
-            Font = body;
-            ForeColor = Theme.Text;
-            BackColor = Theme.Background;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            StartPosition = FormStartPosition.CenterParent;
-            MaximizeBox = MinimizeBox = ShowInTaskbar = false;
-            AutoScaleMode = AutoScaleMode.None;
+            Theme.StyleDialog(this, "Troubleshoot");
             scale = Theme.Scale(this);
-            ClientSize = new Size(Px(564), Px(432));
-            Theme.DarkChrome(this);
+            Font = body = Theme.DialogBody(scale);
+            DoubleBuffered = true;
+            ClientSize = new Size(Px(484), Px(290));
             for (int i = 0; i < tabs.Length; i++) {
                 int index = i;
-                tabs[i] = Button(Topics[i].Name, 22 + i * 174, 18, 170, () => { topic = index; Render(); });
+                tabs[i] = Button(Topics[i].Name, 16 + i * 152, 12, 148, () => { topic = index; Render(); });
+                tabs[i].Glyph = Topics[i].Icon;
+                tabs[i].AccessibleRole = AccessibleRole.PageTab;
             }
-            title = LabelAt(26, 72, 512, 35);
-            title.Font = heading;
-            hint = LabelAt(26, 109, 514, 44);
-            hint.ForeColor = Theme.Muted;
             for (int i = 0; i < rows.Length; i++) {
-                int index = i, y = 157 + i * 48;
-                rows[i] = (LabelAt(26, y, 222, 38), LabelAt(250, y, 148, 38),
-                    Button("", 402, y, 136, () => ActivateRow(index)));
+                int index = i, y = 58 + i * 38;
+                rows[i] = (LabelAt(34, y, 184, Theme.ActionHeight), LabelAt(222, y, 132, Theme.ActionHeight),
+                    Button("", 356, y, 112, () => ActivateRow(index)));
             }
-            message = LabelAt(24, 369, 204, 40);
-            copy = Button("Copy diagnostics", 232, 370, 160, CopyReport);
-            refresh = Button("Check again", 398, 370, 140, () => _ = Scan());
+            hint = LabelAt(18, 208, 450, 26);
+            hint.ForeColor = Theme.Muted;
+            message = LabelAt(18, 246, 164, Theme.ActionHeight);
+            copy = Button("Copy diagnostics", 184, 246, 154, CopyReport);
+            copy.Glyph = HudGlyph.Copy;
+            refresh = Button("Check again", 344, 246, 124, () => _ = Scan());
+            refresh.Glyph = HudGlyph.Refresh;
             refresh.Kind = ButtonKind.Secondary;
             Render();
             Shown += async delegate { await Scan(); };
@@ -108,7 +104,7 @@ namespace Annex.App
         AnnexButton Button(string text, int x, int y, int w, Action action)
         {
             var button = new AnnexButton { Text = text, Kind = ButtonKind.Ghost, UseMnemonic = false };
-            button.SetBounds(Px(x), Px(y), Px(w), Px(38));
+            button.SetBounds(Px(x), Px(y), Px(w), Px(Theme.ActionHeight));
             button.Click += delegate { action(); };
             Controls.Add(button);
             return button;
@@ -123,23 +119,24 @@ namespace Annex.App
             var page = Topics[topic];
             for (int i = 0; i < tabs.Length; i++) {
                 var tab = Topics[i];
-                tabs[i].Kind = i == topic ? ButtonKind.Secondary : ButtonKind.Ghost;
+                tabs[i].Kind = i == topic ? ButtonKind.Selected : ButtonKind.Ghost;
                 int count = tab.Items.Count(c => NeedsAttention(Result(c)));
                 tabs[i].Text = count == 0 ? tab.Name : tab.Name + " (" + count + ")";
             }
-            title.Text = page.Headline;
             hint.Text = topic switch {
-                0 when Result(Check.Viewer) is Finding.Ready => "Reconnect to refresh the picture. Your desktop stays signed in.",
-                0 => "Check Windows settings below, then attach from the main window.",
-                1 when Result(Check.Helper) is Finding.Ready => "If a taskbar shortcut fails, try Open app in the Annex toolbar.",
+                0 when Result(Check.Viewer) is Finding.Ready => "Frozen picture? Reconnect without signing out.",
+                0 => "Start the desktop from the main window after checking Windows settings.",
+                1 when Result(Check.Helper) is Finding.Ready => "If a shortcut fails, try Open app in the Annex toolbar.",
                 1 => "Check helper startup and the installation folder before trying again.",
-                _ => "Defaults can work well. Try one change at a time."
+                _ => "Try one change at a time to compare performance."
             };
             for (int i = 0; i < rows.Length; i++) {
                 var row = rows[i];
                 bool visible = i < page.Items.Length;
                 row.Name.Visible = row.Status.Visible = visible;
                 if (!visible) { row.Action.Visible = false; continue; }
+                int top = Px(58 + i * 38 + (page.Items.Length == 3 ? 6 + i * 12 : 0));
+                row.Name.Top = row.Status.Top = row.Action.Top = top;
                 Check key = page.Items[i];
                 Finding f = Result(key);
                 row.Name.Text = NameOf(key);
@@ -155,10 +152,26 @@ namespace Annex.App
                 row.Action.AccessibleName = row.Action.Text + " " + row.Name.Text;
                 row.Action.Visible = row.Action.Text.Length != 0;
                 row.Action.Enabled = !busy;
-                row.Action.Kind = key == Check.Viewer ? ButtonKind.Primary : ButtonKind.Secondary;
+                row.Action.Kind = f is Finding.Change change && !change.Optional ? ButtonKind.Primary : ButtonKind.Secondary;
             }
+            Invalidate();
             refresh.Enabled = !busy;
             copy.Enabled = !busy && results.Length > 0;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            var g = e.Graphics;
+            using var line = new Pen(HudPalette.Hairline);
+            g.DrawLine(line, Px(18), Px(50), ClientSize.Width - Px(18), Px(50));
+            g.DrawLine(line, Px(18), Px(237), ClientSize.Width - Px(18), Px(237));
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            for (int i = 0; i < Topics[topic].Items.Length; i++) {
+                var row = rows[i];
+                using var dot = new SolidBrush(row.Status.ForeColor);
+                g.FillEllipse(dot, Px(21), row.Name.Top + (row.Name.Height - Px(6)) / 2, Px(6), Px(6));
+            }
         }
 
         void Notice(string text, Color color)
@@ -240,7 +253,7 @@ namespace Annex.App
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            if (disposing) { body.Dispose(); heading.Dispose(); }
+            if (disposing) body.Dispose();
         }
     }
 }

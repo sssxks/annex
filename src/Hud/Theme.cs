@@ -227,7 +227,7 @@ namespace Annex.Hud
             var font = Enabled && kind is ButtonKind.Primary or ButtonKind.Selected ? GetPrimaryFont(Font) : Font;
             if (Glyph != HudGlyph.None) {
                 int icon = Theme.Px(14, scale), gap = Theme.Px(6, scale);
-                int label = TextRenderer.MeasureText(g, Text, font, Size.Empty, flags | TextFormatFlags.NoPadding).Width;
+                int label = TextRenderer.MeasureText(g, Text, font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
                 float left = Math.Max(4 * scale, (Width - label - icon - gap) / 2f);
                 HudIcons.Draw(g, Glyph, new RectangleF(left, (Height - icon) / 2f, icon, icon), text, false);
                 rect.X = left + icon + gap;
