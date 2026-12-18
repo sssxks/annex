@@ -239,6 +239,11 @@ public static class LauncherTests
                 form.Close();
             }
         });
+        check("Fullscreen fits either axis and centers odd gutters", delegate {
+            Test.Assert(LauncherWindow.FitViewport(new Size(3840, 2160), 1.6) == new Rectangle(192, 0, 3456, 2160), "16:10 stretched");
+            Test.Assert(LauncherWindow.FitViewport(new Size(1920, 1201), 16.0 / 9) == new Rectangle(0, 60, 1920, 1080), "letterbox misplaced");
+            Test.Assert(LauncherWindow.FitViewport(new Size(1920, 1080), 0.5) == new Rectangle(690, 0, 540, 1080), "portrait cropped");
+        });
         check("Takeover shield and Fullscreen toggle preserve HWNDs, bounds, and ViewOnly safety", delegate {
             using (var form = new LauncherWindow()) using (var viewer = new Panel()) {
                 form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual;
@@ -255,7 +260,7 @@ public static class LauncherTests
                 form.SetSession("Connected", true, true); form.SetInputMode(ViewerInputMode.Takeover);
 
                 form.ToggleFullscreen();
-                Test.Assert(form.IsFullscreen && form.Handle == formHwnd && viewer.Handle == viewerHwnd && viewer.ClientSize == form.ClientSize && form.InputMode == ViewerInputMode.Takeover && viewer.Enabled, "entering fullscreen broke HWND or Takeover");
+                Test.Assert(form.IsFullscreen && form.Handle == formHwnd && viewer.Handle == viewerHwnd && viewer.Bounds == LauncherWindow.FitViewport(form.ClientSize, 16.0 / 9) && form.InputMode == ViewerInputMode.Takeover && viewer.Enabled, "entering fullscreen broke HWND or Takeover");
                 form.ToggleFullscreen();
                 Test.Assert(!form.IsFullscreen && form.Handle == formHwnd && viewer.Handle == viewerHwnd && form.Bounds == initial && form.InputMode == ViewerInputMode.Takeover && viewer.Enabled, "exiting fullscreen broke HWND or bounds");
                 form.ParkToTray(); Test.Assert(form.InputMode == ViewerInputMode.Takeover && !viewer.Enabled, "ParkToTray did not suspend input");

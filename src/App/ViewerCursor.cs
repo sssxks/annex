@@ -82,7 +82,7 @@ namespace Annex.App
             window.FormClosing += delegate { Stop(); };
             window.InputModeChanged += allow => { if (!allow) Stop(); };
             window.Move += delegate { if (window.CameraLocked) Confine(); };
-            window.Resize += delegate { if (window.CameraLocked) Confine(); };
+            window.ViewportChanged += delegate { if (window.CameraLocked) Confine(); };
         }
 
         public void Stop(bool failed = false)

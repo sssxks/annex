@@ -141,6 +141,7 @@ namespace Annex.App
                 Margin = Padding.Empty,
                 Padding = Padding.Empty
             };
+            stage.ClientSizeChanged += delegate { LayoutViewer(); };
             stage.ResolutionClicked += delegate { OpenResolutionDropdown(fromStage: true); };
             stage.StageActionClicked += delegate {
                 ClosePopovers();
@@ -224,10 +225,7 @@ namespace Annex.App
             ResizeEnd += delegate { stage.EndResize(); resizingWindow = false; if (!IsDisposed && Visible) SyncHud(); };
             Resize += delegate {
                 EndFocus();
-                if (viewer != null && stage != null && viewer.Bounds != stage.ClientRectangle) {
-                    viewer.Bounds = stage.ClientRectangle;
-                    (viewer as RdpBox)?.SyncHostBounds(stage.ClientRectangle);
-                }
+                LayoutViewer();
                 SyncHud();
             };
             Activated += delegate {
@@ -525,6 +523,7 @@ namespace Annex.App
                 if (IsHandleCreated && !Theme.HighContrast) Win32.SetCornerPreference(Handle, true);
                 if (windowedBounds.Width >= MinimumSize.Width && windowedBounds.Height >= MinimumSize.Height) Bounds = windowedBounds;
             }
+            LayoutViewer();
             UpdateWindowChromeBorder();
             PulseHud(1600);
             UpdateActions();
@@ -599,6 +598,7 @@ namespace Annex.App
                     }
                 }
             }
+            LayoutViewer();
             UpdateActions();
             RefreshOpenResolutions();
         }
@@ -800,19 +800,36 @@ namespace Annex.App
             UpdateActions();
         }
 
+        internal static Rectangle FitViewport(Size area, double ratio)
+        {
+            int width = Math.Min(area.Width, (int)Math.Round(area.Height * ratio));
+            int height = Math.Min(area.Height, (int)Math.Round(area.Width / ratio));
+            return new Rectangle((area.Width - width) / 2, (area.Height - height) / 2, width, height);
+        }
+
+        public event Action ViewportChanged;
+
+        void LayoutViewer(bool force = false)
+        {
+            if (viewer == null || stage == null || viewer.IsDisposed) return;
+            Rectangle target = isFullscreen ? FitViewport(stage.ClientSize, aspectRatio) : stage.ClientRectangle;
+            if (target.Width <= 0 || target.Height <= 0 || (!force && viewer.Bounds == target)) return;
+            if (viewer is RdpBox box) box.SyncHostBounds(target);
+            else viewer.Bounds = target;
+            ViewportChanged?.Invoke();
+        }
+
         public void AttachViewer(Control control)
         {
             EndFocus();
             viewerRevealed = false;
             viewer = control;
-            viewer.Dock = DockStyle.Fill;
+            viewer.Dock = DockStyle.None;
             viewer.BackColor = Color.Black;
             viewer.Visible = false;
             ApplyViewerInputState();
             stage.Controls.Add(viewer);
-            // DockStyle.Fill skips invisible controls during initial layout, leaving AxHost at its
-            // 5080x5080 HIMETRIC default (~288x288 at 150% DPI) when EnsureOcx creates the handle.
-            if (stage.ClientRectangle.Width > 0 && stage.ClientRectangle.Height > 0) viewer.Bounds = stage.ClientRectangle;
+            LayoutViewer();
         }
 
         public void DetachViewer(Control control)
@@ -852,15 +869,13 @@ namespace Annex.App
             signingOut = false;
             stage.IsBooting = false;
             stage.StageTitle = stage.StageSubtitle = stage.ActionLabel = "";
-            Rectangle target = stage.ClientRectangle;
-            var box = viewer as RdpBox;
-            // Sync host/inner bounds while hidden so revealing never flashes a stale size or white erase.
-            if (target.Width > 0 && target.Height > 0) { viewer.Bounds = target; box?.SyncHostBounds(target); }
+            // Apply the viewport before and after ActiveX activation.
+            LayoutViewer(force: true);
             viewerRevealed = true;
             connecting = false;
             viewer.Visible = true;
             stage.PerformLayout();
-            if (stage.ClientRectangle.Width > 0 && stage.ClientRectangle.Height > 0) box?.SyncHostBounds(stage.ClientRectangle);
+            LayoutViewer(force: true);
             ApplyViewerInputState();
             viewer.BringToFront();
             PulseHud(2400);

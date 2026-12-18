@@ -110,7 +110,7 @@ namespace Annex.App
         public object EnsureOcx()
         {
             for (Control parent = Parent; parent != null; parent = parent.Parent) GC.KeepAlive(parent.Handle);
-            Rectangle target = Parent != null ? Parent.ClientRectangle : Bounds;
+            Rectangle target = Bounds;
             if (!IsHandleCreated) CreateHandle();
             object instance = GetOcx() ?? throw new InvalidOperationException("Windows did not create the Remote Desktop ActiveX control.");
             Win32.SetClassLongPtr(Handle, Win32.GCLP_HBRBACKGROUND, Win32.GetStockObject(Win32.BLACK_BRUSH));
@@ -141,7 +141,7 @@ namespace Annex.App
             if (child != IntPtr.Zero) Win32.SetWindowPos(child, IntPtr.Zero, 0, 0, width, height, flags);
         }
 
-        // Re-apply parent client bounds to both AxHost wrapper and inner ATL ActiveX child HWND so reveal fills stage.
+        // Re-apply the fitted viewport to both AxHost wrapper and inner ATL ActiveX child HWND so reveal fills stage.
         public void SyncHostBounds(Rectangle target)
         {
             if (target.Width <= 0 || target.Height <= 0) return;
@@ -153,7 +153,7 @@ namespace Annex.App
         public void RefreshSmartSizing()
         {
             if (!IsHandleCreated) return;
-            Rectangle target = Parent != null ? Parent.ClientRectangle : Bounds;
+            Rectangle target = Bounds;
             if (target.Width < 4 || target.Height < 4) return;
             PositionHostAndChild(target.X, target.Y, target.Width - 1, target.Height, Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | SWP_NOREDRAW);
             PositionHostAndChild(target.X, target.Y, target.Width, target.Height, Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
