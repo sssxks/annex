@@ -564,7 +564,7 @@ public static class LauncherTests
         check("Troubleshoot refreshes the live desktop before accepting reconnect", delegate {
             using (var root = Test.Temp("troubleshoot")) {
                 uint child = 7;
-                var model = new Troubleshooting(root, root.Root + @"\startup.lnk", root.Root + @"\installation.txt",
+                var model = new Troubleshooting(root, root.Root + @"\startup.lnk", @"Software\Annex.Tests\" + Guid.NewGuid().ToString("N"),
                     id => new AgentReply { Status = new HostSnapshot(HostState.Waiting, "PONG", 0) });
                 using (var panel = new TroubleshootWindow(model, () => child)) {
                     panel.StartPosition = FormStartPosition.Manual;

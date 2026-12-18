@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Annex.Core;
+using Microsoft.Win32;
 
 static class DesktopSetupTests
 {
@@ -37,7 +38,7 @@ static class DesktopSetupTests
                 Test.Assert(!report.Contains("private") && report.Contains("Unknown"), "report exposed local details");
             });
             check("Troubleshooting only probes a connected helper and refuses stale installation changes", delegate {
-                string path = Path.Combine(root, "record.txt");
+                string path = @"Software\Annex.Tests." + Guid.NewGuid().ToString("N");
                 int pings = 0;
                 var checks = new Troubleshooting(install, Path.Combine(root, "startup.lnk"), path, id => {
                     pings++;
@@ -57,11 +58,13 @@ static class DesktopSetupTests
                 Test.Assert(moved.Inspect(Check.Startup, 0) is Finding.Ready && checks.Inspect(Check.Startup, 0) is Finding.Change,
                     "repair did not update the shortcut target");
                 var missing = (Finding.Change)checks.Inspect(Check.Folder, 0);
-                Test.Assert(!File.Exists(path), "inspection modified installation");
-                File.WriteAllText(path, "changed");
-                Test.Assert(Test.Refused<InvalidOperationException>(() => checks.Apply(missing)) && File.ReadAllText(path) == "changed", "stale repair changed folder");
-                checks.Apply((Finding.Change)checks.Inspect(Check.Folder, 0));
-                Test.Assert(checks.Inspect(Check.Folder, 0) is Finding.Ready, "new installation not verified");
+                Test.Assert(InstallationIdentity.Load(path) == null, "inspection modified installation");
+                try {
+                    InstallationIdentity.Save(path, root);
+                    Test.Assert(Test.Refused<InvalidOperationException>(() => checks.Apply(missing)) && InstallationIdentity.Load(path) == root.Root, "stale repair changed folder");
+                    checks.Apply((Finding.Change)checks.Inspect(Check.Folder, 0));
+                    Test.Assert(checks.Inspect(Check.Folder, 0) is Finding.Ready, "new installation not verified");
+                } finally { Registry.CurrentUser.DeleteSubKey(path, false); }
             });
             check("desktop setup works without a streaming host and enables hardware graphics", delegate {
                 var actions = new Actions();
@@ -82,11 +85,16 @@ static class DesktopSetupTests
                 Test.Assert(Test.Refused<IOException>(() => DesktopSetup.Create(Path.Combine(root, "absent"))), "nonexistent install accepted");
             });
             check("installation record validates, canonicalizes, and compares folder paths", delegate {
-                string record = Path.Combine(root, "record", "installation.txt");
-                InstallationIdentity.Save(record, install + Path.DirectorySeparatorChar);
-                Test.Assert(InstallationIdentity.Load(record) == install, "installation path did not round trip");
-                File.WriteAllText(record, "not an absolute installation path");
-                Test.Assert(InstallationIdentity.Load(record) == null, "corrupt registration accepted");
+                string record = @"Software\Annex.Tests." + Guid.NewGuid().ToString("N");
+                try {
+                    InstallationIdentity.Save(record, install + Path.DirectorySeparatorChar);
+                    Test.Assert(InstallationIdentity.Load(record) == install, "installation path did not round trip");
+                    using (var key = Registry.CurrentUser.OpenSubKey(record))
+                        Test.Assert((string)key.GetValue("UninstallString") == "\"" + Path.Combine(install, "Annex.exe") + "\" --uninstall", "unsafe uninstall command");
+                    Test.Assert(Test.Refused<IOException>(() => InstallationIdentity.Remove(record, root)), "removed different install");
+                    InstallationIdentity.Remove(record, install);
+                    Test.Assert(InstallationIdentity.Load(record) == null, "registration not removed");
+                } finally { Registry.CurrentUser.DeleteSubKey(record, false); }
                 Test.Assert(InstallationIdentity.SameRoot(install, install.ToUpperInvariant() + Path.DirectorySeparatorChar), "casing/slash broke equality");
                 Test.Assert(!InstallationIdentity.SameRoot(install, Path.Combine(root, "other")) && !InstallationIdentity.SameRoot(install, "relative"), "wrong folder accepted");
             });
@@ -100,31 +108,29 @@ static class DesktopSetupTests
                 Test.Assert(Test.Refused<IOException>(() => SunshineInstaller.Install(install, null, null, default).GetAwaiter().GetResult())
                     && File.ReadAllText(exe) == "existing", "existing host modified");
             });
-            check("Restore validates the whole snapshot before changing Windows and removes originally absent values", delegate {
+            check("Setup records originals once and restores only owned, unchanged settings", delegate {
+                var snapshot = new SetupSnapshot();
+                var current = new Dictionary<Check, int?> { [Check.FrameInterval] = null, [Check.RemoteDesktop] = 1, [Check.Background] = 3 };
+                bool sessions = false;
+                foreach (var check in new[] { Check.FrameInterval, Check.RemoteDesktop, Check.Background, Check.Sessions })
+                    WindowsSettings.Capture(snapshot, check, c => current[c], () => sessions);
+                string digest = WindowsSettings.MachineDigest(snapshot);
+                current[Check.FrameInterval] = 8;
+                current[Check.RemoteDesktop] = 0;
+                current[Check.Background] = 7;
+                sessions = true;
+                WindowsSettings.Capture(snapshot, Check.FrameInterval, c => current[c], () => sessions);
                 int writes = 0;
-                bool sessions = true;
-                void Write(string key, string name, int? value) {
-                    writes++;
-                    if (name == "DWMFRAMEINTERVAL") Test.Assert(!value.HasValue, "missing value became zero");
-                }
-                Test.Assert(Test.Refused<InvalidDataException>(() => SetupState.RestoreValues("{\"ChildSessions\":false}", Write, v => sessions = v))
-                    && writes == 0 && sessions, "partial snapshot changed settings");
-                SetupState.RestoreValues("{\"ChildSessions\":false,\"fDenyTSConnections\":1,\"DWMFRAMEINTERVAL\":null,\"SuppressWhenMinimized\":2,\"bEnumerateHWBeforeSW\":0}", Write, v => sessions = v);
-                Test.Assert(writes == 4 && !sessions, "restore did not apply all original settings");
-            });
-            check("setup state records each original value once and keeps earlier ones", delegate {
-                string path = Path.Combine(root, "setup-state.json");
-                File.WriteAllText(path, "{\"fDenyTSConnections\":1,\"RemoteDesktopRulesEnabled\":[\"RemoteDesktop-UserMode-In-TCP\"]}");
-                SetupState.RecordMissing(path, new Dictionary<string, Func<object>>(StringComparer.Ordinal) {
-                    { "fDenyTSConnections", () => 0 }, { "bEnumerateHWBeforeSW", () => null }, { "ChildSessions", () => false }
-                });
-                var state = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(File.ReadAllText(path));
-                Test.Assert((int)state["fDenyTSConnections"] == 1, "original value overwritten");
-                Test.Assert(state.ContainsKey("bEnumerateHWBeforeSW") && state["bEnumerateHWBeforeSW"] == null, "absent original not recorded");
-                Test.Assert((bool)state["ChildSessions"] == false && state.ContainsKey("RemoteDesktopRulesEnabled"), "values lost");
-                File.Delete(path);
-                SetupState.RecordMissing(path, new Dictionary<string, Func<object>>(StringComparer.Ordinal) { { "DWMFRAMEINTERVAL", () => 15 } });
-                Test.Assert(File.ReadAllText(path).Contains("\"DWMFRAMEINTERVAL\":15"), "first Setup / repair recorded nothing");
+                void Restore() => WindowsSettings.RestoreValues(snapshot, c => current[c], (c, v) => { current[c] = v; writes++; }, () => sessions, v => sessions = v);
+                Restore();
+                Restore();
+                Test.Assert(writes == 2 && !sessions && current[Check.FrameInterval] == null && current[Check.RemoteDesktop] == 1 && current[Check.Background] == 7, "restore lost a later edit or original");
+                snapshot.Background = null;
+                Test.Assert(digest != null && digest == WindowsSettings.MachineDigest(snapshot), "user edit broke machine verification");
+                snapshot.RemoteDesktop = new SettingSnapshot<int?>(9, 0);
+                Test.Assert(digest != WindowsSettings.MachineDigest(snapshot), "modified machine setting went undetected");
+                snapshot.Graphics = new SettingSnapshot<int?>(0, 123);
+                Test.Assert(Test.Refused<InvalidDataException>(Restore) && writes == 2, "invalid target accepted");
             });
         }
     }

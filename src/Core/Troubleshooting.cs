@@ -75,7 +75,7 @@ namespace Annex.Core
                     case Check.Startup:
                         return Startup();
                     case Check.Folder:
-                        string path = ReadSmallFile(record);
+                        string path = InstallationIdentity.Load(record);
                         return InstallationIdentity.SameRoot(root, path) ? (Finding)new Finding.Ready(check, "Matches")
                             : new Finding.Change(check, path == null ? "Not recorded" : "Different folder", path);
                     case Check.Sessions:
@@ -86,19 +86,10 @@ namespace Annex.Core
                             ? (Finding)new Finding.Issue(check, "Restricted", "Windows restricts the remote display driver. Copy diagnostics before changing driver settings.")
                             : new Finding.Ready(check, "No restriction");
                     default:
-                        var setting = Setting(check);
+                        var setting = WindowsSettings.Setting(check);
                         return Evaluate(check, Registry.GetValue(setting.Path, setting.Name, null));
                 }
             } catch (Exception ex) { return new Finding.Unknown(check, ex.Message); }
-        }
-
-        static string ReadSmallFile(string path)
-        {
-            try {
-                if (new FileInfo(path).Length > 32768) throw new IOException("Unexpected file size. Review this file manually.");
-                return File.ReadAllText(path).Trim();
-            } catch (FileNotFoundException) { return null; }
-            catch (DirectoryNotFoundException) { return null; }
         }
 
         Finding Startup()
@@ -108,17 +99,9 @@ namespace Annex.Core
                 : new Finding.Change(Check.Startup, "Missing", null);
         }
 
-        static (string Path, string Name, int Target, string Key) Setting(Check check) => check switch {
-            Check.RemoteDesktop => (DesktopSetup.TerminalServerKey, "fDenyTSConnections", 0, "fDenyTSConnections"),
-            Check.Graphics => (HardwareGraphics.PolicyKey, HardwareGraphics.ValueName, 1, HardwareGraphics.ValueName),
-            Check.FrameInterval => (DesktopSetup.WinStationsKey, "DWMFRAMEINTERVAL", 8, "DWMFRAMEINTERVAL"),
-            Check.Background => (DesktopSetup.ClientKey, "RemoteDesktop_SuppressWhenMinimized", 2, "SuppressWhenMinimized"),
-            _ => throw new ArgumentOutOfRangeException(nameof(check))
-        };
-
         internal static Finding Evaluate(Check check, object value)
         {
-            var setting = Setting(check);
+            var setting = WindowsSettings.Setting(check);
             if (value != null && !(value is int)) return new Finding.Unknown(check, "Unexpected registry type. No changes made.");
             string actual = value == null ? "Default" : ((int)value).ToString(CultureInfo.InvariantCulture);
             if (value is int number && number == setting.Target)
@@ -142,23 +125,15 @@ namespace Annex.Core
         {
             Check check = change.Check;
             Current(check, change.Expected);
-            if (check == Check.GameInput) {
+            if (change.Admin) {
                 Start(Path.Combine(root, "Annex.exe"), new[] { "-repair", check.ToString(), change.Expected, Win32.CurrentUserSid.Value }, true);
             } else if (check == Check.Folder) {
                 InstallationIdentity.Save(record, root);
             } else if (check == Check.Startup) {
                 HelperShortcut.Register(startup, root);
             } else {
-                string key = check == Check.Sessions ? "ChildSessions" : Setting(check).Key;
-                var state = Path.Combine(root, "setup-state.json");
-                var original = SetupState.NativeOriginals()[key];
-                FileLock.WithLock(state, () => SetupState.RecordMissing(state, new Dictionary<string, Func<object>>(StringComparer.Ordinal) { [key] = original }));
-                if (change.Admin) {
-                    Start(Path.Combine(root, "Annex.exe"), new[] { "-repair", check.ToString(), change.Expected, Win32.CurrentUserSid.Value }, true);
-                } else {
-                    Current(check, change.Expected);
-                    WriteSetting(check);
-                }
+                WindowsSettings.Record(root, check);
+                WindowsSettings.Write(check, WindowsSettings.Setting(check).Target);
             }
             if (!(Inspect(check, 0) is Finding.Ready)) throw new IOException("The new value could not be verified. Check Windows policy and try again.");
         }
@@ -174,12 +149,6 @@ namespace Annex.Core
             }
         }
 
-        static void WriteSetting(Check check)
-        {
-            var setting = Setting(check);
-            Registry.SetValue(setting.Path, setting.Name, setting.Target, RegistryValueKind.DWord);
-        }
-
         public static int Elevated(string root, string[] args)
         {
             try {
@@ -192,8 +161,9 @@ namespace Annex.Core
                     }
                     var diagnostics = new Troubleshooting(root, new AgentClient(root));
                     if (!diagnostics.Current(check, args[2]).Admin) return 2;
+                    WindowsSettings.Record(root, check);
                     if (check == Check.Sessions) return Win32.EnableChildSessions() ? 0 : 1;
-                    WriteSetting(check);
+                    WindowsSettings.Write(check, WindowsSettings.Setting(check).Target);
                     return 0;
                 }
             } catch (Exception ex) { AppLog.Write("repair failed: " + ex.Message); return 1; }
