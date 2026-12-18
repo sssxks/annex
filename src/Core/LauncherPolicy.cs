@@ -214,7 +214,7 @@ namespace Annex.Core
             string url = SettingsUrl(status);
             if (url == null)
                 return ("Start the Annex desktop and " + hostName + " first, or wait for startup to finish. Resolve any setup or helper error shown above.\n\nPairing uses a browser on your normal desktop; a browser inside the Annex desktop is not required.").Replace("\n", Environment.NewLine);
-            string address = ClientAddress.Format(computerName, status.BasePort);
+            string address = computerName == null ? "the address shown under Streaming host" : ClientAddress.Format(computerName, status.BasePort);
             return ("1. Open " + url + " in a browser on your normal desktop. No browser is needed inside the Annex desktop.\n\n" +
                 "2. First time only: accept Sunshine's local certificate and create a Sunshine login. It is separate from your Windows password.\n\n" +
                 "3. In Moonlight on your phone, tablet or TV, add " + address + ". If the name does not resolve, use this PC's LAN IP. Moonlight then shows a PIN.\n\n" +

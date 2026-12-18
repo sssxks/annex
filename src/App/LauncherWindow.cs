@@ -437,7 +437,7 @@ namespace Annex.App
 
         void CopyClientAddress(bool showSuccessToast = true)
         {
-            if (!HostConfiguration.IsValidPort(host.BasePort)) return;
+            if (!copyAddress.Enabled) return;
             try {
                 Clipboard.SetText(address.Text);
                 streamPopover.FlashCopied();
@@ -624,8 +624,8 @@ namespace Annex.App
                 _ => (connected ? "Ready" : "Offline", Theme.Faint)
             };
             bool validPort = HostConfiguration.IsValidPort(host.BasePort);
-            string addrDisplay = validPort ? ClientAddress.Format(selectedAddress.Host, host.BasePort) : "Port assigned on start";
-            bool copyOk = connected && !ending && host.State == HostState.Running && validPort;
+            string addrDisplay = !validPort ? "Port assigned on start" : ResolvingAddress ? "Finding addresses..."
+                : ClientAddress.Format(selectedAddress.Host, host.BasePort);
             bool webOk = connected && !busy && !ending && LauncherPolicy.SettingsUrl(host) != null;
 
             (string primaryLabel, bool primaryOk) = host.State switch {
@@ -637,7 +637,7 @@ namespace Annex.App
             };
             int webPort = validPort && host.BasePort < 65535 ? host.BasePort + 1 : 0;
             streamPopover.Configure(statusWord, statusColor, SelectedProfileLabel(), localOnlyHost,
-                addrDisplay, copyOk, primaryLabel, primaryOk, host.State == HostState.Running, webOk, webPort);
+                addrDisplay, copyAddress.Enabled, primaryLabel, primaryOk, host.State == HostState.Running, webOk, webPort);
         }
 
         ResolutionPreset ActiveResolution => ResolutionPresets.FindActive(resolutionOptions, desktopWidth, desktopHeight, desktopScale);
@@ -660,7 +660,7 @@ namespace Annex.App
             startHost.Enabled = showHost && hasSelection && !busy && !ending && LauncherPolicy.CanStartHost(host, connected);
             settings.Visible = showHost && host.State == HostState.Running;
             settings.Enabled = showHost && connected && !busy && !ending && LauncherPolicy.SettingsUrl(host) != null;
-            copyAddress.Enabled = showHost && connected && !ending && host.State == HostState.Running && HostConfiguration.IsValidPort(host.BasePort);
+            copyAddress.Enabled = !ResolvingAddress && showHost && connected && !ending && host.State == HostState.Running && HostConfiguration.IsValidPort(host.BasePort);
             copySettings.Enabled = showHost && connected && !ending && LauncherPolicy.SettingsUrl(host) != null;
 
             bool hostRunning = showHost && host.State == HostState.Running;
@@ -750,10 +750,10 @@ namespace Annex.App
                 HostState.Unknown => "Status unknown",
                 _ => "Waiting for desktop"
             };
-            address.Text = value.State == HostState.Running && HostConfiguration.IsValidPort(value.BasePort)
+            address.Text = ResolvingAddress ? "" : value.State == HostState.Running && HostConfiguration.IsValidPort(value.BasePort)
                 ? ClientAddress.Format(selectedAddress.Host, value.BasePort) : "Available when host is running";
             settingsAddress.Text = LauncherPolicy.SettingsUrl(value) ?? "Available when host is running";
-            pairingHelp.Text = LauncherPolicy.PairingInstructions(selectedAddress.Host, value, hostName == "No host" ? "Sunshine" : hostName);
+            pairingHelp.Text = LauncherPolicy.PairingInstructions(ResolvingAddress ? null : selectedAddress.Host, value, hostName == "No host" ? "Sunshine" : hostName);
             UpdateActions();
         }
 

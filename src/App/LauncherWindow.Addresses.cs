@@ -15,7 +15,9 @@ namespace Annex.App
         readonly List<ClientAddress> candidates = new List<ClientAddress> { ClientAddress.Computer };
         ClientAddress selectedAddress = ClientAddress.Computer;
         string addressKey, customHost, singBoxUrl, discoveryError;
-        bool watchingNetwork, refreshing;
+        bool watchingNetwork, refreshing, haveSnapshot;
+        bool ResolvingAddress => refreshing && !haveSnapshot &&
+            !(selectedAddress.Key == addressKey && (addressKey == "computer" || addressKey == "custom"));
         long lastDiscovery = -30000;
         public event Action<ClientAddress> AddressSelected;
 
@@ -73,12 +75,14 @@ namespace Annex.App
             if (refreshing || hudClock.ElapsedMilliseconds - lastDiscovery < 30000) return;
             refreshing = true;
             lastDiscovery = hudClock.ElapsedMilliseconds;
+            if (ResolvingAddress) SetHost(host);
             string url = singBoxUrl;
             var results = await Task.WhenAll(Query("LAN", ClientAddress.Lan), Query("Tailscale", ClientAddress.Tailscale),
                 Query("sing-box", () => SingBoxAddresses.Read(url)));
             refreshing = false;
             if (IsDisposed || Disposing) return;
             if (lastDiscovery < 0) { RefreshAddresses(); return; }
+            haveSnapshot = true;
             candidates.Clear();
             candidates.AddRange(results.SelectMany(r => r.Items));
             candidates.Add(ClientAddress.Computer);
@@ -115,9 +119,10 @@ namespace Annex.App
         void ShowAddressMenu()
         {
             var items = new List<DropdownEntry>();
+            if (ResolvingAddress) items.Add(new DropdownEntry { Label = "Finding addresses...", Enabled = false });
             foreach (var choice in candidates) {
                 items.Add(new DropdownEntry {
-                    Label = choice.Host, Meta = choice.Label, Checked = choice == selectedAddress,
+                    Label = choice.Host, Meta = choice.Label, Checked = !ResolvingAddress && choice == selectedAddress,
                     OnClick = () => ChooseAddress(choice)
                 });
             }

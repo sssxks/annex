@@ -183,7 +183,9 @@ public static class LauncherTests
                 Test.Assert(form.MinimumSize.Width >= (int)Math.Round(384 * s) && form.MinimumSize.Height >= (int)Math.Round(216 * s) && form.ClientSize.Width >= form.MinimumSize.Width, "DPI minimum size wrong");
                 form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Location = new Point(-20000, -20000);
                 form.Show(); Application.DoEvents();
-                FindButton(form, "Streaming host").PerformClick(); Application.DoEvents();
+                FindButton(form, "Streaming host").PerformClick();
+                Test.Assert(!FindButton(form, "Copy address").Enabled && FindField(form, "Client pairing address").Text == "", "temporary computer name was copyable");
+                Application.DoEvents();
                 FindButton(form, "Show pairing steps").PerformClick(); Application.DoEvents();
                 Test.Assert(steps.Visible && steps.Height >= 100 && steps.Height <= 320, "steps height wrong: " + steps.Height);
                 var workspace = form.Controls.Find("DesktopWorkspace", true)[0];

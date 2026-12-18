@@ -35,6 +35,7 @@ namespace Annex.Hud
             string clientAddr, bool copyEnabled, string primaryLabel, bool primaryEnabled, bool isRunning, bool webEnabled, int webUiPort)
         {
             stateWord = statusWord; stateColor = statusColor; selectedLabel = selectedProfileLabel; localOnly = isLocalOnly;
+            if (addressValue != clientAddr) { copyFlashed = false; copyFlashTimer.Stop(); }
             addressValue = clientAddr; canCopyAddress = copyEnabled; actionText = primaryLabel; actionEnabled = primaryEnabled;
             actionRunning = isRunning; canOpenWeb = webEnabled; webPort = webUiPort;
             RepaintLayered();
