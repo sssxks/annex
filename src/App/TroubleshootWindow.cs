@@ -163,9 +163,6 @@ namespace Annex.App
         {
             base.OnPaint(e);
             var g = e.Graphics;
-            using var line = new Pen(HudPalette.Hairline);
-            g.DrawLine(line, Px(18), Px(50), ClientSize.Width - Px(18), Px(50));
-            g.DrawLine(line, Px(18), Px(237), ClientSize.Width - Px(18), Px(237));
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             for (int i = 0; i < Topics[topic].Items.Length; i++) {
                 var row = rows[i];
