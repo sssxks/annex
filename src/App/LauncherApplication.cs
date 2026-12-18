@@ -139,7 +139,18 @@ namespace Annex.App
             window.EndSessionRequested += delegate { EndSession(); };
             window.MinimizeRequested += delegate { MinimizeToTray(); };
             window.Resize += delegate { if (window.WindowState == FormWindowState.Minimized) { window.WindowState = FormWindowState.Normal; MinimizeToTray(); } };
+            long exitDeadline = 0;
+            bool WaitingForDisconnect() => clock.ElapsedMilliseconds < exitDeadline && State() != 0;
             window.FormClosing += (s, e) => {
+                if (phase.Kind == PhaseKind.Exiting) {
+                    if (e.CloseReason == CloseReason.UserClosing && WaitingForDisconnect()) {
+                        e.Cancel = true;
+                        return;
+                    }
+                    watch.Stop();
+                    DisposeRdp();
+                    return;
+                }
                 if (!phase.IsEnding && e.CloseReason == CloseReason.UserClosing && !explicitExit && !detachExit && (State() != 0 || ActiveChild != 0 || HasOrphanChild())) {
                     if (window.ParkedInTray) window.RestoreFromTray();
                     if (!RunModal(() => AnnexDialog.Ask(window, "Close Annex and end desktop?", "This signs out the Annex desktop and closes its apps. Unsaved changes will be lost. To keep the desktop running, minimize Annex to the tray.", "End desktop & exit", "Cancel", true))) {
@@ -147,15 +158,26 @@ namespace Annex.App
                         return;
                     }
                 }
+                bool logoffPending = phase is SessionPhase.SigningOut;
                 phase = SessionPhase.Exiting;
                 requests.Close(); rpc.ClearPending(); timer.Stop(); watch.Stop(); tray.Visible = false;
                 // Keep the last periodic backdrop. PrintWindow synchronizes with the compositor
                 // and can stall the desktop just as the viewer is being hidden.
                 try { window.HideHudForExit(); window.Hide(); } catch { }
-                int loggedOff = 0;
                 if (detachExit) AppLog.Write("detaching viewer without signing out child session");
-                else try { loggedOff = Program.LogoffAllUserChildSessions(false); } catch (Exception ex) { AppLog.Write("exit cleanup: " + ex.Message); }
-                if (loggedOff == 0) try { if (State() != 0) ocx.Disconnect(); } catch { }
+                else if (!logoffPending) {
+                    try { logoffPending = Program.LogoffAllUserChildSessions(false) > 0; }
+                    catch (Exception ex) { AppLog.Write("exit cleanup: " + ex.Message); }
+                }
+                // Keep the ActiveX client pumping messages until Windows disconnects it.
+                // Disposing a live client during logoff can stall other GPU applications.
+                if (logoffPending && e.CloseReason == CloseReason.UserClosing && State() != 0) {
+                    exitDeadline = clock.ElapsedMilliseconds + 15000;
+                    e.Cancel = true;
+                    watch.Start();
+                    return;
+                }
+                if (!logoffPending) try { if (State() != 0) ocx.Disconnect(); } catch { }
                 DisposeRdp();
             };
             window.Shown += delegate {
@@ -164,6 +186,10 @@ namespace Annex.App
                     window.BeginInvoke(new Action(Connect));
             };
             watch.Tick += delegate {
+                if (phase.Kind == PhaseKind.Exiting) {
+                    if (!WaitingForDisconnect()) window.Close();
+                    return;
+                }
                 if (!phase.IsEnding && modalDepth == 0 && detachSignal.WaitOne(0)) {
                     detachExit = true;
                     if (!window.IsDisposed) window.Close();
