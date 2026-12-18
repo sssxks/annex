@@ -189,6 +189,9 @@ namespace Annex.App
             if (File.Exists(ConfigStore.FilePath(root))) displayConfig.Reload();
             DisplaySettings initialDisplay = displayConfig.Current.Display;
             window.SetResolutionOptions(displayConfig.Current.Presets);
+            window.SetAddressConfig(displayConfig.Current);
+            window.AddressSelected += choice => ConfigStore.SetAddress(root, choice);
+            displayConfig.AddressChanged += window.SetAddressConfig;
             window.SetDisplayResolution(initialDisplay.Width, initialDisplay.Height, initialDisplay.Scale);
             displayConfig.PresetsChanged += window.SetResolutionOptions;
             displayConfig.DisplayChanged += ApplyDisplay;

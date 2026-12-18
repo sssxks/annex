@@ -21,11 +21,11 @@ namespace Annex.App
         void SetActiveAlt(IntPtr hwnd);
     }
 
-    sealed class LauncherWindow : Form
+    sealed partial class LauncherWindow : Form
     {
         sealed class HostEntry { public string Id, Label, ShortName; }
         enum ActivePopover { None, Apps, Stream, More }
-        enum DropdownOwner { None, Host, Resolution, StageResolution }
+        enum DropdownOwner { None, Host, Address, Resolution, StageResolution }
 
         const int PopoverAnimMs = 135, NoticeEnterMs = 120, NoticeExitMs = 200;
 
@@ -170,6 +170,7 @@ namespace Annex.App
             appsPopover.BrowseAllClicked += delegate { ClosePopovers(); Raise(OpenAppRequested); };
 
             streamPopover = new StreamPopoverForm(darkTip);
+            streamPopover.AddressMenuClicked += delegate { ToggleAddressMenu(); };
             streamPopover.SelectorClicked += delegate { ToggleHostDropdown(); };
             streamPopover.CopyAddressClicked += delegate { CopyClientAddress(false); };
             streamPopover.PrimaryActionClicked += delegate { OnHostPrimaryAction(); };
@@ -348,6 +349,7 @@ namespace Annex.App
                 if (popoverAnimating) frames.Request();
                 popoverOpenAtMs = hudClock.ElapsedMilliseconds - (popoverAnimating ? 0 : PopoverAnimMs);
                 if (activePopover == ActivePopover.Apps) Raise(QuickAppsRequested);
+                if (activePopover == ActivePopover.Stream) RefreshAddresses();
             }
             UpdateActions();
             SyncHud();
@@ -622,7 +624,7 @@ namespace Annex.App
                 _ => (connected ? "Ready" : "Offline", Theme.Faint)
             };
             bool validPort = HostConfiguration.IsValidPort(host.BasePort);
-            string addrDisplay = validPort ? (Environment.MachineName.ToLowerInvariant() + ":" + host.BasePort) : "Port assigned on start";
+            string addrDisplay = validPort ? ClientAddress.Format(selectedAddress.Host, host.BasePort) : "Port assigned on start";
             bool copyOk = connected && !ending && host.State == HostState.Running && validPort;
             bool webOk = connected && !busy && !ending && LauncherPolicy.SettingsUrl(host) != null;
 
@@ -749,9 +751,9 @@ namespace Annex.App
                 _ => "Waiting for desktop"
             };
             address.Text = value.State == HostState.Running && HostConfiguration.IsValidPort(value.BasePort)
-                ? Environment.MachineName + ":" + value.BasePort : "Available when host is running";
+                ? ClientAddress.Format(selectedAddress.Host, value.BasePort) : "Available when host is running";
             settingsAddress.Text = LauncherPolicy.SettingsUrl(value) ?? "Available when host is running";
-            pairingHelp.Text = LauncherPolicy.PairingInstructions(Environment.MachineName, value, hostName == "No host" ? "Sunshine" : hostName);
+            pairingHelp.Text = LauncherPolicy.PairingInstructions(selectedAddress.Host, value, hostName == "No host" ? "Sunshine" : hostName);
             UpdateActions();
         }
 
@@ -988,6 +990,7 @@ namespace Annex.App
                 if (!insidePop) ClosePopovers();
                 else if (floatingDropdown.IsOpen && !insideDropdown && !onStageResolution) {
                     bool onTrigger = (dropdownOwner == DropdownOwner.Host && streamPopover.SelectorBoundsScreen().Contains(pt))
+                        || (dropdownOwner == DropdownOwner.Address && streamPopover.AddressBoundsScreen().Contains(pt))
                         || (dropdownOwner == DropdownOwner.Resolution && morePopover.ResolutionRowBoundsScreen().Contains(pt));
                     if (!onTrigger) CloseDropdown();
                 }
@@ -1281,6 +1284,7 @@ namespace Annex.App
         {
             if (disposing) {
                 EndFocus();
+                StopAddressRefresh();
                 hudTimer.Dispose();
                 darkTip.Dispose();
                 foreach (HudForm overlay in overlays) overlay.Dispose();

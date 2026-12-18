@@ -120,6 +120,27 @@ namespace Annex.Hud
             using (var form = BuildPairing(title, instructions)) form.ShowDialog(owner);
         }
 
+        public static string PromptAddress(IWin32Window owner, string initial, Func<string, bool> valid)
+        {
+            using Form form = Theme.CreateDialog("Client address", new Font("Segoe UI", 10f));
+            float s = Theme.Scale(form);
+            int pad = Theme.Px(22, s), right = pad + Theme.Px(360, s);
+            var label = new Label { Text = "Hostname or IP address without a port", ForeColor = Theme.Text, AutoSize = true, Left = pad, Top = pad };
+            var field = new TextBox { Text = initial, MaxLength = 253, AccessibleName = "Hostname or IP address",
+                Left = pad, Width = right - pad, BackColor = HudPalette.AppBg, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle };
+            form.Controls.AddRange(new Control[] { label, field });
+            field.Top = label.Bottom + Theme.Px(10, s);
+            var ok = MakeButton("Use address", ButtonKind.Primary, DialogResult.OK, s);
+            var cancel = MakeButton("Cancel", ButtonKind.Secondary, DialogResult.Cancel, s);
+            LayoutButtonRow(form, pad, ref right, field.Bottom + pad, s, cancel, ok);
+            form.CancelButton = cancel;
+            form.AcceptButton = ok;
+            field.TextChanged += delegate { ok.Enabled = valid(field.Text.Trim()); };
+            ok.Enabled = valid(field.Text.Trim());
+            form.Shown += delegate { field.Focus(); field.SelectAll(); };
+            return form.ShowDialog(owner) == DialogResult.OK ? field.Text.Trim() : null;
+        }
+
         public static CustomResolutionResult PromptResolution(IWin32Window owner, int initialWidth, int initialHeight, Func<int, int, string> formatRatio)
         {
             using (var form = BuildCustomResolution(initialWidth, initialHeight, formatRatio, out Func<CustomResolutionResult> read))

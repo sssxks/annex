@@ -21,7 +21,7 @@ namespace Annex.Hud
 
         protected override Padding ShadowPad => new Padding(32, 22, 32, 42);
         protected override HudTip SharedTip => tip;
-        public event EventHandler SelectorClicked, CopyAddressClicked, PrimaryActionClicked, OpenWebClicked;
+        public event EventHandler SelectorClicked, AddressMenuClicked, CopyAddressClicked, PrimaryActionClicked, OpenWebClicked;
 
         public StreamPopoverForm(HudTip sharedTip)
         {
@@ -42,6 +42,9 @@ namespace Annex.Hud
 
         public void FlashCopied() { copyFlashed = true; copyFlashTimer.Stop(); copyFlashTimer.Start(); RepaintLayered(); }
         public Size DesiredSize(float scale) => new Size(Theme.Px(282, scale), Theme.Px(localOnly ? 80 : 150, scale));
+
+        public Rectangle AddressBoundsScreen() => new Rectangle(LogicalToScreen(new PointF(12f, 74f)),
+            new Size(Theme.Px(258, OverlayScale), Theme.Px(28, OverlayScale)));
 
         public Rectangle SelectorBoundsScreen()
         {
@@ -80,8 +83,10 @@ namespace Annex.Hud
                 using (var kfill = new SolidBrush(copyHot && !Theme.HighContrast ? Color.FromArgb(22, 26, 36) : HudPalette.AppBg)) g.FillPath(kfill, kpath);
                 if (copyHot) using (var kpen = new Pen(HudPalette.Hairline, 1f)) g.DrawPath(kpen, kpath);
             }
-            DrawText(addressValue, HudFontStyle.Mono, 11.5f, canCopyAddress ? Theme.Text : Theme.Faint, new RectangleF(kvRect.X + 9f, kvRect.Y, kvRect.Width - 36f, kvRect.Height), StringAlignment.Near, true);
+            DrawText(addressValue, HudFontStyle.Mono, 11.5f, canCopyAddress ? Theme.Text : Theme.Faint, new RectangleF(kvRect.X + 9f, kvRect.Y, kvRect.Width - 62f, kvRect.Height), StringAlignment.Near, true);
 
+            HudIcons.Draw(g, HudGlyph.ChevronDown, new RectangleF(kvRect.Right - 46f, kvRect.Y + 8f, 12f, 12f),
+                HoverIndex == 4 ? Theme.Accent : Theme.Muted, false);
             copyRect = new RectangleF(kvRect.Right - 26f, kvRect.Y + 2f, 24f, 24f);
             if (copyHot)
                 using (var cpath = Theme.Rounded(copyRect, 5f))
@@ -120,6 +125,7 @@ namespace Annex.Hud
         {
             if (selectRect.Contains(pt)) return 0;
             if (!localOnly) {
+                if (kvRect.Contains(pt) && pt.X >= kvRect.Right - 54f && pt.X < kvRect.Right - 26f) return 4;
                 if (kvRect.Contains(pt) && canCopyAddress) return 1;
                 if (actionRect.Contains(pt) && actionEnabled) return 2;
                 if (webRect.Contains(pt) && canOpenWeb) return 3;
@@ -130,6 +136,7 @@ namespace Annex.Hud
         protected override void OnHoverChanged(int p)
         {
             if (p == 1) tip.ShowFor(LogicalToScreen(new PointF(kvRect.X + kvRect.Width / 2f, kvRect.Y)), copyFlashed ? "Copied" : "Copy client address", null, false, false, OverlayScale);
+            else if (p == 4) tip.ShowFor(LogicalToScreen(new PointF(kvRect.Right - 40f, kvRect.Y)), "Choose client address", null, false, false, OverlayScale);
             else if (p == 3) tip.ShowFor(LogicalToScreen(new PointF(webRect.Right, webRect.Y)), webPort > 0 ? ("Open Web UI (" + webPort + ")") : "Open Web UI", null, false, true, OverlayScale);
             else tip.HideTip(grace: true);
         }
@@ -138,6 +145,7 @@ namespace Annex.Hud
         {
             RepaintLayered();
             if (fire == 0) SelectorClicked?.Invoke(this, EventArgs.Empty);
+            else if (fire == 4) AddressMenuClicked?.Invoke(this, EventArgs.Empty);
             else if (fire == 1) CopyAddressClicked?.Invoke(this, EventArgs.Empty);
             else if (fire == 2) PrimaryActionClicked?.Invoke(this, EventArgs.Empty);
             else if (fire == 3) OpenWebClicked?.Invoke(this, EventArgs.Empty);
