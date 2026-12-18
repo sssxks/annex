@@ -139,9 +139,9 @@ namespace Annex.Core
         readonly Func<uint> getChildSession;
         readonly Action<uint> logoff;
         public ChildSessionController(Func<uint> getChildSession, Action<uint> logoff) { this.getChildSession = getChildSession; this.logoff = logoff; }
-        public void EndSession(uint currentSession, uint consoleSession) => EndConfirmedSession(getChildSession(), currentSession, consoleSession);
+        public void Shutdown(uint currentSession, uint consoleSession) => ShutdownConfirmed(getChildSession(), currentSession, consoleSession);
 
-        public void EndConfirmedSession(uint approvedChild, uint currentSession, uint consoleSession)
+        public void ShutdownConfirmed(uint approvedChild, uint currentSession, uint consoleSession)
         {
             uint child = getChildSession();
             if (child != approvedChild) throw new InvalidOperationException("The Annex desktop changed after confirmation. Review it before signing out.");
@@ -188,10 +188,10 @@ namespace Annex.Core
         {
             if (localOnly) return localOnlySnapshot;
             if (newChild == 0) return oldChild == 0 ? previous : new HostSnapshot(HostState.Waiting, "Start the Annex desktop to check or start its streaming host.", 0);
-            return oldChild != newChild ? new HostSnapshot(HostState.Checking, "Checking the host in the attached Annex desktop...", 0) : previous;
+            return oldChild != newChild ? new HostSnapshot(HostState.Checking, "Checking the host in the Annex desktop...", 0) : previous;
         }
 
-        public static HostSnapshot DiscoverySnapshot(HostDiscoveryResult found, bool attached)
+        public static HostSnapshot DiscoverySnapshot(HostDiscoveryResult found, bool isConnected)
         {
             if (found.Installations.Length == 0) {
                 if (found.Diagnostics.Length != 0) return new HostSnapshot(HostState.Unknown, "Host discovery could not finish or verify an installation. Refresh or Browse to the host EXE. You can still start and use the Annex desktop.", 0);
@@ -199,7 +199,7 @@ namespace Annex.Core
             }
             if (!found.Installations.Any(HostSelection.Usable))
                 return new HostSnapshot(HostState.Missing, "No host for the Annex desktop yet. VibePollo is your main host and can't run a second copy here. Install Sunshine (the portable zip works); your main host stays as it is.", 0);
-            return new HostSnapshot(attached ? HostState.Checking : HostState.Waiting, attached ? "Choose the host to use in the Annex desktop." : "A streaming host was detected. Start the Annex desktop to choose and run its separate instance.", 0);
+            return new HostSnapshot(isConnected ? HostState.Checking : HostState.Waiting, isConnected ? "Choose the host to use in the Annex desktop." : "A streaming host was detected. Start the Annex desktop to choose and run its separate instance.", 0);
         }
 
         public static bool CanStartHost(HostSnapshot status, bool connected) =>
@@ -268,7 +268,7 @@ namespace Annex.Core
         bool connected, closed;
         string selection;
         public int Generation { get; private set; }
-        public void Update(uint session, bool attached) { if (child != session || connected != attached) { child = session; connected = attached; Generation++; } }
+        public void Update(uint session, bool isConnected) { if (child != session || connected != isConnected) { child = session; connected = isConnected; Generation++; } }
         public bool Accepts(int generation, uint session) => !closed && connected && session == child && generation == Generation;
         public void Select(string identity) { if (selection != identity) { selection = identity; Generation++; } }
         public void Close() { closed = true; Generation++; }

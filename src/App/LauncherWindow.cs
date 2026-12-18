@@ -46,7 +46,7 @@ namespace Annex.App
         // Accessible backing controls preserved for UI automation, screen readers, and LauncherTests
         readonly Font baseFont, pairingFont;
         readonly Label hostTitle;
-        readonly AnnexButton desktop, startHost, settings, endSession, copyAddress, copySettings, pairingToggle;
+        readonly AnnexButton desktop, startHost, settings, shutdown, copyAddress, copySettings, pairingToggle;
         readonly TextBox address, settingsAddress;
         readonly PairingSteps pairingHelp;
 
@@ -59,7 +59,7 @@ namespace Annex.App
         ViewerInputMode inputMode = ViewerInputMode.ViewOnly;
         ActivePopover activePopover = ActivePopover.None;
         DropdownOwner dropdownOwner = DropdownOwner.None;
-        bool connected, connecting, busy, ending, signingOut, showPairingHelp, setupReady = true, orphanedSession;
+        bool connected, connecting, busy, ending, signingOut, showPairingHelp, setupReady = true, detachedSession;
         bool hasSelection, localOnlyHost = true, parkedInTray, parkedFullscreen, isFullscreen, pinnedOnTop;
         bool chromeRevealed = Theme.HighContrast;
         bool f11Latch, mouseLatch, stageDragging, stageMoved, noticeEnterSettled = true, popoverAnimating, nudgeActive;
@@ -77,7 +77,7 @@ namespace Annex.App
         DesktopTransition focus;
         internal bool Revealing => focus != null;
 
-        public event EventHandler ConnectRequested, CancelConnectRequested, StartHostRequested, StopHostRequested, SettingsRequested, EndSessionRequested, TroubleshootRequested, MinimizeRequested;
+        public event EventHandler StartDesktopRequested, CancelStartRequested, StartHostRequested, StopHostRequested, SettingsRequested, ShutdownRequested, TroubleshootRequested, MinimizeRequested;
         public event EventHandler RefreshHostsRequested, BrowseHostRequested, OpenAppRequested, QuickAppsRequested;
         public event EventHandler CustomResolutionRequested, EditResolutionsRequested;
         public event Action<string> HostSelected, InstallRequested, QuickAppLaunchRequested;
@@ -145,8 +145,8 @@ namespace Annex.App
             stage.ResolutionClicked += delegate { OpenResolutionDropdown(fromStage: true); };
             stage.StageActionClicked += delegate {
                 ClosePopovers();
-                if (stage.CanCancel) Raise(CancelConnectRequested);
-                else if (!stage.IsBooting) Raise(setupReady ? ConnectRequested : TroubleshootRequested);
+                if (stage.CanCancel) Raise(CancelStartRequested);
+                else if (!stage.IsBooting) Raise(setupReady ? StartDesktopRequested : TroubleshootRequested);
             };
             stage.MouseDown += OnStageMouseDown;
             stage.MouseMove += OnStageMouseMove;
@@ -180,13 +180,13 @@ namespace Annex.App
             morePopover.FullscreenClicked += delegate { ClosePopovers(); ToggleFullscreen(); };
             morePopover.ResolutionMenuRequested += delegate { OpenResolutionDropdown(); };
             morePopover.TroubleshootClicked += delegate { ClosePopovers(); Raise(TroubleshootRequested); };
-            morePopover.EndSessionClicked += delegate { ClosePopovers(); Raise(EndSessionRequested); };
+            morePopover.ShutdownClicked += delegate { ClosePopovers(); Raise(ShutdownRequested); };
 
             hostTitle = new Label { Text = "Waiting for desktop" };
-            desktop = HudForm.MakeProxy("Start desktop", (s, e) => Raise(ConnectRequested));
+            desktop = HudForm.MakeProxy("Start desktop", (s, e) => Raise(StartDesktopRequested));
             startHost = HudForm.MakeProxy("Start Sunshine", (s, e) => Raise(StartHostRequested));
             settings = HudForm.MakeProxy("Open Sunshine settings", (s, e) => Raise(SettingsRequested));
-            endSession = HudForm.MakeProxy("Shutdown", (s, e) => Raise(EndSessionRequested));
+            shutdown = HudForm.MakeProxy("Shutdown", (s, e) => Raise(ShutdownRequested));
             address = new TextBox { ReadOnly = true, Text = "Available when host is running", AccessibleName = "Client pairing address" };
             copyAddress = HudForm.MakeProxy("Copy address", (s, e) => CopyClientAddress(true));
             settingsAddress = new TextBox { ReadOnly = true, Text = "Available when Sunshine is running", AccessibleName = "Sunshine web UI URL" };
@@ -207,7 +207,7 @@ namespace Annex.App
             };
 
             proxyHost.Controls.AddRange(new Control[] {
-                hostTitle, desktop, startHost, settings, endSession, address, copyAddress, settingsAddress, copySettings, pairingToggle, pairingHelp
+                hostTitle, desktop, startHost, settings, shutdown, address, copyAddress, settingsAddress, copySettings, pairingToggle, pairingHelp
             });
 
             overlays = new HudForm[] { liftShadow, takeoverFrame, noticeToast, pillDock, cornerHud, appsPopover, streamPopover, morePopover, floatingDropdown };
@@ -460,7 +460,7 @@ namespace Annex.App
         {
             ClosePopovers();
             if (!setupReady) Raise(TroubleshootRequested);
-            else if (!connected) Raise(ConnectRequested);
+            else if (!connected) Raise(StartDesktopRequested);
             else ToggleTakeover();
         }
 
@@ -654,14 +654,14 @@ namespace Annex.App
 
         void UpdateMorePopover() =>
             morePopover.Configure(ResolutionName,
-                (connected || orphanedSession) && !ending, connected, isFullscreen);
+                (connected || detachedSession) && !ending, connected, isFullscreen);
 
         void UpdateActions()
         {
             if (!connected && inputMode == ViewerInputMode.Takeover) { inputMode = ViewerInputMode.ViewOnly; ApplyViewerInputState(); }
             desktop.Enabled = setupReady && !ending;
-            desktop.Text = desktop.AccessibleName = connected ? "Show desktop" : "Start desktop";
-            endSession.Enabled = (connected || orphanedSession) && !ending;
+            desktop.Text = desktop.AccessibleName = connected ? "Show desktop" : detachedSession ? "Resume desktop" : "Start desktop";
+            shutdown.Enabled = (connected || detachedSession) && !ending;
 
             bool showHost = !localOnlyHost;
             startHost.Visible = showHost && hasSelection && host.State != HostState.Running && host.State != HostState.Waiting && host.State != HostState.Checking;
@@ -688,8 +688,8 @@ namespace Annex.App
                 stage.StageTitle = (ending || signingOut) ? "Signing out Annex desktop" : "Opening Annex desktop";
                 stage.ShowResolution = !ending && !signingOut;
                 stage.StageSubtitle = ResolutionName;
-                // The session stops being orphaned before its first frame is visible.
-                bool resuming = orphanedSession || (connected && stage.ActionLabel == "Resuming");
+                // Keep Resume active until the first frame is visible.
+                bool resuming = detachedSession || (connected && stage.ActionLabel == "Resuming");
                 stage.ActionLabel = stage.ShowResolution ? (resuming ? "Resuming" : "Starting") : "";
             } else if (!connected) {
                 bool defaultTitle = string.IsNullOrEmpty(stage.StageTitle)
@@ -698,7 +698,7 @@ namespace Annex.App
                 stage.ShowResolution = setupReady && string.IsNullOrEmpty(customStageSubtitle);
                 stage.StageSubtitle = !string.IsNullOrEmpty(customStageSubtitle) ? customStageSubtitle
                     : setupReady ? ResolutionName : StagePanel.SetupSubtitle;
-                stage.ActionLabel = ending ? "" : !setupReady ? "Troubleshoot" : orphanedSession ? "Resume" : "Start";
+                stage.ActionLabel = ending ? "" : !setupReady ? "Troubleshoot" : detachedSession ? "Resume" : "Start";
             }
             if ((isBooting || !stage.ShowResolution) && dropdownOwner == DropdownOwner.StageResolution) CloseDropdown();
             UpdateAmbient();
@@ -708,7 +708,7 @@ namespace Annex.App
 
         public void SetBusy(bool value) { busy = value; UpdateActions(); }
         public void SetEnding(bool value) { ending = value; if (value) SetInputMode(ViewerInputMode.ViewOnly); else signingOut = false; UpdateActions(); }
-        public void SetOrphanedSession(bool value) { if (orphanedSession == value) return; orphanedSession = value; UpdateActions(); }
+        public void SetDetachedSession(bool value) { if (detachedSession == value) return; detachedSession = value; UpdateActions(); }
         public void SetBackdrop(byte[] data) => stage.LoadBackdrop(data);
 
         public void SetQuickApps(AgentApp[] apps, string statusMessage)
@@ -729,17 +729,17 @@ namespace Annex.App
             if (IsHandleCreated && Visible) SyncHud();
         }
 
-        public void SetSession(string title, bool attached, bool ready)
+        public void SetSession(string title, bool isConnected, bool ready)
         {
             string safeTitle = title ?? "";
-            if (!attached) EndFocus();
-            connected = attached; setupReady = ready;
+            if (!isConnected) EndFocus();
+            connected = isConnected; setupReady = ready;
             bool titleSigningOut = safeTitle.StartsWith("Signing out", StringComparison.OrdinalIgnoreCase);
-            connecting = !attached && (safeTitle.StartsWith("Connecting", StringComparison.OrdinalIgnoreCase)
+            connecting = !isConnected && (safeTitle.StartsWith("Connecting", StringComparison.OrdinalIgnoreCase)
                 || safeTitle.StartsWith("Reconnecting", StringComparison.OrdinalIgnoreCase) || titleSigningOut);
             if (titleSigningOut) signingOut = true;
-            else if (attached || !ending) signingOut = false;
-            if (!attached && !connecting && !ending && !signingOut) {
+            else if (isConnected || !ending) signingOut = false;
+            if (!isConnected && !connecting && !ending && !signingOut) {
                 stage.StageTitle = ready ? "" : "Desktop setup";
                 customStageSubtitle = "";
             }
@@ -1176,7 +1176,7 @@ namespace Annex.App
             if (keyData == Keys.Escape) {
                 if (floatingDropdown.IsOpen) { CloseDropdown(); return true; }
                 if (activePopover != ActivePopover.None) { ClosePopovers(); return true; }
-                if (stage.CanCancel) { Raise(CancelConnectRequested); return true; }
+                if (stage.CanCancel) { Raise(CancelStartRequested); return true; }
             }
             if (keyData == Keys.F11) { f11Latch = true; ToggleFullscreen(); return true; }
             if (floatingDropdown.IsOpen && (keyData == Keys.Up || keyData == Keys.Down || keyData == Keys.Enter || keyData == Keys.Space || keyData == Keys.Left)) {

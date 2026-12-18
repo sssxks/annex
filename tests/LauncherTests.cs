@@ -96,8 +96,8 @@ public static class LauncherTests
 
             uint actual = 8, target = 0;
             var controller = new ChildSessionController(() => actual, id => target = id);
-            Test.Assert(Test.Refused<InvalidOperationException>(() => controller.EndConfirmedSession(7, 1, 1)) && target == 0, "replacement child signed out");
-            actual = 7; controller.EndConfirmedSession(7, 1, 1); Test.Assert(target == 7, "approved child not signed out");
+            Test.Assert(Test.Refused<InvalidOperationException>(() => controller.ShutdownConfirmed(7, 1, 1)) && target == 0, "replacement child signed out");
+            actual = 7; controller.ShutdownConfirmed(7, 1, 1); Test.Assert(target == 7, "approved child not signed out");
         });
         check("RDP input routing is set before every connection and failures are reported", delegate {
             var fake = new InputClient(); string diagnostic = null;
@@ -220,13 +220,13 @@ public static class LauncherTests
                 form.DetachViewer(rdp); form.Close();
             }
         });
-        check("orphaned session enables Shutdown and ParkToTray preserves workspace while pausing hudTimer", delegate {
+        check("detached session enables Shutdown and ParkToTray preserves workspace while pausing hudTimer", delegate {
             using (var form = new LauncherWindow()) using (var dummy = new Panel()) {
                 form.SetSession("Not connected", false, true);
-                Button end = FindButton(form, "Shutdown");
-                Test.Assert(end != null && !end.Enabled, "Shutdown enabled with no session");
-                form.SetOrphanedSession(true); Test.Assert(end.Enabled, "orphan did not enable Shutdown");
-                form.SetOrphanedSession(false); Test.Assert(!end.Enabled, "Shutdown stayed enabled");
+                Button shutdown = FindButton(form, "Shutdown");
+                Test.Assert(shutdown != null && !shutdown.Enabled, "Shutdown enabled with no session");
+                form.SetDetachedSession(true); Test.Assert(shutdown.Enabled && FindButton(form, "Resume desktop").Enabled, "detached session must allow Resume and Shutdown");
+                form.SetDetachedSession(false); Test.Assert(!shutdown.Enabled && FindButton(form, "Start desktop").Enabled, "idle desktop must allow only Start");
 
                 form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Bounds = new Rectangle(120, 140, 960, 680);
                 form.AttachViewer(dummy); form.RevealViewer(); form.Show(); Application.DoEvents();
@@ -300,9 +300,9 @@ public static class LauncherTests
         });
         check("Start and Cancel share the same target at minimum size", delegate {
             using (var form = new LauncherWindow()) {
-                int attach = 0, cancel = 0;
-                form.ConnectRequested += delegate { attach++; };
-                form.CancelConnectRequested += delegate { cancel++; };
+                int starts = 0, cancel = 0;
+                form.StartDesktopRequested += delegate { starts++; };
+                form.CancelStartRequested += delegate { cancel++; };
                 form.ShowInTaskbar = false;
                 form.Size = form.MinimumSize;
                 form.SetSession("Ready", false, true);
@@ -317,12 +317,12 @@ public static class LauncherTests
                     Win32.SendMessage(stage.Handle, 0x0202, IntPtr.Zero, coords);
                 }
                 ClickButton();
-                Test.Assert(attach == 1 && cancel == 0, "Start did not fire");
+                Test.Assert(starts == 1 && cancel == 0, "Start did not fire");
                 form.SetSession("Connecting...", false, true);
                 stage.Refresh();
                 Test.Assert(stage.ActionBounds == button, "action moved while connecting");
                 ClickButton();
-                Test.Assert(attach == 1 && cancel == 0, "second click cancelled before Cancel was visible");
+                Test.Assert(starts == 1 && cancel == 0, "second click cancelled before Cancel was visible");
                 Win32.SendMessage(stage.Handle, 0x0200, IntPtr.Zero, coords);
                 // Drive the synthetic hover without dispatching a real cursor leave.
                 stage.TickMotion();
@@ -333,14 +333,14 @@ public static class LauncherTests
                 }
                 stage.Refresh();
                 ClickButton();
-                Test.Assert(attach == 1 && cancel == 1, "visible Cancel was not clickable");
+                Test.Assert(starts == 1 && cancel == 1, "visible Cancel was not clickable");
                 form.SetSession("Ready", false, true);
                 form.ShowGuidance("Could not resume this desktop", "Try Resume again.");
                 stage.Refresh();
                 var retry = stage.ActionBounds;
                 form.SetSession("Connecting...", false, true);
                 stage.Refresh();
-                Test.Assert(stage.ActionBounds == retry, "retry target moved while attaching");
+                Test.Assert(stage.ActionBounds == retry, "retry target moved during startup");
             }
         });
         check("Live resolution masks blank frames, handles aspect changes and releases overlays", delegate {
@@ -415,7 +415,7 @@ public static class LauncherTests
                 Test.Assert(!form.Revealing && !viewer.Visible && form.OwnedForms.Length == before, "stale overlay on disconnect");
             }
         });
-        check("Entry tools stay left and window controls retain their position through attach", delegate {
+        check("Entry tools stay left and window controls retain their position through startup", delegate {
             using (var form = new LauncherWindow()) {
                 form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Location = new Point(80, 80);
                 form.SetSession("Ready", false, true);
@@ -592,13 +592,13 @@ public static class LauncherTests
             Test.Assert(HudTip.DockTipLocation(dock, area, area.Right, label, 14)?.X < dock.Left - label.Width, "tip should fit to the left");
             Test.Assert(!HudTip.DockTipLocation(dock, dock, dock.Right, label, 14).HasValue, "tip should hide when no space remains");
         });
-        check("Ready stage selects a named scale preset without attaching", delegate {
+        check("Ready stage selects a named scale preset without starting the desktop", delegate {
             using (var form = new LauncherWindow()) {
                 form.SetSession("Not connected", false, true);
                 form.SetResolutionOptions(ResolutionPresets.FromLines(new[] { "3840x2160x150 4k full", "3840x2160x200 4k mini" }));
                 form.SetDisplayResolution(3840, 2160, 200);
-                bool attached = false;
-                form.ConnectRequested += delegate { attached = true; };
+                bool started = false;
+                form.StartDesktopRequested += delegate { started = true; };
                 form.ResolutionSelected += preset => form.SetDisplayResolution(preset.Width, preset.Height, preset.Scale);
                 form.Show(); Application.DoEvents();
                 var stage = Test.Find<StagePanel>(form);
@@ -618,7 +618,7 @@ public static class LauncherTests
                 ClickPreset();
                 dropdown.HandleKey(Keys.Down);
                 dropdown.HandleKey(Keys.Enter);
-                Test.Assert(!attached && !dropdown.IsOpen && stage.StageSubtitle == "4k full", "preset change did not update stage");
+                Test.Assert(!started && !dropdown.IsOpen && stage.StageSubtitle == "4k full", "preset change did not update stage");
             }
         });
         check("DropdownForm handles keyboard navigation", delegate {

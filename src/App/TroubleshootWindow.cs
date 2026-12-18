@@ -45,7 +45,7 @@ namespace Annex.App
         };
 
         readonly Troubleshooting checks;
-        readonly Func<uint> attached;
+        readonly Func<uint> currentChild;
         readonly AnnexButton[] tabs = new AnnexButton[Topics.Length];
         readonly (Label Name, Label Status, AnnexButton Action)[] rows = new (Label, Label, AnnexButton)[4];
         readonly Label hint, message;
@@ -61,7 +61,7 @@ namespace Annex.App
         public TroubleshootWindow(Troubleshooting diagnostics, Func<uint> currentChild)
         {
             checks = diagnostics;
-            attached = currentChild;
+            this.currentChild = currentChild;
             Theme.StyleDialog(this, "Troubleshoot");
             scale = Theme.Scale(this);
             Font = body = Theme.DialogBody(scale);
@@ -187,10 +187,10 @@ namespace Annex.App
             try {
                 if (applying) await Task.Run(() => checks.Apply(change));
                 if (IsDisposed) return;
-                uint id = attached();
+                uint id = currentChild();
                 Finding[] snapshot = await Task.Run(() => checks.Inspect(id));
                 if (IsDisposed) return;
-                if (id != attached()) {
+                if (id != currentChild()) {
                     results = Array.Empty<Finding>();
                     Notice("Desktop changed. Retry.", Theme.Warn);
                     return;
@@ -218,7 +218,7 @@ namespace Annex.App
             Check key = Topics[topic].Items[index];
             switch (Result(key)) {
                 case Finding.Ready _ when key == Check.Viewer:
-                    if (scannedChild == 0 || scannedChild != attached()) { await Scan(); return; }
+                    if (scannedChild == 0 || scannedChild != currentChild()) { await Scan(); return; }
                     ReconnectTarget = scannedChild;
                     DialogResult = DialogResult.OK;
                     break;

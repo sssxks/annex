@@ -47,7 +47,7 @@ namespace Annex.App
 
         uint ActiveChild => phase is SessionPhase.Connected live ? live.Child : 0;
         bool AgentStarting => phase is SessionPhase.Connected live && clock.ElapsedMilliseconds - live.ChildSince < 60000;
-        static bool HasOrphanChild() => Program.FindUserChildSessions().Length > 0;
+        static bool HasChildSession() => Program.FindUserChildSessions().Length > 0;
         T RunModal<T>(Func<T> body) { modalDepth++; try { return body(); } finally { modalDepth--; } }
         void RunModal(Action body) { modalDepth++; try { body(); } finally { modalDepth--; } }
 
@@ -108,7 +108,7 @@ namespace Annex.App
                 autoStartDesktopItem.Enabled = config.LastError == null;
                 troubleshootItem.Enabled = modalDepth == 0 && phase.Kind != PhaseKind.Prompting && !phase.IsEnding;
                 exitItem.Enabled = troubleshootItem.Enabled;
-                bool hasSession = State() != 0 || ActiveChild != 0 || HasOrphanChild();
+                bool hasSession = State() != 0 || ActiveChild != 0 || HasChildSession();
                 detachItem.Visible = hasSession;
                 detachItem.Enabled = exitItem.Enabled;
                 exitItem.Text = hasSession ? "Shutdown" : "Exit Annex";
@@ -117,8 +117,8 @@ namespace Annex.App
             };
             tray.ContextMenuStrip = menu; tray.DoubleClick += delegate { Show(); };
 
-            window.ConnectRequested += delegate { Connect(); };
-            window.CancelConnectRequested += delegate { CancelConnect(); };
+            window.StartDesktopRequested += delegate { StartDesktop(); };
+            window.CancelStartRequested += delegate { CancelStart(); };
             window.InputModeChanged += allow => { if (ocx != null && State() == 1) RdpInputSettings.Apply(ocx, allow); };
             window.StartHostRequested += delegate { StartHost(); };
             window.StopHostRequested += delegate {
@@ -163,7 +163,7 @@ namespace Annex.App
                 string url = name == "Sunshine" ? "https://github.com/LizardByte/Sunshine/releases" : name == "Apollo" ? "https://github.com/ClassicOldSong/Apollo/releases" : null;
                 if (url != null) TryOpen(url);
             };
-            window.EndSessionRequested += delegate { EndSession(); };
+            window.ShutdownRequested += delegate { Shutdown(); };
             window.MinimizeRequested += delegate { MinimizeToTray(); };
             window.Resize += delegate { if (window.WindowState == FormWindowState.Minimized) { window.WindowState = FormWindowState.Normal; MinimizeToTray(); } };
             long exitDeadline = 0;
@@ -178,7 +178,7 @@ namespace Annex.App
                     DisposeRdp();
                     return;
                 }
-                if (!phase.IsEnding && e.CloseReason == CloseReason.UserClosing && !explicitExit && !detachExit && (State() != 0 || ActiveChild != 0 || HasOrphanChild())) {
+                if (!phase.IsEnding && e.CloseReason == CloseReason.UserClosing && !explicitExit && !detachExit && (State() != 0 || ActiveChild != 0 || HasChildSession())) {
                     if (window.ParkedInTray) window.RestoreFromTray();
                     if (!RunModal(() => AnnexDialog.Ask(window, "Shut down the desktop and exit Annex?", "This signs out the Annex desktop and closes its apps. Unsaved changes will be lost. To keep the session, choose Detach from the tray menu.", "Shutdown & exit", "Cancel", true))) {
                         e.Cancel = true;
@@ -208,10 +208,10 @@ namespace Annex.App
                 DisposeRdp();
             };
             window.Shown += delegate {
-                DiscoverBeforeConnect();
+                DiscoverLocalHosts();
                 if (config.LastError == null && config.Current.AutoStartDesktop
                     && phase.Kind == PhaseKind.Idle && State() == 0 && Program.LoadPassword() != null)
-                    window.BeginInvoke(new Action(Connect));
+                    window.BeginInvoke(new Action(StartDesktop));
             };
             watch.Tick += delegate {
                 if (phase.Kind == PhaseKind.Exiting) {
@@ -228,7 +228,7 @@ namespace Annex.App
                     if (live.ViewerShown && st != 1) { live.ViewerShown = false; loginComplete = false; window.ShowGuidance("One moment...", "Checking the Annex desktop."); }
                     else if (!live.ViewerShown && st == 1 && IsViewerReadyToReveal(live, clock.ElapsedMilliseconds)) RevealConnectedViewer(live);
                 } else if (phase is SessionPhase.Reconnecting rec && rec.UserInitiated && State() == 0 && clock.ElapsedMilliseconds >= rec.ReadyAt && modalDepth == 0) {
-                    Connect();
+                    StartDesktop();
                 }
                 if (modalDepth == 0 && (phase.Kind == PhaseKind.Idle || phase.Kind == PhaseKind.SetupRequired
                     || (phase is SessionPhase.Connected connected && connected.ViewerShown)))
@@ -266,7 +266,7 @@ namespace Annex.App
             var account = SignInAccount.Current(); bool gpu = HardwareGraphics.Enabled();
             AppLog.Write("start: " + WindowsVersion() + ", child sessions " + (known ? enabled.ToString() : "unknown") + ", hardware graphics policy " + gpu + ", Microsoft account " + account.MicrosoftAccount + ", Hello-only sign-in " + account.PasswordlessOnly + ", helper startup disabled " + AgentStartup.Disabled());
             if (RdpGraphicsHealth.IsPoolRestricted()) AppLog.Write(RdpGraphicsHealth.WarningMessage);
-            if (setupReady && HasOrphanChild()) window.SetOrphanedSession(true);
+            if (setupReady && HasChildSession()) window.SetDetachedSession(true);
             if (!setupReady) {
                 window.SetSession("Setup required", false, false);
                 window.SetHost(new HostSnapshot(HostState.Waiting, "A streaming host is optional. Set up Windows, then start the desktop.", 0));
@@ -301,7 +301,7 @@ namespace Annex.App
             window.ParkToTray();
             if (!trayBalloonShown) {
                 trayBalloonShown = true;
-                tray.ShowBalloonTip(1500, "Annex", "Still attached in the background. Double-click the tray icon to restore the viewer.", ToolTipIcon.Info);
+                tray.ShowBalloonTip(1500, "Annex", "The desktop is running in the background. Double-click the tray icon to restore the viewer.", ToolTipIcon.Info);
             }
         }
 
@@ -423,7 +423,7 @@ namespace Annex.App
             } catch (Exception ex) { window.ShowToast(ToastKind.Error, "Could not apply display: " + ex.Message); }
         }
 
-        void CancelConnect()
+        void CancelStart()
         {
             if (phase.Kind != PhaseKind.Connecting && phase.Kind != PhaseKind.Reconnecting) return;
             try { if (State() != 0) ocx.Disconnect(); } catch { }
@@ -431,7 +431,7 @@ namespace Annex.App
             phase = State() == 0 ? SessionPhase.Idle : SessionPhase.Canceling;
         }
 
-        void Connect()
+        void StartDesktop()
         {
             if (phase.Kind == PhaseKind.Connected) {
                 Show();
@@ -547,7 +547,7 @@ namespace Annex.App
                     phase = new SessionPhase.Reconnecting(true, clock.ElapsedMilliseconds + 350);
                     window.SetSession("Reconnecting...", false, true);
                     window.ShowGuidance("Reconnecting...", "Checking the Annex desktop.");
-                } else { phase = SessionPhase.Idle; Connect(); }
+                } else { phase = SessionPhase.Idle; StartDesktop(); }
             } catch (Exception ex) { phase = SessionPhase.Idle; window.ShowToast(ToastKind.Error, "Reconnect failed: " + ex.Message); }
         }
 
@@ -562,11 +562,11 @@ namespace Annex.App
                     return;
 
                 case SessionPhase _ when phase.Kind == PhaseKind.Canceling:
-                    if (State() == 0) { phase = SessionPhase.Idle; window.SetOrphanedSession(HasOrphanChild()); }
+                    if (State() == 0) { phase = SessionPhase.Idle; window.SetDetachedSession(HasChildSession()); }
                     return;
 
                 case SessionPhase _ when phase.Kind == PhaseKind.Idle:
-                    window.SetOrphanedSession(HasOrphanChild());
+                    window.SetDetachedSession(HasChildSession());
                     return;
 
                 case SessionPhase.Reconnecting rec: {
@@ -574,9 +574,9 @@ namespace Annex.App
                     if (st == 1) { var live = new SessionPhase.Connected(now); phase = live; PollConnected(live, now); }
                     else if (st != 0) window.SetSession("Connecting...", false, true);
                     else {
-                        window.SetOrphanedSession(HasOrphanChild());
+                        window.SetDetachedSession(HasChildSession());
                         window.SetSession("Reconnecting...", false, true);
-                        if (now >= rec.ReadyAt && modalDepth == 0) Connect();
+                        if (now >= rec.ReadyAt && modalDepth == 0) StartDesktop();
                     }
                     return;
                 }
@@ -591,8 +591,8 @@ namespace Annex.App
                         if (SignInFailure.IsSignInFailure(disconnectReason)) { SignInRefused(disconnectReason, connecting.PasswordUnverified); return; }
                         if (connecting.SawRdpProgress && HandleDisconnect(false)) return;
                         if (connecting.PasswordUnverified && now - connecting.StartedAt > 3000) { SignInRefused(0, true); return; }
-                        window.SetOrphanedSession(HasOrphanChild());
-                        if (now - connecting.StartedAt > 6000) { phase = new SessionPhase.Reconnecting(false, now); Connect(); }
+                        window.SetDetachedSession(HasChildSession());
+                        if (now - connecting.StartedAt > 6000) { phase = new SessionPhase.Reconnecting(false, now); StartDesktop(); }
                     } else {
                         connecting.SawRdpProgress = true;
                         window.SetSession("Connecting...", false, true);
@@ -615,7 +615,7 @@ namespace Annex.App
                     UpdateHostForChild(oldChild, 0);
                     if (HandleDisconnect(true)) return;
                     phase = new SessionPhase.Reconnecting(false, now + 6000);
-                    window.SetOrphanedSession(HasOrphanChild());
+                    window.SetDetachedSession(HasChildSession());
                     window.SetSession("Reconnecting...", false, true);
                     return;
                 }
@@ -639,7 +639,7 @@ namespace Annex.App
             // Keep the dark booting stage up until RDP logon / output surface is ready (never flashing blank/white).
             if (!live.ViewerShown && IsViewerReadyToReveal(live, now)) RevealConnectedViewer(live);
             if (live.ViewerShown && !window.Revealing && (live.LastBackdropAt == 0 || now - live.LastBackdropAt > 45000)) RefreshBackdrop(live);
-            window.SetOrphanedSession(false);
+            window.SetDetachedSession(false);
             uint actual = (Win32.WTSGetChildSessionId(out uint found) && PeerIdentity.IsTarget(found, (uint)NativeProcess.CurrentSession(), Win32.WTSGetActiveConsoleSessionId())) ? found : 0;
             UpdateHostForChild(live.Child, actual);
             if (actual != 0 && actual != live.Child) {
@@ -740,7 +740,7 @@ namespace Annex.App
             DispatchAgent(AgentOperation.Host(new AgentRequest { Command = "START_HOST", SelectionId = selection }, false));
         }
 
-        async void DiscoverBeforeConnect()
+        async void DiscoverLocalHosts()
         {
             try {
                 var found = await Task.Run(() => HostDiscovery.Find(root, new NativeHostDiscovery()));
@@ -812,7 +812,7 @@ namespace Annex.App
                 }
                 if (window.IsDisposed || phase.IsEnding) return;
                 if (StillConnected(ActiveChild)) DispatchAgent(AgentOperation.Host(new AgentRequest { Command = "STATUS" }, false));
-                else DiscoverBeforeConnect();
+                else DiscoverLocalHosts();
             } catch (Exception ex) { if (!window.IsDisposed) window.ShowToast(ToastKind.Error, "Could not start the Sunshine installer: " + ex.Message); }
             finally { installing = false; progress.Dispose(); }
         }
@@ -884,13 +884,13 @@ namespace Annex.App
             DispatchAgent(AgentOperation.QuickAppLaunch(appId));
         }
 
-        // A failed attachment must never sign out a desktop with unsaved work.
+        // A failed start or resume must never sign out a desktop with unsaved work.
         bool HandleDisconnect(bool wasConnected)
         {
             int reason = -1;
             try { reason = (int)ocx.ExtendedDisconnectReason; } catch { }
             AppLog.Write("viewer disconnected, extended reason " + reason);
-            if (!wasConnected && (reason == 12 || reason == 18 || reason == 5) && HasOrphanChild()) {
+            if (!wasConnected && (reason == 12 || reason == 18 || reason == 5) && HasChildSession()) {
                 ReturnToIdle();
                 window.ShowGuidance("Could not resume this desktop", "Try Resume again. Shutdown closes all its apps.");
                 return true;
@@ -933,11 +933,11 @@ namespace Annex.App
             ResetToDisconnectedUi();
         }
 
-        void EndSession()
+        void Shutdown()
         {
             if (phase.IsEnding || phase.Kind == PhaseKind.Prompting || modalDepth > 0) return;
             uint liveChild = StillConnected(ActiveChild) ? ActiveChild : 0;
-            if (liveChild == 0 && !HasOrphanChild()) return;
+            if (liveChild == 0 && !HasChildSession()) return;
             var approval = liveChild != 0 ? new SessionConfirmation(requests, liveChild) : null;
             if (liveChild != 0 && !approval.CanProceed(liveChild)) return;
             if (window.ParkedInTray) window.RestoreFromTray();
@@ -946,14 +946,14 @@ namespace Annex.App
                 window.ShowToast(ToastKind.Warning, "The desktop connection changed. Review it and choose Shutdown again.");
                 return;
             }
-            if (liveChild == 0) { Program.LogoffAllUserChildSessions(true); window.SetOrphanedSession(false); ReturnToIdle(); return; }
+            if (liveChild == 0) { Program.LogoffAllUserChildSessions(true); window.SetDetachedSession(false); ReturnToIdle(); return; }
             SessionPhase previousPhase = phase;
             phase = new SessionPhase.SigningOut(clock.ElapsedMilliseconds);
             requests.Update(0, false); rpc.ClearPending(); window.SetEnding(true);
             // Cover the viewer first: it paints white while the desktop signs out.
             window.ShowGuidance("Signing out...", "Closing the Annex desktop and the apps running in it."); window.FlushStagePaint();
             try {
-                new ChildSessionController(Program.GetChildSessionId, Program.LogoffChildSession).EndConfirmedSession(approval.Child, (uint)NativeProcess.CurrentSession(), Win32.WTSGetActiveConsoleSessionId());
+                new ChildSessionController(Program.GetChildSessionId, Program.LogoffChildSession).ShutdownConfirmed(approval.Child, (uint)NativeProcess.CurrentSession(), Win32.WTSGetActiveConsoleSessionId());
             } catch (Exception ex) {
                 phase = previousPhase; window.SetEnding(false);
                 if (phase is SessionPhase.Connected restored) { restored.ViewerShown = true; window.RevealViewer(); }

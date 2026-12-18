@@ -36,7 +36,7 @@ static class DesktopSetupTests
                 string report = Troubleshooting.Report(new Finding[] { new Finding.Unknown(Check.Helper, "private"), new Finding.Change(Check.Folder, "Different folder", "private") });
                 Test.Assert(!report.Contains("private") && report.Contains("Unknown"), "report exposed local details");
             });
-            check("Troubleshooting only probes an attached helper and refuses stale installation changes", delegate {
+            check("Troubleshooting only probes a connected helper and refuses stale installation changes", delegate {
                 string path = Path.Combine(root, "record.txt");
                 int pings = 0;
                 var checks = new Troubleshooting(install, Path.Combine(root, "startup.cmd"), path, id => {

@@ -62,7 +62,7 @@ namespace Annex.Core
             try {
                 switch (check) {
                     case Check.Viewer:
-                        return child == 0 ? (Finding)new Finding.Unchecked(check, "Not attached") : new Finding.Ready(check, "Connected");
+                        return child == 0 ? (Finding)new Finding.Unchecked(check, "Disconnected") : new Finding.Ready(check, "Connected");
                     case Check.Helper:
                         if (child == 0) return new Finding.Unchecked(check, "Start desktop to check");
                         var result = ping(child);

@@ -201,10 +201,10 @@ namespace Annex.Hud
         readonly Timer resHoverTimer = new Timer { Interval = 150 };
         readonly RectangleF[] rowRects = new RectangleF[3];
         internal string ResolutionName { get; private set; }
-        bool resMenuOpen, canEndSession, connected, fullscreen;
+        bool resMenuOpen, canShutdown, connected, fullscreen;
 
         protected override Padding ShadowPad => new Padding(32, 22, 32, 42);
-        public event EventHandler ResolutionMenuRequested, TroubleshootClicked, EndSessionClicked, FullscreenClicked;
+        public event EventHandler ResolutionMenuRequested, TroubleshootClicked, ShutdownClicked, FullscreenClicked;
 
         public MorePopoverForm()
         {
@@ -217,18 +217,18 @@ namespace Annex.Hud
             set { if (resMenuOpen != value) { resMenuOpen = value; if (value) resHoverTimer.Stop(); RepaintLayered(); } }
         }
 
-        public void Configure(string resolutionName, bool endEnabled, bool attached, bool isFullscreen)
+        public void Configure(string resolutionName, bool shutdownEnabled, bool isConnected, bool isFullscreen)
         {
-            connected = attached;
+            connected = isConnected;
             fullscreen = isFullscreen;
             ResolutionName = resolutionName;
-            canEndSession = endEnabled;
+            canShutdown = shutdownEnabled;
             if (HoverIndex >= 0 && !IsRowEnabled(HoverIndex)) HoverIndex = -1;
             if (DownIndex >= 0 && !IsRowEnabled(DownIndex)) DownIndex = -1;
             RepaintLayered();
         }
 
-        public Size DesiredSize(float scale) => new Size(Theme.Px(224, scale), Theme.Px(connected || canEndSession ? 123 : 82, scale));
+        public Size DesiredSize(float scale) => new Size(Theme.Px(224, scale), Theme.Px(connected || canShutdown ? 123 : 82, scale));
 
         public Rectangle ResolutionRowBoundsScreen()
         {
@@ -246,9 +246,9 @@ namespace Annex.Hud
             else DrawRow(g, 0, first, fullscreen ? HudGlyph.Minimize : HudGlyph.Maximize, fullscreen ? "Exit fullscreen" : "Fullscreen", "F11", true, false, false, false);
             y += rowH + gap;
             DrawRow(g, 1, new RectangleF(pad, y, w, rowH), HudGlyph.Wrench, "Troubleshoot…", null, true, false, false, false); y += rowH;
-            if (!connected && !canEndSession) return;
+            if (!connected && !canShutdown) return;
             HudMenuDraw.Separator(g, pad, size.Width, ref y);
-            DrawRow(g, 2, new RectangleF(pad, y, w, rowH), HudGlyph.Power, "Shutdown", null, canEndSession, true, false, false);
+            DrawRow(g, 2, new RectangleF(pad, y, w, rowH), HudGlyph.Power, "Shutdown", null, canShutdown, true, false, false);
         }
 
         void DrawRow(Graphics g, int index, RectangleF r, HudGlyph glyph, string text, string meta, bool enabled, bool danger, bool showChevron, bool active)
@@ -268,7 +268,7 @@ namespace Annex.Hud
             if (showChevron) HudIcons.Draw(g, HudGlyph.ChevronRight, new RectangleF(r.Right - 18f, r.Y + (r.Height - 11f) / 2f, 11f, 11f), hov ? Theme.Muted : Theme.Faint, false);
         }
 
-        bool IsRowEnabled(int idx) => idx >= 0 && idx < rowRects.Length && (idx != 2 || canEndSession);
+        bool IsRowEnabled(int idx) => idx >= 0 && idx < rowRects.Length && (idx != 2 || canShutdown);
 
         protected override int HitTest(PointF pt)
         {
@@ -292,7 +292,7 @@ namespace Annex.Hud
             if (fire == 0) { RepaintLayered(); ResolutionMenuRequested?.Invoke(this, EventArgs.Empty); return; }
             HideOverlay();
             if (fire == 1) TroubleshootClicked?.Invoke(this, EventArgs.Empty);
-            else if (fire == 2) EndSessionClicked?.Invoke(this, EventArgs.Empty);
+            else if (fire == 2) ShutdownClicked?.Invoke(this, EventArgs.Empty);
         }
 
         public bool HandleKey(Keys key)

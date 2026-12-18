@@ -23,11 +23,11 @@ static class RegressionTests
         Test.Assert(value.Width == width && value.Height == height && value.Scale == scale, "wrong display settings: " + value.Format());
     }
 
-    static void EndSession(uint child, uint current, uint console, bool shouldLogoff)
+    static void Shutdown(uint child, uint current, uint console, bool shouldLogoff)
     {
         uint? target = null;
         var controller = new ChildSessionController(() => child, id => target = id);
-        bool refused = Test.Refused<InvalidOperationException>(() => controller.EndSession(current, console));
+        bool refused = Test.Refused<InvalidOperationException>(() => controller.Shutdown(current, console));
         Test.Assert(shouldLogoff ? target == child && !refused : target == null && refused, "unsafe or incorrect logoff target");
     }
 
@@ -46,15 +46,15 @@ static class RegressionTests
                 Settings(input, 1920, 1080, 0);
         });
         Check("child session logoff guard permits only real child sessions", delegate {
-            EndSession(7, 1, 1, true);
-            EndSession(uint.MaxValue, 1, 1, false);
-            EndSession(0, 1, 1, false);
-            EndSession(3, 3, 1, false);
-            EndSession(1, 3, 1, false);
-            EndSession(7, 1, uint.MaxValue, true);
+            Shutdown(7, 1, 1, true);
+            Shutdown(uint.MaxValue, 1, 1, false);
+            Shutdown(0, 1, 1, false);
+            Shutdown(3, 3, 1, false);
+            Shutdown(1, 3, 1, false);
+            Shutdown(7, 1, uint.MaxValue, true);
             bool called = false;
             var controller = new ChildSessionController(() => throw new IOException("lookup failed"), _ => called = true);
-            Test.Assert(Test.Refused<IOException>(() => controller.EndSession(1, 1)) && !called, "logoff called or error lost after failed lookup");
+            Test.Assert(Test.Refused<IOException>(() => controller.Shutdown(1, 1)) && !called, "logoff called or error lost after failed lookup");
         });
         Check("password reset reports failure when state file cannot be updated", delegate {
             using (var dir = Test.Temp("credential")) {
