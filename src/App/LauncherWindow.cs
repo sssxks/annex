@@ -240,7 +240,7 @@ namespace Annex.App
                 PollGlobalInput();
                 frames.Poll();
                 if (ambient != null && Visible && !parkedInTray && WindowState != FormWindowState.Minimized &&
-                    focus == null && IsProcessForeground()) ambient.Tick(hudClock.ElapsedMilliseconds);
+                    (focus == null || focus is ResolutionTransition) && IsProcessForeground()) ambient.Tick(hudClock.ElapsedMilliseconds);
             };
 
             SetDisplayResolution(1280, 720);
@@ -546,8 +546,10 @@ namespace Annex.App
             EndFocus();
             try {
                 SetDisplayResolution(display.Width, display.Height, display.Scale);
-                if (transition != null && viewerRevealed && target == stage.RectangleToScreen(stage.ClientRectangle))
+                if (transition != null && viewerRevealed && target == stage.RectangleToScreen(stage.ClientRectangle)) {
+                    if (isFullscreen) transition.SetDestination(viewer.Bounds, ambient);
                     focus = transition;
+                }
             } finally {
                 if (transition != focus) transition?.Dispose();
             }
@@ -565,7 +567,7 @@ namespace Annex.App
                         if (soft == null || !viewerRevealed) return null;
                         bool resize = desktopWidth != display.Width || desktopHeight != display.Height;
                         transition = new ResolutionTransition(this, target, new Size(display.Width, display.Height), resize, capture, RdpBox.SoftenFocusFrame);
-                        transition.Start(previous, soft, !isFullscreen);
+                        transition.Start(previous, soft, !isFullscreen, isFullscreen ? viewer.Bounds : Rectangle.Empty, ambient);
                         foreach (HudForm overlay in overlays) overlay.RaiseOverlay();
                         return transition;
                     }

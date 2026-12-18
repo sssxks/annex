@@ -16,6 +16,14 @@ namespace Annex.Hud
         readonly Size requested;
         long probeAt;
         bool releasing;
+        Rectangle incoming;
+        AmbientLight margins;
+
+        public void SetDestination(Rectangle viewport, AmbientLight light)
+        {
+            incoming = viewport;
+            margins = light;
+        }
 
         public ResolutionTransition(Form owner, Rectangle bounds, Size requested, bool sizeChanged, Func<Bitmap> capture, Func<Bitmap, Bitmap> soften)
             : base(capture, soften)
@@ -28,12 +36,12 @@ namespace Annex.Hud
             owner.AddOwnedForm(veil);
         }
 
-        public void Start(Bitmap previous, Bitmap softened, bool rounded)
+        public void Start(Bitmap previous, Bitmap softened, bool rounded, Rectangle outgoing, AmbientLight light)
         {
             desktop.Rounded = veil.Rounded = rounded;
             desktop.OriginalSize = veil.OriginalSize = previous.Size;
-            desktop.SetFrame(previous, bounds, 255);
-            veil.SetFrame(softened, bounds, 1);
+            desktop.SetFrame(previous, bounds, 255, outgoing, light);
+            veil.SetFrame(softened, bounds, 1, outgoing, light);
             clock.Start();
         }
 
@@ -58,7 +66,7 @@ namespace Annex.Hud
                         desktop.HideOverlay();
                     } else {
                         desktop.OriginalSize = Size.Empty;
-                        desktop.SetFrame(next, bounds, 255);
+                        desktop.SetFrame(next, bounds, 255, incoming, margins);
                     }
                 }
                 releasing = true;

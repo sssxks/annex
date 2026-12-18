@@ -104,6 +104,13 @@ namespace Annex.Hud
             }
         }
 
+        // Freeze the same gradient as the live strips in a resolution cover before relayout.
+        public void Draw(Graphics graphics)
+        {
+            first.Draw(graphics, first.Bounds);
+            last.Draw(graphics, last.Bounds);
+        }
+
         public void Dispose()
         {
             generation++;
@@ -166,14 +173,21 @@ namespace Annex.Hud
                 if (changed) Invalidate();
             }
 
-            protected override void OnPaint(PaintEventArgs e)
+            protected override void OnPaint(PaintEventArgs e) => Draw(e.Graphics, ClientRectangle);
+
+            public void Draw(Graphics graphics, Rectangle target)
             {
-                if (field == null) { e.Graphics.Clear(BackColor); return; }
-                e.Graphics.InterpolationMode = InterpolationMode.Bilinear;
-                e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
+                if (target.Width <= 0 || target.Height <= 0) return;
+                if (field == null) {
+                    using var fill = new SolidBrush(BackColor);
+                    graphics.FillRectangle(fill, target);
+                    return;
+                }
+                graphics.InterpolationMode = InterpolationMode.Bilinear;
+                graphics.PixelOffsetMode = PixelOffsetMode.Half;
                 using var attributes = new ImageAttributes();
                 attributes.SetWrapMode(WrapMode.TileFlipXY);
-                e.Graphics.DrawImage(field, ClientRectangle, 0, 0, field.Width, field.Height, GraphicsUnit.Pixel, attributes);
+                graphics.DrawImage(field, target, 0, 0, field.Width, field.Height, GraphicsUnit.Pixel, attributes);
             }
 
             protected override void Dispose(bool disposing)

@@ -53,18 +53,22 @@ namespace Annex.Hud
         protected sealed class Layer : HudForm
         {
             Bitmap source;
+            Rectangle viewport;
+            AmbientLight margins;
             public bool Rounded { get; set; }
             public Size OriginalSize { get; set; }
             protected override bool ClickThrough => true;
             protected override Padding ShadowPad => Padding.Empty;
 
-            public void SetFrame(Bitmap bitmap, Rectangle bounds, byte alpha)
+            public void SetFrame(Bitmap bitmap, Rectangle bounds, byte alpha, Rectangle viewport = default, AmbientLight margins = null)
             {
                 source = bitmap;
+                this.viewport = viewport;
+                this.margins = margins;
                 try {
                     InvalidateSurface();
                     ShowOverlay(bounds, alpha, 1);
-                } finally { source = null; }
+                } finally { source = null; this.margins = null; }
             }
 
             protected override void PaintSurface(Graphics g, SizeF size)
@@ -75,13 +79,17 @@ namespace Annex.Hud
                     var rect = new RectangleF(s, s, size.Width - 2 * s, size.Height - 2 * s);
                     using (var path = Theme.Rounded(rect, 7 * s)) g.SetClip(path);
                 }
-                if (source.Size == ContentBounds.Size) g.DrawImageUnscaled(source, Point.Empty);
+                var target = viewport.IsEmpty ? new Rectangle(Point.Empty, ContentBounds.Size) : viewport;
+                if (target.Size != ContentBounds.Size) {
+                    g.Clear(HudPalette.Dialog);
+                    margins?.Draw(g);
+                }
+                if (source.Size == target.Size) g.DrawImageUnscaled(source, target.Location);
                 else {
                     g.InterpolationMode = InterpolationMode.Bilinear;
-                    var target = new Rectangle(Point.Empty, ContentBounds.Size);
                     // The blur sample may itself be downscaled non-proportionally.
                     // Crop using the full frame's aspect, keeping its center fixed.
-                    if (!OriginalSize.IsEmpty && OriginalSize != target.Size) {
+                    if (viewport.IsEmpty && !OriginalSize.IsEmpty && OriginalSize != target.Size) {
                         double scale = Math.Max((double)target.Width / OriginalSize.Width, (double)target.Height / OriginalSize.Height);
                         int w = (int)Math.Round(OriginalSize.Width * scale), h = (int)Math.Round(OriginalSize.Height * scale);
                         target = new Rectangle((target.Width - w) / 2, (target.Height - h) / 2, w, h);
