@@ -409,8 +409,8 @@ namespace Annex.App
         internal static Form PasswordForm(string account, out TextBox tb, Func<string, bool> rejected = null, SignInAccount info = null)
         {
             info = info ?? new SignInAccount(false, null, false);
-            var bodyFont = new Font("Segoe UI", 9.5f);
-            var titleFont = new Font("Segoe UI Semibold", 13f);
+            var bodyFont = Theme.DialogBody(Theme.Scale(null));
+            var titleFont = Theme.DialogTitle(Theme.Scale(null));
             Form d = Theme.CreateDialog("Annex - one-time setup", bodyFont, titleFont);
             d.StartPosition = FormStartPosition.CenterScreen;
             d.ShowInTaskbar = true;

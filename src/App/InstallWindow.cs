@@ -24,10 +24,7 @@ namespace Annex.App
 
         public InstallWindow(string title)
         {
-            Text = "Annex"; FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = MinimizeBox = ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
-            BackColor = Theme.Background; ForeColor = Theme.Text; AutoScaleMode = AutoScaleMode.None;
-            Theme.DarkChrome(this);
+            Theme.StyleDialog(this, "Annex");
 
             titleLabel = new Label { Text = title ?? "", ForeColor = Theme.Text, UseMnemonic = false, AutoEllipsis = true };
             step = new Label { ForeColor = Theme.Text, UseMnemonic = false, AutoEllipsis = true, Text = "Starting..." };
@@ -49,8 +46,8 @@ namespace Annex.App
             if (scale < 0.5f) scale = 1f;
             appliedScale = scale;
             Font oldBody = bodyFont, oldTitle = titleFont;
-            bodyFont = new Font("Segoe UI", 9.5f * 96f / 72f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-            titleFont = new Font("Segoe UI Semibold", 14f * 96f / 72f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+            bodyFont = Theme.DialogBody(scale);
+            titleFont = Theme.DialogTitle(scale);
             Font = bodyFont; titleLabel.Font = titleFont;
             oldBody?.Dispose(); oldTitle?.Dispose();
 
@@ -62,7 +59,7 @@ namespace Annex.App
             done.SetBounds(pad, detail.Bottom + Theme.Px(12, scale), contentW, Math.Max(Theme.Px(104, scale), lineH * 5 + Theme.Px(8, scale)));
 
             int btnW = Math.Max(Theme.Px(112, scale), TextRenderer.MeasureText("Canceling...", bodyFont).Width + Theme.Px(28, scale));
-            int btnH = Math.Max(Theme.Px(36, scale), lineH + Theme.Px(16, scale));
+            int btnH = Math.Max(Theme.Px(Theme.ActionHeight, scale), lineH + Theme.Px(12, scale));
             int statusH = Math.Max(Math.Max(btnH, Theme.Px(46, scale)), lineH * 3 + Theme.Px(4, scale));
             status.SetBounds(pad, done.Bottom + Theme.Px(10, scale), Math.Max(Theme.Px(120, scale), contentW - btnW - Theme.Px(16, scale)), statusH);
             action.SetBounds(pad + contentW - btnW, status.Top + (status.Height - btnH) / 2, btnW, btnH);

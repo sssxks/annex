@@ -25,7 +25,8 @@ namespace Annex.Hud
         public static readonly Color Hover = Pick(Color.FromArgb(37, 42, 57), SystemColors.Highlight);
         public static readonly Color HudGlass = Pick(Color.FromArgb(222, 13, 15, 20), SystemColors.Window);
         public static readonly Color CornerGlass = Pick(Color.FromArgb(178, 13, 15, 20), SystemColors.Window);
-        public static readonly Color PopoverGlass = Pick(Color.FromArgb(245, 19, 22, 30), SystemColors.Window);
+        public static readonly Color Dialog = Pick(Color.FromArgb(19, 22, 30), SystemColors.Window);
+        public static readonly Color PopoverGlass = Pick(Color.FromArgb(245, Dialog), SystemColors.Window);
         public static readonly Color Hairline = Pick(Color.FromArgb(34, 255, 255, 255), SystemColors.WindowText);
         public static readonly Color StrongBorder = Theme.Border;
         public static readonly Color OffWhite = Pick(Color.FromArgb(245, 235, 241, 255), SystemColors.Highlight);

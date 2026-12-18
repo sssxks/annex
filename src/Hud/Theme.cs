@@ -51,18 +51,32 @@ namespace Annex.Hud
 
         public static Icon AppIcon;
 
+        public const int ActionHeight = 32;
+        public static Font DialogBody(float scale) => new Font("Segoe UI", 12.5f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+        public static Font DialogTitle(float scale) => new Font("Segoe UI Semibold", 15f * scale, FontStyle.Regular, GraphicsUnit.Pixel);
+
+        public static void StyleDialog(Form form, string caption, bool resizable = false)
+        {
+            form.Text = caption;
+            form.AutoScaleMode = AutoScaleMode.None;
+            form.StartPosition = FormStartPosition.CenterParent;
+            form.BackColor = HudPalette.Dialog;
+            form.ForeColor = Text;
+            if (!resizable) {
+                form.FormBorderStyle = FormBorderStyle.FixedDialog;
+                form.MaximizeBox = form.MinimizeBox = form.ShowInTaskbar = false;
+            }
+            DarkChrome(form);
+        }
+
         public static Form CreateDialog(string title, Font bodyFont, params IDisposable[] owned)
         {
-            var form = new Form {
-                Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
-                MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false,
-                BackColor = Background, ForeColor = Text, Font = bodyFont, AutoScaleMode = AutoScaleMode.None
-            };
+            var form = new Form { Font = bodyFont };
+            StyleDialog(form, title);
             form.Disposed += delegate {
                 bodyFont.Dispose();
                 if (owned != null) foreach (IDisposable item in owned) item?.Dispose();
             };
-            DarkChrome(form);
             return form;
         }
 
@@ -77,7 +91,7 @@ namespace Annex.Hud
             form.HandleCreated += delegate {
                 try {
                     int on = 1; Win32.DwmSetWindowAttribute(form.Handle, 20, ref on, 4);
-                    int caption = Background.R | Background.G << 8 | Background.B << 16; Win32.DwmSetWindowAttribute(form.Handle, 35, ref caption, 4);
+                    int caption = form.BackColor.R | form.BackColor.G << 8 | form.BackColor.B << 16; Win32.DwmSetWindowAttribute(form.Handle, 35, ref caption, 4);
                     Win32.SetCornerPreference(form.Handle, true);
                     if (!revealed) { int cloak = 1; Win32.DwmSetWindowAttribute(form.Handle, 13, ref cloak, 4); }
                 } catch { }
@@ -147,12 +161,13 @@ namespace Annex.Hud
         }
     }
 
-    enum ButtonKind { Primary, Secondary, Danger, Ghost }
+    enum ButtonKind { Primary, Secondary, Danger, Ghost, Selected }
 
     // Rounded, owner-drawn button. Falls back to the standard button in high-contrast mode.
     sealed class AnnexButton : Button
     {
         ButtonKind kind;
+        public HudGlyph Glyph { get; set; }
         bool hover, down;
         Font cachedPrimaryFont, cachedBaseFont;
 
@@ -182,8 +197,12 @@ namespace Annex.Hud
             float scale = Theme.Scale(this), penWidth = Math.Max(1f, scale), inset = penWidth * 0.5f;
             var rect = new RectangleF(inset, inset, Width - inset * 2f - 0.5f, Height - inset * 2f - 0.5f);
             Color fillCol = Color.Transparent, border, text;
-            if (kind == ButtonKind.Ghost) {
-                if (Enabled && (hover || down)) fillCol = Color.FromArgb(down ? 42 : 26, 255, 255, 255);
+            if (kind == ButtonKind.Selected) {
+                fillCol = HudPalette.AccentSoft;
+                border = Focused && ShowFocusCues ? Theme.Accent : Color.Transparent;
+                text = Theme.Accent;
+            } else if (kind == ButtonKind.Ghost) {
+                if (Enabled && (hover || down)) fillCol = down ? HudPalette.IconActive : HudPalette.IconHover;
                 border = Enabled && Focused && ShowFocusCues ? Theme.Accent : Color.Transparent;
                 text = !Enabled ? Theme.Faint : (hover || down) ? Theme.Text : Theme.Muted;
             } else if (!Enabled) {
@@ -196,16 +215,26 @@ namespace Annex.Hud
                 border = Focused && ShowFocusCues ? Theme.Bad : Color.FromArgb(105, 243, 139, 168); text = Theme.Bad;
             } else {
                 fillCol = down ? Theme.Border : hover ? Theme.SurfaceHover : Theme.Surface;
-                border = Focused && ShowFocusCues ? Theme.Accent : Color.FromArgb(36, 255, 255, 255); text = Theme.Text;
+                border = Focused && ShowFocusCues ? Theme.Accent : HudPalette.Hairline; text = Theme.Text;
             }
-            using (var path = Theme.Rounded(rect, kind == ButtonKind.Ghost ? rect.Height / 2f : 8f * scale)) {
+            using (var path = Theme.Rounded(rect, rect.Height / 2f)) {
                 if (fillCol != Color.Transparent) using (var fill = new SolidBrush(fillCol)) g.FillPath(fill, path);
                 if (border != Color.Transparent) using (var pen = new Pen(border, penWidth)) g.DrawPath(pen, path);
             }
             var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
             if (!UseMnemonic) flags |= TextFormatFlags.NoPrefix;
             else if (!ShowKeyboardCues) flags |= TextFormatFlags.HidePrefix;
-            TextRenderer.DrawText(g, Text, kind == ButtonKind.Primary && Enabled ? GetPrimaryFont(Font) : Font, Rectangle.Round(rect), text, flags);
+            var font = Enabled && kind is ButtonKind.Primary or ButtonKind.Selected ? GetPrimaryFont(Font) : Font;
+            if (Glyph != HudGlyph.None) {
+                int icon = Theme.Px(14, scale), gap = Theme.Px(6, scale);
+                int label = TextRenderer.MeasureText(g, Text, font, Size.Empty, flags | TextFormatFlags.NoPadding).Width;
+                float left = Math.Max(4 * scale, (Width - label - icon - gap) / 2f);
+                HudIcons.Draw(g, Glyph, new RectangleF(left, (Height - icon) / 2f, icon, icon), text, false);
+                rect.X = left + icon + gap;
+                rect.Width = Width - rect.X;
+                flags = (flags & ~TextFormatFlags.HorizontalCenter) | TextFormatFlags.NoPadding;
+            }
+            TextRenderer.DrawText(g, Text, font, Rectangle.Round(rect), text, flags);
         }
 
         Font GetPrimaryFont(Font baseFont)

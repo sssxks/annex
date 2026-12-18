@@ -122,17 +122,18 @@ namespace Annex.Hud
 
         public static string PromptAddress(IWin32Window owner, string initial, Func<string, bool> valid)
         {
-            using Form form = Theme.CreateDialog("Client address", new Font("Segoe UI", 10f));
+            using Form form = Theme.CreateDialog("Client address", Theme.DialogBody(Theme.Scale(null)));
             float s = Theme.Scale(form);
             int pad = Theme.Px(22, s), right = pad + Theme.Px(360, s);
             var label = new Label { Text = "Hostname or IP address without a port", ForeColor = Theme.Text, AutoSize = true, Left = pad, Top = pad };
             var field = new TextBox { Text = initial, MaxLength = 253, AccessibleName = "Hostname or IP address",
-                Left = pad, Width = right - pad, BackColor = HudPalette.AppBg, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle };
-            form.Controls.AddRange(new Control[] { label, field });
-            field.Top = label.Bottom + Theme.Px(10, s);
+                ForeColor = Theme.Text };
+            var input = new FieldBox(field) { Left = pad, Width = right - pad };
+            form.Controls.AddRange(new Control[] { label, input });
+            input.Top = label.Bottom + Theme.Px(10, s);
             var ok = MakeButton("Use address", ButtonKind.Primary, DialogResult.OK, s);
             var cancel = MakeButton("Cancel", ButtonKind.Secondary, DialogResult.Cancel, s);
-            LayoutButtonRow(form, pad, ref right, field.Bottom + pad, s, cancel, ok);
+            LayoutButtonRow(form, pad, ref right, input.Bottom + pad, s, cancel, ok);
             form.CancelButton = cancel;
             form.AcceptButton = ok;
             field.TextChanged += delegate { ok.Enabled = valid(field.Text.Trim()); };
@@ -155,7 +156,7 @@ namespace Annex.Hud
 
         static void LayoutButtonRow(Form form, int marginX, ref int contentRight, int top, float s, params AnnexButton[] buttons)
         {
-            int btnH = Theme.Px(36, s), minW = Theme.Px(96, s), gap = Theme.Px(8, s);
+            int btnH = Theme.Px(Theme.ActionHeight, s), minW = Theme.Px(96, s), gap = Theme.Px(8, s);
             int[] widths = new int[buttons.Length];
             int totalW = gap * Math.Max(0, buttons.Length - 1), rowH = btnH;
             for (int i = 0; i < buttons.Length; i++) {
@@ -175,8 +176,8 @@ namespace Annex.Hud
 
         internal static Form Build(string title, string message, string confirm, string cancel, ButtonKind kind, Color tone)
         {
-            var headingFont = new Font("Segoe UI Semibold", 12.5f);
-            Form form = Theme.CreateDialog("Annex", new Font("Segoe UI", 9.5f), headingFont);
+            var headingFont = Theme.DialogTitle(Theme.Scale(null));
+            Form form = Theme.CreateDialog("Annex", Theme.DialogBody(Theme.Scale(null)), headingFont);
             float s = Theme.Scale(form);
             int marginX = Theme.Px(24, s), marginTop = Theme.Px(22, s), badgeSize = Theme.Px(36, s);
             int textLeft = marginX + badgeSize + Theme.Px(14, s), textWidth = Theme.Px(356, s), contentRight = textLeft + textWidth;
@@ -203,9 +204,9 @@ namespace Annex.Hud
 
         internal static Form BuildPairing(string title, string instructions)
         {
-            var headingFont = new Font("Segoe UI Semibold", 13f);
+            var headingFont = Theme.DialogTitle(Theme.Scale(null));
             var cardFont = new Font("Segoe UI", 9f);
-            Form form = Theme.CreateDialog("Annex", new Font("Segoe UI", 9.5f), headingFont, cardFont);
+            Form form = Theme.CreateDialog("Annex", Theme.DialogBody(Theme.Scale(null)), headingFont, cardFont);
             float s = Theme.Scale(form);
             int padX = Theme.Px(24, s), contentW = Theme.Px(560, s), contentRight = padX + contentW;
 
@@ -214,7 +215,7 @@ namespace Annex.Hud
                 Left = padX, Top = Theme.Px(20, s), AutoSize = true, MaximumSize = new Size(contentW, 0),
                 Font = headingFont, ForeColor = Theme.Text, UseMnemonic = false
             };
-            var steps = new PairingSteps { Left = padX, Width = contentW, Font = cardFont, BackColor = Theme.Background };
+            var steps = new PairingSteps { Left = padX, Width = contentW, Font = cardFont, BackColor = HudPalette.Dialog };
             form.Controls.AddRange(new Control[] { heading, steps });
             steps.Top = heading.Top + heading.PreferredSize.Height + Theme.Px(14, s);
             steps.Text = instructions ?? "";
@@ -228,10 +229,10 @@ namespace Annex.Hud
 
         internal static Form BuildCustomResolution(int initialWidth, int initialHeight, Func<int, int, string> formatRatio, out Func<CustomResolutionResult> readResult)
         {
-            var headingFont = new Font("Segoe UI Semibold", 12.5f);
+            var headingFont = Theme.DialogTitle(Theme.Scale(null));
             var labelFont = new Font("Segoe UI Semibold", 8.5f);
             var inputFont = new Font("Consolas", 10.5f);
-            Form form = Theme.CreateDialog("Annex", new Font("Segoe UI", 9.5f), headingFont, labelFont, inputFont);
+            Form form = Theme.CreateDialog("Annex", Theme.DialogBody(Theme.Scale(null)), headingFont, labelFont, inputFont);
             float s = Theme.Scale(form);
             int padX = Theme.Px(24, s), contentW = Theme.Px(340, s), contentRight = padX + contentW;
 
@@ -251,7 +252,7 @@ namespace Annex.Hud
             var hField = new FieldBox(hBox) { Left = padX + fieldW + crossW, Top = fieldTop, Width = contentW - fieldW - crossW };
             var cross = new Label { Text = "\u00D7", Left = padX + fieldW, Top = fieldTop, Width = crossW, Height = wField.Height, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Muted, Font = headingFont, UseMnemonic = false };
             var preview = new Label { Name = "CustomRatioPreview", Left = padX, Top = wField.Bottom + Theme.Px(10, s), AutoSize = true, MaximumSize = new Size(contentW, 0), ForeColor = Theme.Muted, UseMnemonic = false };
-            var saveCheck = new CheckBox { Name = "SavePresetCheck", Text = "Save to preset list (annex.toml)", Left = padX, AutoSize = true, Checked = true, ForeColor = Theme.Text, BackColor = Theme.Background, UseMnemonic = false };
+            var saveCheck = new CheckBox { Name = "SavePresetCheck", Text = "Save to preset list (annex.toml)", Left = padX, AutoSize = true, Checked = true, ForeColor = Theme.Text, BackColor = HudPalette.Dialog, UseMnemonic = false };
             form.Controls.AddRange(new Control[] { wLbl, hLbl, wField, cross, hField, preview, saveCheck });
 
             AnnexButton apply = MakeButton("Apply", ButtonKind.Primary, DialogResult.OK, s, "ApplyCustomButton");

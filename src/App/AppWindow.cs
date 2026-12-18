@@ -33,20 +33,15 @@ namespace Annex.App
 
         public AppWindow()
         {
-            Text = "Open an app in Annex";
-            bodyFont = new Font("Segoe UI", 9.5f);
-            titleFont = new Font("Segoe UI Semibold", 14f);
-            Font = bodyFont;
-            AutoScaleMode = AutoScaleMode.None;
+            Theme.StyleDialog(this, "Open an app in Annex", resizable: true);
             float s = Theme.Scale(this);
+            bodyFont = Theme.DialogBody(s);
+            titleFont = Theme.DialogTitle(s);
+            Font = bodyFont;
             ClientSize = new Size(Theme.Px(600, s), Theme.Px(520, s));
             MinimumSize = new Size(Theme.Px(480, s), Theme.Px(440, s));
-            StartPosition = FormStartPosition.CenterParent;
-            BackColor = Theme.Background;
-            ForeColor = Theme.Text;
-            Theme.DarkChrome(this);
 
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(Theme.Px(22, s), Theme.Px(20, s), Theme.Px(22, s), Theme.Px(18, s)), ColumnCount = 1, RowCount = 5, BackColor = Theme.Background };
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(Theme.Px(22, s), Theme.Px(20, s), Theme.Px(22, s), Theme.Px(18, s)), ColumnCount = 1, RowCount = 5, BackColor = HudPalette.Dialog };
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -75,9 +70,9 @@ namespace Annex.App
             };
             layout.Controls.Add(searchField, 0, 1);
 
-            var listHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Background, Margin = new Padding(0, 0, 0, Theme.Px(10, s)) };
-            list = new ListBox { Dock = DockStyle.Fill, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = Theme.Px(54, s), BorderStyle = BorderStyle.None, BackColor = Theme.Background, ForeColor = Theme.Text, IntegralHeight = false, AccessibleName = "Installed apps" };
-            emptyLabel = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Muted, BackColor = Theme.Background, UseMnemonic = false, Visible = false, Padding = new Padding(Theme.Px(24, s), 0, Theme.Px(24, s), 0) };
+            var listHost = new Panel { Dock = DockStyle.Fill, BackColor = HudPalette.Dialog, Margin = new Padding(0, 0, 0, Theme.Px(10, s)) };
+            list = new ListBox { Dock = DockStyle.Fill, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = Theme.Px(54, s), BorderStyle = BorderStyle.None, BackColor = HudPalette.Dialog, ForeColor = Theme.Text, IntegralHeight = false, AccessibleName = "Installed apps" };
+            emptyLabel = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Muted, BackColor = HudPalette.Dialog, UseMnemonic = false, Visible = false, Padding = new Padding(Theme.Px(24, s), 0, Theme.Px(24, s), 0) };
             emptyLabel.Click += delegate { if (search.Enabled) search.Focus(); };
             HandleCreated += delegate { list.ItemHeight = Theme.Px(54, Theme.Scale(this)); };
             Theme.DarkScrollbars(list);
@@ -98,7 +93,7 @@ namespace Annex.App
             layout.Controls.Add(detail, 0, 3);
             layout.Resize += delegate { detail.MaximumSize = new Size(Math.Max(Theme.Px(200, Theme.Scale(this)), layout.ClientSize.Width - layout.Padding.Horizontal), 0); };
 
-            var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty, BackColor = Theme.Background };
+            var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty, BackColor = HudPalette.Dialog };
             open = MakeButton("Open", ButtonKind.Primary, s, delegate { Launch(); });
             browse = MakeButton("Browse app...", ButtonKind.Secondary, s, delegate { BrowseRequested?.Invoke(this, EventArgs.Empty); });
             refresh = MakeButton("Refresh apps", ButtonKind.Ghost, s, delegate { RefreshRequested?.Invoke(this, EventArgs.Empty); });
@@ -115,7 +110,7 @@ namespace Annex.App
         {
             var button = new AnnexButton {
                 Text = text, AccessibleName = text, Kind = kind, AutoSize = true,
-                MinimumSize = new Size(kind == ButtonKind.Primary ? Theme.Px(110, scale) : 0, Theme.Px(36, scale)),
+                MinimumSize = new Size(kind == ButtonKind.Primary ? Theme.Px(110, scale) : 0, Theme.Px(Theme.ActionHeight, scale)),
                 Margin = new Padding(0, 0, Theme.Px(8, scale), 0),
                 Padding = new Padding(Theme.Px(14, scale), Theme.Px(2, scale), Theme.Px(14, scale), Theme.Px(2, scale))
             };
@@ -208,7 +203,7 @@ namespace Annex.App
         void DrawApp(object sender, DrawItemEventArgs e)
         {
             var g = e.Graphics;
-            using (var back = new SolidBrush(Theme.Background)) g.FillRectangle(back, e.Bounds);
+            using (var back = new SolidBrush(HudPalette.Dialog)) g.FillRectangle(back, e.Bounds);
             if (e.Index < 0 || e.Index >= list.Items.Count) return;
             var app = (AgentApp)list.Items[e.Index];
             float s = Theme.Scale(this);
