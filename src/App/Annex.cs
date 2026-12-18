@@ -493,14 +493,14 @@ namespace Annex.App
 
         public string FailureHelp(string account, int reason)
         {
-            if (reason == SignInFailure.AccountLockedOut) return "Windows locked this account after too many wrong passwords. Wait until the lockout ends (usually 10 minutes), then choose Start desktop.";
-            if (reason == SignInFailure.AccountRestricted) return "Windows refused this account for this kind of sign-in. Accounts without a password can't sign in to the Annex desktop: set a password in Settings > Accounts > Sign-in options, then choose Start desktop.";
-            if (reason == SignInFailure.PasswordExpired || reason == SignInFailure.MustChangePassword) return "Windows wants a new password for this account. Change it (Ctrl+Alt+Del > Change a password), then choose Start desktop.";
+            if (reason == SignInFailure.AccountLockedOut) return "Windows locked this account after too many wrong passwords. Wait until the lockout ends (usually 10 minutes), then choose Start.";
+            if (reason == SignInFailure.AccountRestricted) return "Windows refused this account for this kind of sign-in. Accounts without a password can't sign in to the Annex desktop: set a password in Settings > Accounts > Sign-in options, then choose Start.";
+            if (reason == SignInFailure.PasswordExpired || reason == SignInFailure.MustChangePassword) return "Windows wants a new password for this account. Change it (Ctrl+Alt+Del > Change a password), then choose Start.";
             if (reason == SignInFailure.AccountDisabled || reason == SignInFailure.AccountExpired) return "Windows reports this account as disabled or expired.";
             string text = PasswordHint(account);
             if (PasswordlessOnly) text += " Windows Hello-only sign-in is on for this PC, which blocks passwords: turn off \"only allow Windows Hello sign-in for Microsoft accounts\" in Settings > Accounts > Sign-in options.";
             else if (MicrosoftAccount) text += " If you changed it online or have only used a PIN on this PC, lock the PC and sign in once with the password so Windows learns it.";
-            return text + " Choose Start desktop to try again.";
+            return text + " Choose Start to try again.";
         }
 
         public static void OpenSignInOptions()

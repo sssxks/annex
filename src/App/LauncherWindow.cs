@@ -697,7 +697,7 @@ namespace Annex.App
                 if (defaultTitle) stage.StageTitle = setupReady ? "" : "Desktop setup";
                 stage.ShowResolution = setupReady && string.IsNullOrEmpty(customStageSubtitle);
                 stage.StageSubtitle = !string.IsNullOrEmpty(customStageSubtitle) ? customStageSubtitle
-                    : setupReady ? ResolutionName : "Enable Windows child sessions to start the desktop.";
+                    : setupReady ? ResolutionName : StagePanel.SetupSubtitle;
                 stage.ActionLabel = ending ? "" : !setupReady ? "Troubleshoot" : orphanedSession ? "Resume" : "Start";
             }
             if ((isBooting || !stage.ShowResolution) && dropdownOwner == DropdownOwner.StageResolution) CloseDropdown();

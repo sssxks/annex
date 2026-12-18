@@ -67,13 +67,13 @@ namespace Annex.App
             showItem = Item("Show Annex", HudGlyph.AppWindow, delegate { Show(); });
             minimizeItem = Item("Minimize to tray", HudGlyph.Minus, delegate { MinimizeToTray(); });
             troubleshootItem = Item("Troubleshoot…", HudGlyph.Wrench, delegate { Troubleshoot(); });
-            var autoConnectItem = Item("Start on launch", HudGlyph.Check, (sender, e) => {
+            var autoConnectItem = Item("Auto-start desktop", HudGlyph.Check, (sender, e) => {
                 try {
                     ConfigStore.SetAutoConnect(root, !((ToolStripMenuItem)sender).Checked);
                     displayConfig.Reload();
                 } catch (Exception ex) {
                     AppLog.Write("save auto-connect: " + ex.Message);
-                    tray.ShowBalloonTip(3000, "Could not save Start on launch", ex.Message, ToolTipIcon.Error);
+                    tray.ShowBalloonTip(3000, "Could not save Auto-start desktop", ex.Message, ToolTipIcon.Error);
                 }
             });
             forgetPasswordItem = Item("Forget saved password", HudGlyph.LockOpen, delegate {
@@ -180,7 +180,7 @@ namespace Annex.App
                 }
                 if (!phase.IsEnding && e.CloseReason == CloseReason.UserClosing && !explicitExit && !detachExit && (State() != 0 || ActiveChild != 0 || HasOrphanChild())) {
                     if (window.ParkedInTray) window.RestoreFromTray();
-                    if (!RunModal(() => AnnexDialog.Ask(window, "Close Annex and end desktop?", "This signs out the Annex desktop and closes its apps. Unsaved changes will be lost. To keep the session, choose Detach from the tray menu.", "End desktop & exit", "Cancel", true))) {
+                    if (!RunModal(() => AnnexDialog.Ask(window, "Shut down the desktop and exit Annex?", "This signs out the Annex desktop and closes its apps. Unsaved changes will be lost. To keep the session, choose Detach from the tray menu.", "Shutdown & exit", "Cancel", true))) {
                         e.Cancel = true;
                         return;
                     }
@@ -892,7 +892,7 @@ namespace Annex.App
             AppLog.Write("viewer disconnected, extended reason " + reason);
             if (!wasConnected && (reason == 12 || reason == 18 || reason == 5) && HasOrphanChild()) {
                 ReturnToIdle();
-                window.ShowGuidance("Could not resume this desktop", "Try Resume desktop again. Shutdown closes all its apps.");
+                window.ShowGuidance("Could not resume this desktop", "Try Resume again. Shutdown closes all its apps.");
                 return true;
             }
             if (reason != 2 && reason != 12) return false;

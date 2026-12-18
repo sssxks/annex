@@ -335,7 +335,7 @@ public static class LauncherTests
                 ClickButton();
                 Test.Assert(attach == 1 && cancel == 1, "visible Cancel was not clickable");
                 form.SetSession("Ready", false, true);
-                form.ShowGuidance("Could not resume this desktop", "Try Resume desktop again.");
+                form.ShowGuidance("Could not resume this desktop", "Try Resume again.");
                 stage.Refresh();
                 var retry = stage.ActionBounds;
                 form.SetSession("Connecting...", false, true);

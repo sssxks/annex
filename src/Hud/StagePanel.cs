@@ -18,6 +18,7 @@ namespace Annex.Hud
 
         public bool IsBooting, SetupRequired, ShowResolution;
         public string StageTitle = "";
+        public const string SetupSubtitle = "Enable Windows child sessions.";
         public string StageSubtitle = "";
         public string ActionLabel = "";
         readonly Stopwatch clock = Stopwatch.StartNew();
@@ -376,7 +377,7 @@ namespace Annex.Hud
                         if (t > .5f) {
                             Color ink = Fade(Theme.Text, 2 * t - 1);
                             Label("Desktop setup", cy - 25, 26, (float)Math.Round(14 + .0055f * unit), ink, true);
-                            Label("Enable Windows child sessions to connect.", cy + 3, 21, (float)Math.Round(11 + .0023f * unit), ink);
+                            Label(SetupSubtitle, cy + 3, 21, (float)Math.Round(11 + .0023f * unit), ink);
                         }
                         DrawAction(g, text, s, cx + 57 * (1 - t), cy + gap + 22 * t, 126 + 38 * t, t);
                     }

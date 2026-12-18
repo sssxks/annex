@@ -10,8 +10,8 @@ Choose **Detach** in the tray menu to exit Annex and leave the desktop signed in
 Reopen Annex to resume it. **Shutdown** in the tray menu immediately signs out the desktop, closes its apps and exits Annex.
 Closing the window asks for confirmation first. **Session → Shutdown** signs out and leaves Annex open.
 
-With a saved password, Annex starts or resumes the desktop automatically. Uncheck **Start on launch**
-in the tray menu to wait for a manual connection. This sets `auto_connect = false` under `[launcher]`
+With a saved password, Annex starts or resumes the desktop automatically. Uncheck **Auto-start desktop**
+in the tray menu to choose Start or Resume manually. This sets `auto_connect = false` under `[launcher]`
 in `annex.toml` and keeps the saved password.
 
 ## Release input without the mouse

@@ -83,7 +83,7 @@ namespace Annex.Core
         public static TimeSpan StallAfter = TimeSpan.FromSeconds(150);
         public static Func<DateTime> UtcNow = () => DateTime.UtcNow;
         public static Action<ProcessInfo> EndStalled = NativeProcess.EndStalledHost;
-        const string StalledMessage = "Sunshine stopped answering. This happens after Apply or Restart on its web page: Sunshine only comes back by itself when it runs as a Windows service. Choose Start to run it again.";
+        const string StalledMessage = "Sunshine stopped answering. This happens after Apply or Restart on its web page: Sunshine only comes back by itself when it runs as a Windows service. Choose Start Host to run it again.";
         static readonly Dictionary<string, ProcessInfo> stalled = new Dictionary<string, ProcessInfo>(StringComparer.Ordinal);
 
         readonly object gate = new object();

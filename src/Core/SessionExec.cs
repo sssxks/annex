@@ -667,7 +667,7 @@ namespace Annex.Core
                 using (var done = new CancellationTokenSource()) {
                     try { pipe.Connect(3000); }
                     catch (TimeoutException) {
-                        WriteErrorLine(stderr, "Could not connect to the Annex child helper exec pipe. If you updated Annex.exe, use Shutdown then Start desktop to load the current helper.");
+                        WriteErrorLine(stderr, "Could not connect to the Annex child helper exec pipe. If you updated Annex.exe, use Shutdown, then Start to load the current helper.");
                         return 1;
                     }
                     verifyServer?.Invoke(pipe);
