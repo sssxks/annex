@@ -7,7 +7,7 @@ namespace Annex.Core
 {
     // File events can arrive in bursts, including rename-over saves. Only the launcher
     // thread reads a snapshot and publishes it, after one quiet 250 ms timer interval.
-    sealed class DisplayConfigMonitor : IDisposable
+    sealed class ConfigMonitor : IDisposable
     {
         readonly string root;
         readonly FileSystemWatcher watcher;
@@ -22,7 +22,7 @@ namespace Annex.Core
         public event Action<DisplaySettings> DisplayChanged;
         public event Action<string> Invalid;
 
-        public DisplayConfigMonitor(string root)
+        public ConfigMonitor(string root)
         {
             this.root = root;
             watcher = new FileSystemWatcher(root, ConfigStore.FileName) {
@@ -51,7 +51,7 @@ namespace Annex.Core
             pending = false;
             Config next;
             try {
-                next = ConfigStore.ReadDisplayConfig(root);
+                next = ConfigStore.Read(root);
             } catch (Exception ex) {
                 if (ex is IOException && retries++ < 3) { pending = true; return; }
                 if (LastError != ex.Message) Invalid?.Invoke(ex.Message);

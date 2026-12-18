@@ -11,7 +11,7 @@ namespace Annex.Core
     {
         public const int MaxRegisteredApps = 16;
         public readonly DisplaySettings Display;
-        public bool AutoConnect { get; private set; } = true;
+        public bool AutoStartDesktop { get; private set; } = true;
         public string AddressKey { get; private set; }
         public string CustomHost { get; private set; }
         public string SingBoxUrl { get; private set; }
@@ -31,11 +31,13 @@ namespace Annex.Core
         {
             if (!requireDisplay && string.IsNullOrWhiteSpace(tomlText)) return Default();
             ConfigDocument doc = ConfigDocument.Parse(tomlText);
+            if (doc.Value("launcher", "auto_connect") != null)
+                throw new InvalidDataException("Rename launcher.auto_connect to launcher.auto_start_desktop in annex.toml.");
             return new Config(ParseDisplay(doc, requireDisplay), ParsePresets(doc), ParseRegisteredApps(doc)) {
-                AutoConnect = doc.Value("launcher", "auto_connect") switch {
+                AutoStartDesktop = doc.Value("launcher", "auto_start_desktop") switch {
                     null => true,
                     BooleanValueSyntax flag => flag.Value,
-                    _ => throw new InvalidDataException("launcher.auto_connect must be true or false.")
+                    _ => throw new InvalidDataException("launcher.auto_start_desktop must be true or false.")
                 },
                 AddressKey = (doc.Value("streaming", "address") as StringValueSyntax)?.Value,
                 CustomHost = (doc.Value("streaming", "custom_host") as StringValueSyntax)?.Value,
@@ -87,7 +89,7 @@ namespace Annex.Core
             return "# Annex configuration" + nl
                 + "# Save to apply display settings and refresh presets. Use scale = \"auto\" or 100–500." + nl + nl
                 + "[launcher]" + nl
-                + "auto_connect = " + (AutoConnect ? "true" : "false") + nl + nl
+                + "auto_start_desktop = " + (AutoStartDesktop ? "true" : "false") + nl + nl
                 + "[display]" + nl
                 + "width = " + Display.Width.ToString(CultureInfo.InvariantCulture) + nl
                 + "height = " + Display.Height.ToString(CultureInfo.InvariantCulture) + nl
@@ -107,7 +109,7 @@ namespace Annex.Core
 
         public static string FilePath(string root) => Path.Combine(root, FileName);
 
-        public static Config ReadDisplayConfig(string root)
+        public static Config Read(string root)
         {
             string text = AtomicFile.TryReadAllText(FilePath(root), MaxFileBytes)
                 ?? throw new IOException("Cannot read annex.toml (missing, locked or over 128 KiB).");
@@ -130,11 +132,11 @@ namespace Annex.Core
             return path;
         }
 
-        public static void SetAutoConnect(string root, bool enabled)
+        public static void SetAutoStartDesktop(string root, bool enabled)
         {
             string path = FilePath(root);
             FileLock.WithLock(path, () => {
-                WriteValidated(path, ConfigDocument.SetValue(ReadOrDefault(path), "launcher", "auto_connect", enabled ? "true" : "false"));
+                WriteValidated(path, ConfigDocument.SetValue(ReadOrDefault(path), "launcher", "auto_start_desktop", enabled ? "true" : "false"));
             });
         }
 

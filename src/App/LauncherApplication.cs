@@ -15,12 +15,12 @@ namespace Annex.App
     sealed class LauncherApplication : IDisposable
     {
         readonly string root;
-        readonly DisplayConfigMonitor displayConfig;
+        readonly ConfigMonitor config;
         readonly LauncherWindow window;
         readonly ViewerCursor viewerCursor;
         readonly AgentClient client;
         readonly SessionRequestGate requests = new SessionRequestGate();
-        readonly HostAutoStartPolicy autoStart = new HostAutoStartPolicy();
+        readonly HostAutoStartPolicy hostAutoStart = new HostAutoStartPolicy();
         readonly AgentRpcQueue rpc = new AgentRpcQueue();
         readonly Dictionary<string, string> preconnectHostIds = new Dictionary<string, string>(StringComparer.Ordinal);
         readonly Stopwatch clock = Stopwatch.StartNew();
@@ -67,12 +67,12 @@ namespace Annex.App
             showItem = Item("Show Annex", HudGlyph.AppWindow, delegate { Show(); });
             minimizeItem = Item("Minimize to tray", HudGlyph.Minus, delegate { MinimizeToTray(); });
             troubleshootItem = Item("Troubleshoot…", HudGlyph.Wrench, delegate { Troubleshoot(); });
-            var autoConnectItem = Item("Auto-start desktop", HudGlyph.Check, (sender, e) => {
+            var autoStartDesktopItem = Item("Auto-start desktop", HudGlyph.Check, (sender, e) => {
                 try {
-                    ConfigStore.SetAutoConnect(root, !((ToolStripMenuItem)sender).Checked);
-                    displayConfig.Reload();
+                    ConfigStore.SetAutoStartDesktop(root, !((ToolStripMenuItem)sender).Checked);
+                    config.Reload();
                 } catch (Exception ex) {
-                    AppLog.Write("save auto-connect: " + ex.Message);
+                    AppLog.Write("save auto-start desktop: " + ex.Message);
                     tray.ShowBalloonTip(3000, "Could not save Auto-start desktop", ex.Message, ToolTipIcon.Error);
                 }
             });
@@ -96,7 +96,7 @@ namespace Annex.App
             exitItem = Item("Shutdown", HudGlyph.Power, delegate { ExitLauncher(false); });
             menu.Items.AddRange(new ToolStripItem[] {
                 showItem, minimizeItem, new ToolStripSeparator(),
-                autoConnectItem, troubleshootItem, forgetPasswordItem, new ToolStripSeparator(),
+                autoStartDesktopItem, troubleshootItem, forgetPasswordItem, new ToolStripSeparator(),
                 detachItem, exitItem
             });
             menu.Opening += (s, e) => {
@@ -104,8 +104,8 @@ namespace Annex.App
                 bool hidden = window.ParkedInTray || !window.Visible || window.WindowState == FormWindowState.Minimized;
                 showItem.Visible = hidden;
                 minimizeItem.Visible = !hidden;
-                autoConnectItem.Checked = displayConfig.LastError == null && displayConfig.Current.AutoConnect;
-                autoConnectItem.Enabled = displayConfig.LastError == null;
+                autoStartDesktopItem.Checked = config.LastError == null && config.Current.AutoStartDesktop;
+                autoStartDesktopItem.Enabled = config.LastError == null;
                 troubleshootItem.Enabled = modalDepth == 0 && phase.Kind != PhaseKind.Prompting && !phase.IsEnding;
                 exitItem.Enabled = troubleshootItem.Enabled;
                 bool hasSession = State() != 0 || ActiveChild != 0 || HasOrphanChild();
@@ -124,7 +124,7 @@ namespace Annex.App
             window.StopHostRequested += delegate {
                 uint target = ActiveChild;
                 if (!string.IsNullOrEmpty(selection) && selection != HostSelection.NoneId && StillConnected(target)) {
-                    autoStart.Suppress(target, selection);
+                    hostAutoStart.Suppress(target, selection);
                     DispatchAgent(AgentOperation.Host(new AgentRequest { Command = "STOP_HOST", SelectionId = selection }, false));
                 }
             };
@@ -209,7 +209,7 @@ namespace Annex.App
             };
             window.Shown += delegate {
                 DiscoverBeforeConnect();
-                if (displayConfig.LastError == null && displayConfig.Current.AutoConnect
+                if (config.LastError == null && config.Current.AutoStartDesktop
                     && phase.Kind == PhaseKind.Idle && State() == 0 && Program.LoadPassword() != null)
                     window.BeginInvoke(new Action(Connect));
             };
@@ -232,28 +232,28 @@ namespace Annex.App
                 }
                 if (modalDepth == 0 && (phase.Kind == PhaseKind.Idle || phase.Kind == PhaseKind.SetupRequired
                     || (phase is SessionPhase.Connected connected && connected.ViewerShown)))
-                    displayConfig.Tick();
+                    config.Tick();
                 viewerCursor.Poll(clock.ElapsedMilliseconds);
             };
             timer.Tick += delegate { long t = clock.ElapsedMilliseconds; Poll(); long took = clock.ElapsedMilliseconds - t; if (took > 300) AppLog.Write("slow poll: " + took + " ms"); };
 
-            displayConfig = new DisplayConfigMonitor(root);
-            if (File.Exists(ConfigStore.FilePath(root))) displayConfig.Reload();
-            DisplaySettings initialDisplay = displayConfig.Current.Display;
-            window.SetResolutionOptions(displayConfig.Current.Presets);
-            window.SetAddressConfig(displayConfig.Current);
+            config = new ConfigMonitor(root);
+            if (File.Exists(ConfigStore.FilePath(root))) config.Reload();
+            DisplaySettings initialDisplay = config.Current.Display;
+            window.SetResolutionOptions(config.Current.Presets);
+            window.SetAddressConfig(config.Current);
             window.AddressSelected += choice => ConfigStore.SetAddress(root, choice);
-            displayConfig.AddressChanged += window.SetAddressConfig;
+            config.AddressChanged += window.SetAddressConfig;
             window.SetDisplayResolution(initialDisplay.Width, initialDisplay.Height, initialDisplay.Scale);
-            displayConfig.PresetsChanged += window.SetResolutionOptions;
-            displayConfig.DisplayChanged += ApplyDisplay;
+            config.PresetsChanged += window.SetResolutionOptions;
+            config.DisplayChanged += ApplyDisplay;
             void ReportInvalidConfig(string message)
             {
                 AppLog.Write("annex.toml: " + message);
                 window.ShowToast(ToastKind.Error, "Keeping current display. " + message);
             }
-            displayConfig.Invalid += ReportInvalidConfig;
-            if (displayConfig.LastError != null) window.Shown += delegate { ReportInvalidConfig(displayConfig.LastError); };
+            config.Invalid += ReportInvalidConfig;
+            if (config.LastError != null) window.Shown += delegate { ReportInvalidConfig(config.LastError); };
             window.SetBackdrop(StateStore.GetBackdrop(root));
             if (StateStore.GetHostSelection(root) == HostSelection.NoneId) {
                 selection = HostSelection.NoneId;
@@ -340,7 +340,7 @@ namespace Annex.App
         void PromptCustomResolution()
         {
             if (phase.IsEnding || window.IsDisposed) return;
-            DisplaySettings current = displayConfig.Current.Display;
+            DisplaySettings current = config.Current.Display;
             CustomResolutionResult chosen = RunModal(() => AnnexDialog.PromptResolution(window, current.Width, current.Height, ResolutionPresets.FormatAspectRatio));
             if (chosen == null || phase.IsEnding || window.IsDisposed) return;
             if (chosen.SaveToPresets) {
@@ -395,7 +395,7 @@ namespace Annex.App
         {
             try {
                 ConfigStore.SetDisplay(root, new DisplaySettings(preset.Width, preset.Height, preset.Scale));
-                displayConfig.Reload();
+                config.Reload();
             } catch (Exception ex) { window.ShowToast(ToastKind.Error, "Could not save annex.toml: " + ex.Message); }
         }
 
@@ -491,7 +491,7 @@ namespace Annex.App
                 void SetExt(string name, object val) { object v = val; ((IMsRdpExtendedSettings)ocx).put_Property(name, ref v); }
 
                 ocx.Server = "localhost"; ocx.UserName = account; ocx.AdvancedSettings2.ClearTextPassword = password;
-                DisplaySettings display = displayConfig.Current.Display;
+                DisplaySettings display = config.Current.Display;
                 window.SetDisplayResolution(display.Width, display.Height, display.Scale);
                 ocx.DesktopWidth = display.Width; ocx.DesktopHeight = display.Height;
                 TrySet(() => ocx.AdvancedSettings2.SmartSizing = true);
@@ -728,7 +728,7 @@ namespace Annex.App
                 result.Diagnostic = "";
             }
             host = result.Status; window.SetDiscovery(result);
-            if ((request.Command == "STATUS" || request.Command == "SELECT_HOST") && autoStart.ShouldStart(requestedChild, selection, host.State, true) && LauncherPolicy.CanStartHost(host, true))
+            if ((request.Command == "STATUS" || request.Command == "SELECT_HOST") && hostAutoStart.ShouldStart(requestedChild, selection, host.State, true) && LauncherPolicy.CanStartHost(host, true))
                 rpc.DeferAutoStart();
         }
 
@@ -736,7 +736,7 @@ namespace Annex.App
         {
             uint target = ActiveChild;
             if (string.IsNullOrEmpty(selection) || selection == HostSelection.NoneId || !StillConnected(target) || !LauncherPolicy.CanStartHost(host, true)) return;
-            autoStart.Suppress(target, selection);
+            hostAutoStart.Suppress(target, selection);
             DispatchAgent(AgentOperation.Host(new AgentRequest { Command = "START_HOST", SelectionId = selection }, false));
         }
 
@@ -965,7 +965,7 @@ namespace Annex.App
         public void Dispose()
         {
             DisposeRdp();
-            displayConfig.Dispose();
+            config.Dispose();
             detachSignal.Dispose();
             requests.Close(); timer.Dispose(); watch.Dispose(); tray.Dispose(); menu.Dispose(); window.Dispose();
             ownedTrayIcon?.Dispose();

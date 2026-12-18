@@ -14,16 +14,17 @@ static class StorageTests
     public static void Run(Action<string, Action> check)
     {
         check("Auto-start desktop defaults on and persists independently of display edits", delegate {
-            using (var root = Test.Temp("auto-connect")) {
+            using (var root = Test.Temp("auto-start-desktop")) {
                 string path = ConfigStore.FilePath(root);
                 File.WriteAllText(path, "[display]\nwidth=1280\nheight=800\nscale=100\n# keep me");
-                Test.Assert(ConfigStore.ReadDisplayConfig(root).AutoConnect, "legacy config changed");
-                ConfigStore.SetAutoConnect(root, false);
+                Test.Assert(ConfigStore.Read(root).AutoStartDesktop, "missing key should default to true");
+                ConfigStore.SetAutoStartDesktop(root, false);
                 ConfigStore.SetDisplay(root, new DisplaySettings(1920, 1080, 125));
-                Test.Assert(!ConfigStore.ReadDisplayConfig(root).AutoConnect && File.ReadAllText(path).Contains("# keep me"), "lost preference or comment");
-                ConfigStore.SetAutoConnect(root, true);
-                Test.Assert(ConfigStore.ReadDisplayConfig(root).AutoConnect, "could not re-enable");
-                Test.Assert(Test.Refused<InvalidDataException>(() => Config.Parse("[launcher]\nauto_connect='false'")), "accepted a string");
+                Test.Assert(!ConfigStore.Read(root).AutoStartDesktop && File.ReadAllText(path).Contains("# keep me"), "lost preference or comment");
+                ConfigStore.SetAutoStartDesktop(root, true);
+                Test.Assert(ConfigStore.Read(root).AutoStartDesktop, "could not re-enable");
+                Test.Assert(Test.Refused<InvalidDataException>(() => Config.Parse("[launcher]\nauto_connect=false")), "old key silently enabled startup");
+                Test.Assert(Test.Refused<InvalidDataException>(() => Config.Parse("[launcher]\nauto_start_desktop='false'")), "accepted a string");
             }
         });
 
@@ -45,18 +46,18 @@ static class StorageTests
             Test.Assert(cfg.Format().Contains("scale = \"auto\"") && cfg.Format().Contains("1280x800xAuto"), "Auto serialized as a number");
             using (var root = Test.Temp("scaled-presets")) {
                 File.WriteAllText(ConfigStore.FilePath(root), cfg.Format());
-                ResolutionPreset[] presets = ConfigStore.ReadDisplayConfig(root).Presets;
+                ResolutionPreset[] presets = ConfigStore.Read(root).Presets;
                 Test.Assert(presets.Length == 2 && presets[1].Tag == "HD", "deduplication failed");
                 foreach (int i in new[] { 1, 0 }) {
                     ResolutionPreset p = presets[i];
                     ConfigStore.SetDisplay(root, new DisplaySettings(p.Width, p.Height, p.Scale));
-                    Test.Assert(ConfigStore.ReadDisplayConfig(root).Display.Scale == (i == 0 ? DisplaySettings.AutoScale : 150), "wrong persisted scale");
+                    Test.Assert(ConfigStore.Read(root).Display.Scale == (i == 0 ? DisplaySettings.AutoScale : 150), "wrong persisted scale");
                 }
             }
         });
-        check("Live display config survives replace, invalid edits and self writes", delegate {
+        check("Live config survives replace, invalid edits and self writes", delegate {
             using (var root = Test.Temp("display-live"))
-            using (var monitor = new DisplayConfigMonitor(root)) {
+            using (var monitor = new ConfigMonitor(root)) {
                 int menus = 0, changes = 0, errors = 0;
                 monitor.DisplayChanged += _ => changes++;
                 monitor.PresetsChanged += _ => menus++;
@@ -105,7 +106,7 @@ static class StorageTests
                 string text = File.ReadAllText(path, Encoding.UTF8);
                 foreach (string keep in new[] { "# Keep this header", "width = 2560 # keep width note", "# My monitor", "# no trailing comma", "# My games", "'C:\\Games\\Celeste.exe'" })
                     Test.Assert(text.Contains(keep), "missing preserved text: " + keep);
-                Config reloaded = ConfigStore.ReadDisplayConfig(root);
+                Config reloaded = ConfigStore.Read(root);
                 Test.Assert(reloaded.Display.Width == 2560 && reloaded.Display.Scale == 125 && reloaded.Presets.Length == 2 && reloaded.RegisteredApps.Length == 2, "reload mismatch");
             }
             using (var root = Test.Temp("cfg-cap")) {
@@ -190,7 +191,7 @@ static class StorageTests
                     Task.Run(() => { for (int i = 0; i < 8; i++) ConfigStore.SetDisplay(root, DisplaySettings.Parse((1600 + i * 16) + "x900x100")); }),
                     Task.Run(() => { for (int i = 0; i < 6; i++) ConfigStore.AddPreset(root, 1200 + i * 100, 800, 100); }),
                     Task.Run(() => { for (int i = 0; i < 6; i++) ConfigStore.RegisterApp(root, @"C:\Games\App" + i + ".exe"); }));
-                Config c = ConfigStore.ReadDisplayConfig(root);
+                Config c = ConfigStore.Read(root);
                 Test.Assert(c.Display.Width == 1600 + 7 * 16 && c.Presets.Length == 9 && c.RegisteredApps.Length == 6, "lost concurrent config write");
             }
         });

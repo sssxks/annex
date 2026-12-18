@@ -11,8 +11,9 @@ Reopen Annex to resume it. **Shutdown** in the tray menu immediately signs out t
 Closing the window asks for confirmation first. **Session → Shutdown** signs out and leaves Annex open.
 
 With a saved password, Annex starts or resumes the desktop automatically. Uncheck **Auto-start desktop**
-in the tray menu to choose Start or Resume manually. This sets `auto_connect = false` under `[launcher]`
-in `annex.toml` and keeps the saved password.
+in the tray menu to choose Start or Resume manually. This sets `auto_start_desktop = false` under `[launcher]`
+in `annex.toml` and keeps the saved password. If upgrading, rename `auto_connect` to
+`auto_start_desktop` and keep its value.
 
 ## Release input without the mouse
 
