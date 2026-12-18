@@ -477,7 +477,7 @@ namespace Annex.Hud
             if (!Capture) { OnOverlayHidden(); if (surfaceDirty) RepaintLayered(); }
         }
 
-        protected static void DrawCard(Graphics g, SizeF size, float radius = 12f, float shadowY = 10f, float shadowBlur = 20f, int shadowAlpha = 158)
+        internal static void DrawCard(Graphics g, SizeF size, float radius = 12f, float shadowY = 10f, float shadowBlur = 20f, int shadowAlpha = 158)
         {
             var card = new RectangleF(0.5f, 0.5f, size.Width - 1f, size.Height - 1f);
             HudShadow.DrawLayeredRounded(g, card, radius, shadowY, shadowBlur, shadowAlpha);
@@ -507,6 +507,8 @@ namespace Annex.Hud
             if (!IsHandleCreated || !Visible || outerBounds.Width <= 0 || outerBounds.Height <= 0) return;
             RebuildAndCommit(outerBounds, OverlayScale);
         }
+
+        protected void DrawText(HudTextCall call) => pendingText.Add(call);
 
         protected void DrawText(string text, HudFontStyle style, float cssPx, Color color, RectangleF rect,
             StringAlignment align = StringAlignment.Near, bool ellipsis = false, StringAlignment vAlign = StringAlignment.Center,

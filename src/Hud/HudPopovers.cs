@@ -158,6 +158,29 @@ namespace Annex.Hud
     // Shared menu-row visual helpers used by MorePopoverForm, DropdownForm, and AppsPopoverForm.
     static class HudMenuDraw
     {
+        public static HudTextCall Row(Graphics g, RectangleF r, HudGlyph glyph, string text, bool enabled, bool danger, bool hov, bool isChecked = false)
+        {
+            if (hov) Highlight(g, r, danger ? HudPalette.DangerSoft : HudPalette.Hover);
+            Color ink = !enabled ? Theme.Faint : danger ? Theme.Bad : Theme.Text;
+            float left = r.X + 10f;
+            if (glyph == HudGlyph.Check) {
+                var box = new RectangleF(left, r.Y + (r.Height - 14f) / 2f, 14f, 14f);
+                using (var path = Theme.Rounded(box, 4f)) {
+                    if (isChecked) {
+                        using (var fill = new SolidBrush(enabled ? Theme.Accent : Theme.Faint)) g.FillPath(fill, path);
+                        HudIcons.Draw(g, glyph, box, Theme.OnAccent, true);
+                    } else using (var pen = new Pen(enabled ? hov ? Theme.Accent : Theme.Muted : Theme.Faint, 1.2f)) g.DrawPath(pen, path);
+                }
+            } else if (glyph != HudGlyph.None)
+                HudIcons.Draw(g, glyph, new RectangleF(left, r.Y + (r.Height - 14f) / 2f, 14f, 14f), !enabled ? Theme.Faint : danger ? Theme.Bad : hov ? Theme.Accent : Theme.Muted, false);
+            left += 22f;
+            return new HudTextCall {
+                Text = text, Style = danger ? HudFontStyle.Semibold : HudFontStyle.Ui, CssPx = 12.5f, Color = ink,
+                LogicalRect = new RectangleF(left, r.Y, r.Right - 10f - left, r.Height),
+                VAlign = StringAlignment.Center, Ellipsis = true, Scale = 1f
+            };
+        }
+
         public static void Highlight(Graphics g, RectangleF r, Color fill)
         {
             using (var path = Theme.Rounded(r, 7f))
@@ -232,22 +255,16 @@ namespace Annex.Hud
         {
             rowRects[index] = r;
             bool hov = enabled && (HoverIndex == index || active);
-            if (hov) HudMenuDraw.Highlight(g, r, danger ? HudPalette.DangerSoft : HudPalette.Hover);
-            Color ink = !enabled ? Theme.Faint : danger ? Theme.Bad : Theme.Text;
-            float left = r.X + 10f;
-            if (glyph != HudGlyph.None)
-                HudIcons.Draw(g, glyph, new RectangleF(left, r.Y + (r.Height - 14f) / 2f, 14f, 14f), !enabled ? Theme.Faint : danger ? Theme.Bad : hov ? Theme.Accent : Theme.Muted, false);
-            left += 22f;
-            float right = r.Right - (showChevron ? 22f : 10f);
-            HudFontStyle style = danger ? HudFontStyle.Semibold : HudFontStyle.Ui;
-            float width = right - left;
+            var label = HudMenuDraw.Row(g, r, glyph, text, enabled, danger, hov);
             if (!string.IsNullOrEmpty(meta)) {
-                width = Math.Min(width, (float)Math.Ceiling(HudText.Measure(text, style, 12.5f).Width) + 2f);
-                float metaLeft = left + width + 8f;
+                float width = Math.Min(label.LogicalRect.Width, (float)Math.Ceiling(HudText.Measure(text, label.Style, label.CssPx).Width) + 2f);
+                label.LogicalRect.Width = width;
+                float metaLeft = label.LogicalRect.Right + 8f;
+                float right = r.Right - (showChevron ? 22f : 10f);
                 DrawText(meta, HudFontStyle.Mono, 11f, enabled ? Theme.Muted : Theme.Faint,
                     new RectangleF(metaLeft, r.Y, Math.Max(0f, right - metaLeft), r.Height), StringAlignment.Far, true);
             }
-            DrawText(text, style, 12.5f, ink, new RectangleF(left, r.Y, width, r.Height), StringAlignment.Near, true);
+            DrawText(label);
             if (showChevron) HudIcons.Draw(g, HudGlyph.ChevronRight, new RectangleF(r.Right - 18f, r.Y + (r.Height - 11f) / 2f, 11f, 11f), hov ? Theme.Muted : Theme.Faint, false);
         }
 
