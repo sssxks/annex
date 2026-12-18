@@ -15,6 +15,7 @@ namespace Annex.Core
 {
     static class SunshineInstaller
     {
+        public const string Marker = "annex-installed.marker";
         const string Release = "https://api.github.com/repos/LizardByte/Sunshine/releases/latest";
         const int Limit = 256 * 1024 * 1024;
 
@@ -89,6 +90,7 @@ namespace Annex.Core
                 if (!File.Exists(apps)) File.WriteAllText(apps, HostProfiles.DefaultApps, new UTF8Encoding(false));
                 token.ThrowIfCancellationRequested();
                 Directory.CreateDirectory(Path.GetDirectoryName(target));
+                File.WriteAllText(Path.Combine(dir, Marker), "Annex Sunshine");
                 Directory.Move(dir, target);
             } finally {
                 if (Directory.Exists(stage)) FileSystem.DeleteDirectory(stage, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);

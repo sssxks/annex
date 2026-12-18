@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Annex.Core;
 using Microsoft.Win32;
 
@@ -97,6 +98,19 @@ static class DesktopSetupTests
                 } finally { Registry.CurrentUser.DeleteSubKey(record, false); }
                 Test.Assert(InstallationIdentity.SameRoot(install, install.ToUpperInvariant() + Path.DirectorySeparatorChar), "casing/slash broke equality");
                 Test.Assert(!InstallationIdentity.SameRoot(install, Path.Combine(root, "other")) && !InstallationIdentity.SameRoot(install, "relative"), "wrong folder accepted");
+            });
+            check("Removal scopes optional data to app profiles and explicitly marked Sunshine", delegate {
+                string data = Path.Combine(root, "data");
+                Directory.CreateDirectory(Path.Combine(data, "Annex", "Edge-Child"));
+                string host = Path.GetDirectoryName(HostConfiguration.Load(install).ExecutablePath);
+                Directory.CreateDirectory(host);
+                File.WriteAllText(Path.Combine(install, "Annex.com"), "not the shim");
+                var plan = new Removal(install, data);
+                Test.Assert(!plan.HasSunshine && !plan.Profiles && plan.HasProfiles && plan.Settings, "unowned host or isolated profile selected");
+                File.WriteAllText(Path.Combine(host, SunshineInstaller.Marker), "Annex Sunshine");
+                plan = new Removal(install, data) { Settings = false };
+                Test.Assert(plan.HasSunshine && plan.Sunshine && !plan.Files().Contains("annex.toml", StringComparer.OrdinalIgnoreCase)
+                    && !plan.Files().Contains("Annex.com", StringComparer.OrdinalIgnoreCase), "unexpected cleanup scope");
             });
             check("Sunshine rejects unverified downloads and preserves an existing installation", delegate {
                 using var data = new MemoryStream(new byte[] { 1, 2, 3 });

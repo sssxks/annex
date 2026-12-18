@@ -290,6 +290,7 @@ namespace Annex.Core
                 int session = NativeProcess.CurrentSession();
                 SecurityIdentifier user = Win32.CurrentUserSid;
                 if (session <= 0 || user == null) return 1;
+                if ((uint)session == Win32.WTSGetActiveConsoleSessionId()) return 0;
                 string name = PipeIdentity.Name(baseDirectory, user.Value, (uint)session);
                 using (var singleton = new Mutex(false, "Local\\" + name + ".Agent", out bool created)) {
                     if (!created) return 0;

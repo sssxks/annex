@@ -115,6 +115,7 @@ namespace Annex.Hud
         {
             if (Theme.HighContrast) { base.OnPaint(e); return; }
             var g = e.Graphics;
+            g.Clear(BackColor);
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float s = Theme.Scale(this), size = 15 * s;
             var box = new RectangleF(s, (Height - size) / 2, size, size);
