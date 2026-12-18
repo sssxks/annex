@@ -12,24 +12,28 @@ and keyboard focus under the same Windows account.
 
 ## Get started
 
-Windows 11 Pro or higher · [.NET SDK](https://dotnet.microsoft.com/download) · Administrator access for setup
-
-```powershell
-git clone -b feat/compact-pip-ui https://github.com/sssxks/annex.git
-cd annex
-powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1 -KeepRemoteDesktop
-.\Annex.exe
-```
+On Windows 11 Pro or higher, save **Annex.exe** in a writable folder of its own and open it.
+Choose **Set up** to enable child sessions and Remote Desktop, apply graphics settings and
+register the helper at sign-in. Administrator approval is required. Existing firewall rules stay unchanged.
+Keep the executable in that folder alongside the settings it creates.
 
 Click **Start** and enter your Windows password (not your PIN). Try this from the same folder:
 
 ```powershell
-.\Annex.com exec --detach -- notepad.exe
+.\Annex.exe exec --detach -- notepad.exe | Out-Host
 ```
 
 Notepad opens in Annex. Your terminal stays on your main desktop.
+
+PowerShell waits for the GUI executable when you pipe its output. The optional **Annex.com**
+in the portable ZIP provides normal console behavior in PowerShell and Command Prompt.
 
 **For streaming**, open **Streaming host**, install Sunshine, then choose **Start Host**.
 Pair using the address shown and keep Annex open while you play.
 
 [Setup and troubleshooting](docs/details.md) · [Upstream project](https://github.com/mattxslv/annex) · [MIT license](LICENSE)
+
+## Build from source
+
+With the .NET SDK installed, run `scripts\package.ps1` from a Git checkout.
+Share `dist\Annex.exe` for standalone use, or `dist\Annex-portable.zip` for the optional console launcher and notices.

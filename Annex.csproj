@@ -18,6 +18,7 @@
     <PackageReference Include="Tomlyn" Version="2.11.2" PrivateAssets="all" />
     <PackageReference Include="Fody" Version="6.9.3" PrivateAssets="all" />
     <PackageReference Include="Costura.Fody" Version="6.2.0" PrivateAssets="all" />
+    <EmbeddedResource Include="LICENSE" />
     <EmbeddedResource Include="THIRD-PARTY-NOTICES.txt" />
     <Reference Include="Microsoft.VisualBasic" />
     <Reference Include="Microsoft.CSharp" />

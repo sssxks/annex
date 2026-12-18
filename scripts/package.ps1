@@ -53,7 +53,8 @@ try {
         if ($name -eq 'Annex.exe') { Copy-Item -LiteralPath $executable -Destination $temporary; continue }
         $archive = [IO.Compression.ZipFile]::Open($temporary, [IO.Compression.ZipArchiveMode]::Create)
         try {
-            foreach ($relative in $files) {
+            $contents = if ($name -eq 'Annex-source.zip') { $files } else { @('LICENSE', 'THIRD-PARTY-NOTICES.txt') }
+            foreach ($relative in $contents) {
                 [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $root $relative), $relative, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
             }
             if ($name -eq 'Annex-portable.zip') {

@@ -34,8 +34,12 @@ try {
         $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $fixture ('dist\' + $name)))
         try {
             $entries = @($zip.Entries | ForEach-Object FullName)
-            foreach ($required in @('README.md', 'LICENSE', 'app.manifest', 'src/App/Annex.cs', 'src/Hud/HudText.cs', 'src/Core/SessionAgent.cs', 'src/Core/SessionExec.cs', 'cli/Annex.Cli.csproj', 'cli/Program.cs', 'tests/LauncherTests.cs', 'installer/wizard-100.bmp', 'scripts/setup.ps1', 'scripts/build.ps1')) {
-                Assert-True ($entries -ccontains $required) "Missing $required in $name"
+            if ($name -eq 'Annex-portable.zip') {
+                Assert-True ($entries.Count -eq 4 -and $entries -ccontains 'LICENSE' -and $entries -ccontains 'THIRD-PARTY-NOTICES.txt') 'Unexpected portable contents'
+            } else {
+                foreach ($required in @('README.md', 'LICENSE', 'app.manifest', 'src/App/Annex.cs', 'src/Hud/HudText.cs', 'src/Core/SessionAgent.cs', 'src/Core/SessionExec.cs', 'cli/Annex.Cli.csproj', 'cli/Program.cs', 'tests/LauncherTests.cs', 'installer/wizard-100.bmp', 'scripts/setup.ps1', 'scripts/build.ps1')) {
+                    Assert-True ($entries -ccontains $required) "Missing $required in $name"
+                }
             }
             foreach ($forbidden in @('annex.toml', 'annex.state', 'cred.bin', 'launcher.log', 'display.cfg', '.git/config', '.superpowers/scratch.txt', '.impeccable/review/capture.png', 'Sunshine/Sunshine/sunshine.exe', 'src/scratch-secret.cs', 'tests/scratch.txt')) {
                 Assert-True ($entries -cnotcontains $forbidden) "Private/runtime file $forbidden leaked into $name"
@@ -45,12 +49,17 @@ try {
         }
         finally { $zip.Dispose() }
     }
-    $checks++; Write-Host 'PASS release ZIPs include tracked sources/assets and exclude private/runtime/scratch data'
+    $checks++; Write-Host 'PASS only source ZIP includes source files and both exclude private data'
     $extracted = Join-Path $fixture 'extracted-source'
     [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $fixture 'dist\Annex-source.zip'), $extracted)
     & (Join-Path $extracted 'scripts\build.ps1') | Out-Null
     Assert-True (Test-Path -LiteralPath (Join-Path $extracted 'Annex.exe') -PathType Leaf) 'Extracted Annex-source.zip did not build Annex.exe'
     Assert-True (Test-Path -LiteralPath (Join-Path $extracted 'Annex.com') -PathType Leaf) 'Extracted Annex-source.zip did not build Annex.com'
+    $single = Join-Path $fixture 'single'
+    New-Item -ItemType Directory -Path $single | Out-Null
+    Copy-Item (Join-Path $extracted 'Annex.exe') $single
+    $standalone = (& (Join-Path $single 'Annex.exe') --help | Out-String)
+    Assert-True ($LASTEXITCODE -eq 0 -and $standalone -match 'Usage: Annex -exec') 'Standalone Annex.exe --help failed'
     $helpOut = (& (Join-Path $extracted 'Annex.com') --help) -join "`n"
     Assert-True ($LASTEXITCODE -eq 0 -and $helpOut -match 'Usage: Annex -exec') 'Annex.com --help did not stream usage with exit code 0'
     $prevErrorAction = $ErrorActionPreference
