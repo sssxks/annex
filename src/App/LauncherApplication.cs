@@ -28,7 +28,7 @@ namespace Annex.App
         // Cheap 250 ms check of the viewer state only, so a dropped desktop is covered before the RDP control paints white.
         readonly Timer watch = new Timer { Interval = 250 };
         readonly NotifyIcon tray;
-        readonly ContextMenuStrip menu = new ContextMenuStrip();
+        readonly TrayMenu menu = new TrayMenu();
         readonly ToolStripMenuItem showItem, minimizeItem, troubleshootItem, forgetPasswordItem, detachItem, exitItem;
         readonly Icon ownedIcon, ownedTrayIcon;
         readonly System.Threading.EventWaitHandle detachSignal;
@@ -62,13 +62,8 @@ namespace Annex.App
             Icon icon = ownedIcon ?? SystemIcons.Application;
             window.Icon = Theme.AppIcon = icon;
             tray = new NotifyIcon { Icon = ownedTrayIcon ?? icon, Visible = true, Text = "Annex" };
-            float menuScale = Theme.Scale(window);
-            menu.Renderer = Theme.MenuRenderer();
-            menu.Font = Theme.DialogBody(menuScale);
-            int margin = Theme.Px(24, menuScale);
-            menu.ImageScalingSize = new Size(margin, margin);
             ToolStripMenuItem Item(string label, HudGlyph glyph, EventHandler click) =>
-                new ToolStripMenuItem(label, null, click) { Tag = glyph, Padding = new Padding(0, Theme.Px(6, menuScale), 0, Theme.Px(6, menuScale)) };
+                new ToolStripMenuItem(label, null, click) { Tag = glyph };
             showItem = Item("Show Annex", HudGlyph.AppWindow, delegate { Show(); });
             minimizeItem = Item("Minimize to tray", HudGlyph.Minus, delegate { MinimizeToTray(); });
             troubleshootItem = Item("Troubleshoot…", HudGlyph.Wrench, delegate { Troubleshoot(); });
@@ -972,7 +967,7 @@ namespace Annex.App
             DisposeRdp();
             displayConfig.Dispose();
             detachSignal.Dispose();
-            requests.Close(); timer.Dispose(); watch.Dispose(); tray.Dispose(); menu.Font.Dispose(); menu.Dispose(); window.Dispose();
+            requests.Close(); timer.Dispose(); watch.Dispose(); tray.Dispose(); menu.Dispose(); window.Dispose();
             ownedTrayIcon?.Dispose();
             if (ownedIcon != null) { if (ReferenceEquals(Theme.AppIcon, ownedIcon)) Theme.AppIcon = null; ownedIcon.Dispose(); }
         }
