@@ -13,6 +13,20 @@ static class StorageTests
 
     public static void Run(Action<string, Action> check)
     {
+        check("Connect on launch defaults on and persists independently of display edits", delegate {
+            using (var root = Test.Temp("auto-connect")) {
+                string path = ConfigStore.FilePath(root);
+                File.WriteAllText(path, "[display]\nwidth=1280\nheight=800\nscale=100\n# keep me");
+                Test.Assert(ConfigStore.ReadDisplayConfig(root).AutoConnect, "legacy config changed");
+                ConfigStore.SetAutoConnect(root, false);
+                ConfigStore.SetDisplay(root, new DisplaySettings(1920, 1080, 125));
+                Test.Assert(!ConfigStore.ReadDisplayConfig(root).AutoConnect && File.ReadAllText(path).Contains("# keep me"), "lost preference or comment");
+                ConfigStore.SetAutoConnect(root, true);
+                Test.Assert(ConfigStore.ReadDisplayConfig(root).AutoConnect, "could not re-enable");
+                Test.Assert(Test.Refused<InvalidDataException>(() => Config.Parse("[launcher]\nauto_connect='false'")), "accepted a string");
+            }
+        });
+
         check("Config.Parse handles TOML display, presets, Windows strings, comments, and invalid dimensions", delegate {
             string toml = "\uFEFF# Top header comment\r\n[display]\r\nwidth = 2_560 # inline width comment\r\nheight = 1600\r\nscale = 150\r\npresets = [\r\n  # handheld\r\n  \"1280x800x100 Deck\", # inline preset comment\r\n  '2560x1600xAuto', # literal preset\r\n  \"2560x1600xAuto Duplicate\",\r\n]\r\n\r\n[[ignored_array_table]]\r\nwidth = 640\r\n\r\n[extra]\r\nflag = true\r\ninline = { a = 1, b = \"two\" }\r\nmulti = \"\"\"\r\nline 1\r\nline 2\"\"\"\r\n\r\n[apps]\r\nregistered = [\r\n  'C:\\Games\\Hades\\Hades.exe',\r\n  \"C:\\\\Users\\\\O'Brien\\\\\\u65E5\\u672C\\u8A9E.exe\",\r\n  'c:\\games\\hades\\hades.exe',\r\n]\r\n";
             Config cfg = Config.Parse(toml);

@@ -9,6 +9,10 @@ The child session only has a display while Annex is attached. Use **Minimize to 
 Closing the window or choosing **Exit Annex** disconnects the viewer and leaves the session signed in.
 Reopen Annex to resume it. **End session…** asks for confirmation, signs out the desktop and closes its apps.
 
+With a saved password, Annex starts or resumes the desktop automatically. Uncheck **Connect on launch**
+in the tray menu to wait for a manual connection. This sets `auto_connect = false` under `[launcher]`
+in `annex.toml` and keeps the saved password.
+
 ## Release input without the mouse
 
 While Annex has focus, hold **both Shift keys together for half a second** to switch to view-only mode. This works in PiP and fullscreen, including when a game hides the pointer and the toolbar. Click **Takeover** to resume.

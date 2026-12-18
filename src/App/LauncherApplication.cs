@@ -66,6 +66,16 @@ namespace Annex.App
             showItem = new ToolStripMenuItem("Show Annex", null, delegate { Show(); });
             minimizeItem = new ToolStripMenuItem("Minimize to tray", null, delegate { MinimizeToTray(); });
             troubleshootItem = new ToolStripMenuItem("Troubleshoot…", null, delegate { Troubleshoot(); });
+            var autoConnectItem = new ToolStripMenuItem("Connect on launch");
+            autoConnectItem.Click += delegate {
+                try {
+                    ConfigStore.SetAutoConnect(root, !autoConnectItem.Checked);
+                    displayConfig.Reload();
+                } catch (Exception ex) {
+                    AppLog.Write("save auto-connect: " + ex.Message);
+                    tray.ShowBalloonTip(3000, "Could not save Connect on launch", ex.Message, ToolTipIcon.Error);
+                }
+            };
             forgetPasswordItem = new ToolStripMenuItem("Forget saved password", null, delegate {
                 bool cleared = Program.ClearPassword();
                 password = null;
@@ -77,12 +87,14 @@ namespace Annex.App
             exitItem = new ToolStripMenuItem("Exit Annex", null, delegate {
                 if (!window.IsDisposed) { if (window.IsHandleCreated) window.BeginInvoke(new Action(window.Close)); else window.Close(); }
             });
-            menu.Items.AddRange(new ToolStripItem[] { showItem, minimizeItem, troubleshootItem, new ToolStripSeparator(), forgetPasswordItem, endSessionItem, exitItem });
+            menu.Items.AddRange(new ToolStripItem[] { showItem, minimizeItem, new ToolStripSeparator(), autoConnectItem, troubleshootItem, forgetPasswordItem, new ToolStripSeparator(), endSessionItem, exitItem });
             menu.Opening += (s, e) => {
                 if (window.IsDisposed || phase == null) { e.Cancel = true; return; }
                 bool hidden = window.ParkedInTray || !window.Visible || window.WindowState == FormWindowState.Minimized;
                 showItem.Visible = hidden;
                 minimizeItem.Visible = !hidden;
+                autoConnectItem.Checked = displayConfig.LastError == null && displayConfig.Current.AutoConnect;
+                autoConnectItem.Enabled = displayConfig.LastError == null;
                 troubleshootItem.Enabled = modalDepth == 0 && phase.Kind != PhaseKind.Prompting && !phase.IsEnding;
                 exitItem.Enabled = modalDepth == 0 && phase.Kind != PhaseKind.Prompting && !phase.IsEnding;
                 endSessionItem.Enabled = exitItem.Enabled && (StillConnected(ActiveChild) || HasOrphanChild());
@@ -171,7 +183,8 @@ namespace Annex.App
             };
             window.Shown += delegate {
                 DiscoverBeforeConnect();
-                if (phase.Kind == PhaseKind.Idle && State() == 0 && Program.LoadPassword() != null)
+                if (displayConfig.LastError == null && displayConfig.Current.AutoConnect
+                    && phase.Kind == PhaseKind.Idle && State() == 0 && Program.LoadPassword() != null)
                     window.BeginInvoke(new Action(Connect));
             };
             watch.Tick += delegate {

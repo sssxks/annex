@@ -11,6 +11,7 @@ namespace Annex.Core
     {
         public const int MaxRegisteredApps = 16;
         public readonly DisplaySettings Display;
+        public bool AutoConnect { get; private set; } = true;
         public string AddressKey { get; private set; }
         public string CustomHost { get; private set; }
         public string SingBoxUrl { get; private set; }
@@ -31,6 +32,11 @@ namespace Annex.Core
             if (!requireDisplay && string.IsNullOrWhiteSpace(tomlText)) return Default();
             ConfigDocument doc = ConfigDocument.Parse(tomlText);
             return new Config(ParseDisplay(doc, requireDisplay), ParsePresets(doc), ParseRegisteredApps(doc)) {
+                AutoConnect = doc.Value("launcher", "auto_connect") switch {
+                    null => true,
+                    BooleanValueSyntax flag => flag.Value,
+                    _ => throw new InvalidDataException("launcher.auto_connect must be true or false.")
+                },
                 AddressKey = (doc.Value("streaming", "address") as StringValueSyntax)?.Value,
                 CustomHost = (doc.Value("streaming", "custom_host") as StringValueSyntax)?.Value,
                 SingBoxUrl = (doc.Value("sing_box", "api_url") as StringValueSyntax)?.Value
@@ -80,6 +86,8 @@ namespace Annex.Core
             string nl = Environment.NewLine;
             return "# Annex configuration" + nl
                 + "# Save to apply display settings and refresh presets. Use scale = \"auto\" or 100–500." + nl + nl
+                + "[launcher]" + nl
+                + "auto_connect = " + (AutoConnect ? "true" : "false") + nl + nl
                 + "[display]" + nl
                 + "width = " + Display.Width.ToString(CultureInfo.InvariantCulture) + nl
                 + "height = " + Display.Height.ToString(CultureInfo.InvariantCulture) + nl
@@ -120,6 +128,14 @@ namespace Annex.Core
                     AtomicFile.WriteAllText(path, Config.Default().Format());
             });
             return path;
+        }
+
+        public static void SetAutoConnect(string root, bool enabled)
+        {
+            string path = FilePath(root);
+            FileLock.WithLock(path, () => {
+                WriteValidated(path, ConfigDocument.SetValue(ReadOrDefault(path), "launcher", "auto_connect", enabled ? "true" : "false"));
+            });
         }
 
         public static void SetAddress(string root, ClientAddress choice)
