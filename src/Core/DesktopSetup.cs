@@ -88,7 +88,7 @@ namespace Annex.Core
                 actions.WriteRegistryDword(ClientKey, "RemoteDesktop_SuppressWhenMinimized", 2);
                 actions.WriteRegistryDword(HardwareGraphics.PolicyKey, HardwareGraphics.ValueName, 1);
                 actions.WriteInstallationRecord(plan.InstallRoot);
-                return new DesktopSetupResult(true, "Windows desktop setup is ready. If the Annex helper is not registered yet, run scripts\\setup.ps1 once. A streaming host is optional.");
+                return new DesktopSetupResult(true, "Windows desktop setup is ready. A streaming host is optional.");
             } catch (Exception ex) { return new DesktopSetupResult(false, "Windows setup did not finish: " + ex.Message + " Some earlier settings may have changed; repair explicitly after resolving the error."); }
         }
 
@@ -112,8 +112,8 @@ namespace Annex.Core
             }
             try {
                 var plan = Create(root);
-                try { SetupState.RecordMissing(Path.Combine(plan.InstallRoot, "setup-state.json"), SetupState.NativeOriginals()); }
-                catch (Exception ex) { AppLog.Write("setup state: " + ex.Message); }
+                string state = Path.Combine(plan.InstallRoot, "setup-state.json");
+                FileLock.WithLock(state, () => SetupState.RecordMissing(state, SetupState.NativeOriginals()));
                 var result = Apply(plan, new NativeDesktopSetupActions());
                 if (result.Success) {
                     string note;

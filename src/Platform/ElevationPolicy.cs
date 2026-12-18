@@ -14,7 +14,7 @@ namespace Annex.Platform
     static class ElevationPolicy
     {
         public static string LastLaunchNote;
-        public const string UnelevatedNote = " Started without administrator rights because its files can be changed without admin approval; input into games running as administrator will not work. Check game input permissions in Troubleshoot > Apps, or run scripts\\setup.ps1 for managed Sunshine.";
+        public const string UnelevatedNote = " Started without administrator rights because its files can be changed without admin approval; input into games running as administrator will not work. Check game input permissions in Troubleshoot > Apps.";
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         internal static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);

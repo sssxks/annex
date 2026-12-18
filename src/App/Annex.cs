@@ -424,6 +424,27 @@ namespace Annex.App
             return d;
         }
 
+        static void OfferSetup()
+        {
+            var checks = new Troubleshooting(baseDir, new AgentClient(baseDir));
+            var helper = checks.Inspect(Check.Startup, 0);
+            bool registered = InstallationIdentity.SameRoot(baseDir, InstallationIdentity.Load());
+            bool configure = !registered || !(checks.Inspect(Check.Sessions, 0) is Finding.Ready);
+            if (!configure && !(helper is Finding.Change)) return;
+            string message = configure
+                ? "Enable Windows child sessions and Remote Desktop, and configure graphics for Annex. Your firewall rules stay unchanged."
+                : "Windows is ready for Annex.";
+            if (helper is Finding.Change)
+                message += "\n\nRegister this folder’s helper at sign-in. This replaces any previous Annex startup entry.";
+            else if (!(helper is Finding.Ready))
+                message += "\n\nCheck Helper at sign-in in Troubleshoot before using apps.";
+            if (!AnnexDialog.Ask(null, "Set up Annex?", message + "\n\n" + baseDir, "Set up", "Later", false)) return;
+            try {
+                if (configure && DesktopSetup.Run(baseDir, null) != 0) return;
+                if (helper is Finding.Change change) checks.Apply(change);
+            } catch (Exception ex) { AnnexDialog.Tell(null, "Setup incomplete", ex.Message, true); }
+        }
+
         [STAThread]
         internal static int Main(string[] args)
         {
@@ -469,6 +490,7 @@ namespace Annex.App
                 if (command.Length != 0) { AppLog.Write("Unknown command: " + command); return 2; }
                 using (var singleton = new Mutex(false, "Local\\Annex.Launcher." + Win32.CurrentUserSid.Value, out bool created)) {
                     if (!created) { MessageBox.Show("Annex is already running in this Windows session. Open it from its tray icon.", "Annex"); return 0; }
+                    OfferSetup();
                     using (var app = new LauncherApplication(baseDir)) return app.Run();
                 }
             } catch (Exception ex) { AppLog.Write("startup failed: " + ex); MessageBox.Show("Annex could not open.\n" + ex.Message, "Annex", MessageBoxButtons.OK, MessageBoxIcon.Error); return 1; }

@@ -126,7 +126,7 @@ namespace Annex.Core
         HostSnapshot Inspect()
         {
             if (!File.Exists(ExecutablePath))
-                return new HostSnapshot(HostState.Missing, "Sunshine is not installed here. Run scripts\\setup.ps1 from the portable ZIP as administrator.", 0);
+                return new HostSnapshot(HostState.Missing, "Sunshine is not installed here. Choose Install Sunshine in Streaming host.", 0);
             if (!File.Exists(ConfigPath))
                 return new HostSnapshot(HostState.Missing, "Sunshine configuration is missing. Run setup to create the host configuration.", 0);
             int port;
