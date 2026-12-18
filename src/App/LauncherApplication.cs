@@ -62,32 +62,41 @@ namespace Annex.App
             Icon icon = ownedIcon ?? SystemIcons.Application;
             window.Icon = Theme.AppIcon = icon;
             tray = new NotifyIcon { Icon = ownedTrayIcon ?? icon, Visible = true, Text = "Annex" };
+            float menuScale = Theme.Scale(window);
             menu.Renderer = Theme.MenuRenderer();
-            showItem = new ToolStripMenuItem("Show Annex", null, delegate { Show(); });
-            minimizeItem = new ToolStripMenuItem("Minimize to tray", null, delegate { MinimizeToTray(); });
-            troubleshootItem = new ToolStripMenuItem("Troubleshoot…", null, delegate { Troubleshoot(); });
-            var autoConnectItem = new ToolStripMenuItem("Connect on launch");
-            autoConnectItem.Click += delegate {
+            menu.Font = Theme.DialogBody(menuScale);
+            int margin = Theme.Px(24, menuScale);
+            menu.ImageScalingSize = new Size(margin, margin);
+            ToolStripMenuItem Item(string label, HudGlyph glyph, EventHandler click) =>
+                new ToolStripMenuItem(label, null, click) { Tag = glyph, Padding = new Padding(0, Theme.Px(6, menuScale), 0, Theme.Px(6, menuScale)) };
+            showItem = Item("Show Annex", HudGlyph.AppWindow, delegate { Show(); });
+            minimizeItem = Item("Minimize to tray", HudGlyph.Minus, delegate { MinimizeToTray(); });
+            troubleshootItem = Item("Troubleshoot…", HudGlyph.Wrench, delegate { Troubleshoot(); });
+            var autoConnectItem = Item("Connect on launch", HudGlyph.Check, (sender, e) => {
                 try {
-                    ConfigStore.SetAutoConnect(root, !autoConnectItem.Checked);
+                    ConfigStore.SetAutoConnect(root, !((ToolStripMenuItem)sender).Checked);
                     displayConfig.Reload();
                 } catch (Exception ex) {
                     AppLog.Write("save auto-connect: " + ex.Message);
                     tray.ShowBalloonTip(3000, "Could not save Connect on launch", ex.Message, ToolTipIcon.Error);
                 }
-            };
-            forgetPasswordItem = new ToolStripMenuItem("Forget saved password", null, delegate {
+            });
+            forgetPasswordItem = Item("Forget saved password", HudGlyph.LockOpen, delegate {
                 bool cleared = Program.ClearPassword();
                 password = null;
                 try { if (ocx != null) ocx.AdvancedSettings2.ClearTextPassword = ""; } catch { }
                 tray.ShowBalloonTip(2000, "Annex", cleared ? "Saved password removed. It will be requested next time you launch." : "Could not clear the saved password in annex.state. Check its file permissions and launcher.log.", cleared ? ToolTipIcon.Info : ToolTipIcon.Error);
             });
-            endSessionItem = new ToolStripMenuItem("End session…", null, delegate { EndSession(); });
+            endSessionItem = Item("End session…", HudGlyph.Power, delegate { EndSession(); });
             // Close after the tray menu has finished closing, not from inside its click.
-            exitItem = new ToolStripMenuItem("Exit Annex", null, delegate {
+            exitItem = Item("Exit Annex", HudGlyph.Close, delegate {
                 if (!window.IsDisposed) { if (window.IsHandleCreated) window.BeginInvoke(new Action(window.Close)); else window.Close(); }
             });
-            menu.Items.AddRange(new ToolStripItem[] { showItem, minimizeItem, new ToolStripSeparator(), autoConnectItem, troubleshootItem, forgetPasswordItem, new ToolStripSeparator(), endSessionItem, exitItem });
+            menu.Items.AddRange(new ToolStripItem[] {
+                showItem, minimizeItem, new ToolStripSeparator(),
+                autoConnectItem, troubleshootItem, forgetPasswordItem, new ToolStripSeparator(),
+                endSessionItem, exitItem
+            });
             menu.Opening += (s, e) => {
                 if (window.IsDisposed || phase == null) { e.Cancel = true; return; }
                 bool hidden = window.ParkedInTray || !window.Visible || window.WindowState == FormWindowState.Minimized;
@@ -96,7 +105,7 @@ namespace Annex.App
                 autoConnectItem.Checked = displayConfig.LastError == null && displayConfig.Current.AutoConnect;
                 autoConnectItem.Enabled = displayConfig.LastError == null;
                 troubleshootItem.Enabled = modalDepth == 0 && phase.Kind != PhaseKind.Prompting && !phase.IsEnding;
-                exitItem.Enabled = modalDepth == 0 && phase.Kind != PhaseKind.Prompting && !phase.IsEnding;
+                exitItem.Enabled = troubleshootItem.Enabled;
                 endSessionItem.Enabled = exitItem.Enabled && (StillConnected(ActiveChild) || HasOrphanChild());
                 forgetPasswordItem.Enabled = Program.HasSavedPassword() || password != null;
             };
@@ -940,7 +949,7 @@ namespace Annex.App
             DisposeRdp();
             displayConfig.Dispose();
             detachSignal.Dispose();
-            requests.Close(); timer.Dispose(); watch.Dispose(); tray.Dispose(); menu.Dispose(); window.Dispose();
+            requests.Close(); timer.Dispose(); watch.Dispose(); tray.Dispose(); menu.Font.Dispose(); menu.Dispose(); window.Dispose();
             ownedTrayIcon?.Dispose();
             if (ownedIcon != null) { if (ReferenceEquals(Theme.AppIcon, ownedIcon)) Theme.AppIcon = null; ownedIcon.Dispose(); }
         }

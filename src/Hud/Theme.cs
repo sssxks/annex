@@ -141,21 +141,57 @@ namespace Annex.Hud
 
         sealed class DarkMenuColors : ProfessionalColorTable
         {
-            public override Color ToolStripDropDownBackground => Surface;
-            public override Color ImageMarginGradientBegin => Surface;
-            public override Color ImageMarginGradientMiddle => Surface;
-            public override Color ImageMarginGradientEnd => Surface;
-            public override Color MenuBorder => Border;
-            public override Color MenuItemBorder => SurfaceHover;
-            public override Color MenuItemSelected => SurfaceHover;
-            public override Color SeparatorDark => Border;
-            public override Color SeparatorLight => Border;
+            public override Color ToolStripDropDownBackground => HudPalette.Dialog;
         }
 
         sealed class DarkMenuRenderer : ToolStripProfessionalRenderer
         {
             public DarkMenuRenderer() : base(new DarkMenuColors()) { RoundedEdges = false; }
-            protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { e.TextColor = e.Item.Enabled ? Text : Faint; base.OnRenderItemText(e); }
+            protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
+            protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e) { }
+
+            protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+            {
+                if (!e.Item.Selected || !e.Item.Enabled) return;
+                float s = Scale(e.ToolStrip);
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                var box = new RectangleF(4*s, s, e.Item.Width - 8*s, e.Item.Height - 2*s);
+                using (var path = Rounded(box, 7*s))
+                using (var brush = new SolidBrush(e.Item.Tag is HudGlyph.Power ? HudPalette.DangerSoft : SurfaceHover))
+                    e.Graphics.FillPath(brush, path);
+            }
+
+            protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+            {
+                var item = (ToolStripMenuItem)e.Item;
+                var glyph = (HudGlyph)item.Tag;
+                float s = Scale(e.ToolStrip);
+                Color ink = !item.Enabled ? Faint : glyph == HudGlyph.Power ? Bad : Text;
+                e.TextColor = ink;
+                Rectangle label = e.TextRectangle;
+                label.Y = (item.Height - label.Height) / 2;
+                e.TextRectangle = label;
+                base.OnRenderItemText(e);
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                var box = new RectangleF(e.TextRectangle.Left - 25*s, (item.Height - 16*s)/2, 16*s, 16*s);
+                if (glyph == HudGlyph.Check) {
+                    using (var path = Rounded(box, 4*s))
+                    using (var pen = new Pen(item.Enabled ? Muted : Faint, s))
+                    using (var fill = new SolidBrush(Accent)) {
+                        if (item.Checked) e.Graphics.FillPath(fill, path);
+                        else e.Graphics.DrawPath(pen, path);
+                    }
+                    if (item.Checked) HudIcons.Draw(e.Graphics, glyph, box, OnAccent, true);
+                } else HudIcons.Draw(e.Graphics, glyph, box, ink == Text ? Muted : ink, false);
+            }
+
+            protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+            {
+                int inset = Px(12, Scale(e.ToolStrip)), y = e.Item.Height / 2;
+                using (var pen = new Pen(HudPalette.Hairline))
+                    e.Graphics.DrawLine(pen, inset, y, e.Item.Width - inset, y);
+            }
+
             protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) {
                 using (var pen = new Pen(Border)) e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
             }
