@@ -95,6 +95,9 @@ static class HostDiscoveryTests
                 Test.Assert(StateStore.GetHostSelection(dir) == id && HostInstallation.PathFromId(id).Equals(path, StringComparison.OrdinalIgnoreCase), "portable host cannot be rediscovered");
                 File.WriteAllText(StateStore.FilePath(dir), "arbitrary command");
                 Test.Assert(StateStore.GetHostSelection(dir) == null, "malformed selected host accepted");
+                Test.Assert(Test.Refused<InvalidDataException>(() => StateStore.SetHostSelection(dir, HostSelection.NoneId))
+                    && File.ReadAllText(StateStore.FilePath(dir)) == "arbitrary command", "invalid state was overwritten");
+                File.Delete(StateStore.FilePath(dir));
                 StateStore.SetHostSelection(dir, HostSelection.NoneId);
                 Test.Assert(StateStore.GetHostSelection(dir) == HostSelection.NoneId, "explicit none selection not persisted");
             }

@@ -85,13 +85,16 @@ namespace Annex.Core
             }
         }
 
-        public static byte[] TryReadAllBytes(string path, int maxBytes)
+        public static byte[] TryReadAllBytes(string path, int maxBytes, bool rejectOversize = false)
         {
             if (string.IsNullOrEmpty(path)) return null;
             try {
                 return RetryTransient(() => {
                     using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
-                        if (stream.Length > maxBytes) return null;
+                        if (stream.Length > maxBytes) {
+                            if (rejectOversize) throw new InvalidDataException("File too large: " + Path.GetFileName(path));
+                            return null;
+                        }
                         byte[] buffer = new byte[(int)stream.Length];
                         int offset = 0;
                         while (offset < buffer.Length) {

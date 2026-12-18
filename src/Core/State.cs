@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Security.Cryptography;
 
 namespace Annex.Core
 {
     sealed class StateData
     {
+        public SetupSnapshot Setup;
         public byte[] Credential;
         public byte[] Backdrop;
         public string HostSelection;
@@ -18,12 +20,13 @@ namespace Annex.Core
             !string.IsNullOrEmpty(profileKey) && LaunchReceipts.TryGetValue(profileKey, out HostLaunchReceipt receipt) ? receipt : null;
     }
 
-    // Versioned TLV binary codec for annex.state ("ANXS" v1).
+    // Versioned TLV binary codec for annex.state ("ANXS" v2) with a trailing SHA-256 checksum.
     static class StateCodec
     {
         static readonly byte[] Magic = { (byte)'A', (byte)'N', (byte)'X', (byte)'S' };
-        const ushort CurrentVersion = 1;
-        const byte TagCredential = 1, TagBackdrop = 2, TagHostSelection = 3, TagLaunchReceipt = 4;
+        const ushort CurrentVersion = 2;
+        const int ChecksumBytes = 32;
+        const byte TagCredential = 1, TagBackdrop = 2, TagHostSelection = 3, TagLaunchReceipt = 4, TagSetup = 5;
 
         public const int MaxFileBytes = 512 * 1024;
         public const int MaxCredentialBytes = 65536;
@@ -61,7 +64,10 @@ namespace Annex.Core
                     WriteTlv(w, TagLaunchReceipt, payload);
                     written++;
                 }
+                if (state.Setup != null) WriteTlv(w, TagSetup, state.Setup.Encode());
                 w.Flush();
+                using var sha = SHA256.Create();
+                w.Write(sha.ComputeHash(ms.GetBuffer(), 0, (int)ms.Length));
                 return ms.ToArray();
             }
         }
@@ -69,46 +75,48 @@ namespace Annex.Core
         public static StateData Decode(byte[] bytes)
         {
             var state = new StateData();
-            if (bytes == null || bytes.Length < 8 || bytes.Length > MaxFileBytes) return state;
-            for (int i = 0; i < Magic.Length; i++) if (bytes[i] != Magic[i]) return state;
-
-            using (var ms = new MemoryStream(bytes, writable: false))
-            using (var r = new BinaryReader(ms, Encoding.UTF8, leaveOpen: true)) {
-                ms.Position = 4;
-                if (r.ReadUInt16() != CurrentVersion) return state;
-                r.ReadUInt16(); // flags
-
-                while (ms.Position < ms.Length) {
-                    if (ms.Length - ms.Position < 5) return new StateData();
-                    byte tag = r.ReadByte();
-                    int length = r.ReadInt32();
-                    if (length < 0 || length > ms.Length - ms.Position) return new StateData();
-                    byte[] payload = r.ReadBytes(length);
-
-                    switch (tag) {
-                        case TagCredential:
-                            if (payload.Length > 0 && payload.Length <= MaxCredentialBytes) state.Credential = payload;
-                            break;
-                        case TagBackdrop:
-                            if (payload.Length > 0 && payload.Length <= MaxBackdropBytes) state.Backdrop = payload;
-                            break;
-                        case TagHostSelection:
-                            if (payload.Length > 0 && payload.Length <= MaxHostSelectionBytes) {
-                                try {
-                                    string id = StrictUtf8.GetString(payload).Trim();
-                                    if (IsValidHostSelection(id)) state.HostSelection = id;
-                                } catch (DecoderFallbackException) { }
-                            }
-                            break;
-                        case TagLaunchReceipt:
-                            if (state.LaunchReceipts.Count < MaxReceipts && TryDecodeReceipt(payload, out string key, out HostLaunchReceipt receipt))
-                                state.LaunchReceipts[key] = receipt;
-                            break;
-                    }
+            if (bytes == null || bytes.Length < 8 || bytes.Length > MaxFileBytes) throw Corrupt();
+            for (int i = 0; i < Magic.Length; i++) if (bytes[i] != Magic[i]) throw Corrupt();
+            if (BitConverter.ToUInt16(bytes, 4) != CurrentVersion || BitConverter.ToUInt16(bytes, 6) != 0)
+                throw new NotSupportedException("Unsupported annex.state version. The file was left unchanged.");
+            int length = bytes.Length - ChecksumBytes;
+            if (length < 8) throw Corrupt();
+            using var sha = SHA256.Create();
+            if (!sha.ComputeHash(bytes, 0, length).SequenceEqual(bytes.Skip(length))) throw Corrupt();
+            using var ms = new MemoryStream(bytes, 0, length, false);
+            using var r = new BinaryReader(ms);
+            ms.Position = 8;
+            while (ms.Position < ms.Length) {
+                if (ms.Length - ms.Position < 5) throw Corrupt();
+                byte tag = r.ReadByte();
+                int count = r.ReadInt32();
+                if (count <= 0 || count > ms.Length - ms.Position) throw Corrupt();
+                byte[] payload = r.ReadBytes(count);
+                switch (tag) {
+                    case TagSetup when state.Setup == null:
+                        state.Setup = SetupSnapshot.Decode(payload);
+                        break;
+                    case TagCredential when state.Credential == null && count <= MaxCredentialBytes:
+                        state.Credential = payload;
+                        break;
+                    case TagBackdrop when state.Backdrop == null && count <= MaxBackdropBytes:
+                        state.Backdrop = payload;
+                        break;
+                    case TagHostSelection when state.HostSelection == null && count <= MaxHostSelectionBytes:
+                        state.HostSelection = StrictUtf8.GetString(payload);
+                        if (!IsValidHostSelection(state.HostSelection)) throw Corrupt();
+                        break;
+                    case TagLaunchReceipt when state.LaunchReceipts.Count < MaxReceipts:
+                        if (!TryDecodeReceipt(payload, out string key, out var receipt) || state.LaunchReceipts.ContainsKey(key)) throw Corrupt();
+                        state.LaunchReceipts.Add(key, receipt);
+                        break;
+                    default: throw Corrupt();
                 }
             }
             return state;
         }
+
+        static InvalidDataException Corrupt() => new InvalidDataException("Damaged annex.state. Restore a known good copy before making changes.");
 
         static void WriteTlv(BinaryWriter w, byte tag, byte[] payload) { w.Write(tag); w.Write(payload.Length); w.Write(payload); }
 
@@ -165,7 +173,7 @@ namespace Annex.Core
 
         static StateData ReadDecoded(string path)
         {
-            byte[] bytes = AtomicFile.TryReadAllBytes(path, StateCodec.MaxFileBytes);
+            byte[] bytes = AtomicFile.TryReadAllBytes(path, StateCodec.MaxFileBytes, rejectOversize: true);
             return bytes != null ? StateCodec.Decode(bytes) : new StateData();
         }
 
@@ -175,7 +183,15 @@ namespace Annex.Core
             catch (Exception) { return new StateData(); }
         }
 
-        static void Update(string root, Action<StateData> mutate)
+        public static StateData ReadRequired(string root)
+        {
+            string path = FilePath(root);
+            var bytes = AtomicFile.TryReadAllBytes(path, StateCodec.MaxFileBytes, rejectOversize: true);
+            if (bytes == null) throw new FileNotFoundException("Missing annex.state. Windows settings were left unchanged.", path);
+            return StateCodec.Decode(bytes);
+        }
+
+        internal static void Update(string root, Action<StateData> mutate)
         {
             string path = FilePath(root);
             FileLock.WithLock(path, () => {

@@ -167,7 +167,7 @@ static class StorageTests
                 Test.Assert(File.ReadAllText(path) == expected, "unexpected edit: " + File.ReadAllText(path));
             }
         });
-        check("StateCodec round-trips all fields, skips unknown tags, and rejects corrupt payloads", delegate {
+        check("StateCodec protects setup data and refuses corrupt or unsupported files", delegate {
             string hostId = MakeHostId(@"C:\Program Files\Sunshine\sunshine.exe");
             var original = new StateData { Credential = new byte[] { 1, 2, 3, 4, 5 }, Backdrop = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A }, HostSelection = hostId };
             original.LaunchReceipts["0123456789abcdef"] = new HostLaunchReceipt(42, 987654321L, new string('a', 64));
@@ -177,23 +177,23 @@ static class StorageTests
             StateData decoded = StateCodec.Decode(encoded);
             Test.Assert(decoded.Credential.SequenceEqual(original.Credential) && decoded.Backdrop.SequenceEqual(original.Backdrop) && decoded.HostSelection == hostId && decoded.LaunchReceipts.Count == 2 && decoded.GetReceipt("0123456789abcdef").ProcessId == 42, "state round-trip mismatch");
 
-            byte[] withUnknown;
-            using (var ms = new MemoryStream()) using (var w = new BinaryWriter(ms, Encoding.UTF8, true)) {
-                w.Write(encoded); w.Write((byte)99); w.Write(4); w.Write(new byte[] { 0xDE, 0xAD, 0xBE, 0xEF }); w.Flush(); withUnknown = ms.ToArray();
-            }
-            StateData fwd = StateCodec.Decode(withUnknown);
-            Test.Assert(fwd.HostSelection == hostId && fwd.Credential.Length == 5, "unknown tag broke decoding");
-
-            byte[] badMagic = (byte[])encoded.Clone(); badMagic[0] = (byte)'X';
-            byte[] badVer = (byte[])encoded.Clone(); badVer[4] = 99;
-            foreach (byte[] bad in new[] { Array.Empty<byte>(), new byte[] { 1, 2, 3 }, badMagic, badVer, encoded.Take(encoded.Length - 3).ToArray() }) {
-                StateData empty = StateCodec.Decode(bad);
-                Test.Assert(empty.Credential == null && empty.Backdrop == null && empty.HostSelection == null && empty.LaunchReceipts.Count == 0, "corrupt state accepted");
+            byte[] badVersion = (byte[])encoded.Clone(); badVersion[4] = 99;
+            byte[] bitFlip = (byte[])encoded.Clone(); bitFlip[14] ^= 1;
+            using var root = Test.Temp("strict");
+            foreach (byte[] bad in new[] { Array.Empty<byte>(), bitFlip, encoded.Take(encoded.Length - 3).ToArray(), new byte[StateCodec.MaxFileBytes + 1], badVersion }) {
+                File.WriteAllBytes(StateStore.FilePath(root), bad);
+                void Write() => StateStore.SetBackdrop(root, new byte[] { 1 });
+                Test.Assert(bad == badVersion ? Test.Refused<NotSupportedException>(Write) : Test.Refused<InvalidDataException>(Write), "damaged state overwritten");
+                Test.Assert(File.ReadAllBytes(StateStore.FilePath(root)).SequenceEqual(bad), "failed write changed state");
             }
         });
         check("StateStore ClearCredential preserves fields and fails on read-only", delegate {
             using (var root = Test.Temp("state-cred")) {
                 string hostId = MakeHostId(Path.Combine(root, "sunshine.exe"));
+                StateStore.Update(root, state => state.Setup = new SetupSnapshot {
+                    Background = new SettingSnapshot<int?>(null, 2), Sessions = new SettingSnapshot<bool>(false, true),
+                    RemoteDesktop = new SettingSnapshot<int?>(0, 0)
+                });
                 StateStore.SetCredential(root, new byte[] { 10, 20, 30 });
                 StateStore.SetBackdrop(root, new byte[] { 0x89, 0x50, 0x4E, 0x47 });
                 StateStore.SetHostSelection(root, hostId);
@@ -203,6 +203,8 @@ static class StorageTests
                 File.SetAttributes(path, FileAttributes.Normal);
                 StateStore.ClearCredential(root);
                 StateData after = StateStore.Load(root);
+                Test.Assert(after.Setup.Graphics == null && after.Setup.Background.Original == null && after.Setup.RemoteDesktop.Original == 0
+                    && after.Setup.Sessions.ShouldRestore(true) && after.Setup.Background.ShouldRestore(2) && !after.Setup.Background.ShouldRestore(3), "lost snapshot or later edit");
                 Test.Assert(after.Credential == null && after.Backdrop.Length == 4 && after.HostSelection == hostId, "ClearCredential erased other fields");
             }
         });
