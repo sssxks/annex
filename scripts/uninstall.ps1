@@ -117,7 +117,7 @@ try {
 
 $startup = [Environment]::GetFolderPath('Startup')
 $desktop = [Environment]::GetFolderPath('Desktop')
-foreach ($item in (Join-Path $startup 'annex-helper.cmd'), (Join-Path $desktop 'Annex.lnk'), (Join-Path $env:LOCALAPPDATA 'Annex')) {
+foreach ($item in (Join-Path $startup 'annex-helper.lnk'), (Join-Path $desktop 'Annex.lnk'), (Join-Path $env:LOCALAPPDATA 'Annex')) {
     if (Test-Path -LiteralPath $item) { Remove-Item -LiteralPath $item -Recurse -Force -ErrorAction SilentlyContinue }
 }
 

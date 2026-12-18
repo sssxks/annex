@@ -27,8 +27,8 @@ While Annex has focus, hold **both Shift keys together for half a second** to sw
 - Turns on the policy *Use hardware graphics adapters for all Remote Desktop Services sessions*
   (`bEnumerateHWBeforeSW`). Without it Windows 10 draws the Annex desktop on the CPU, which makes it
   slow and laggy.
-- Adds `annex-helper.cmd` to your Startup folder and a firewall rule for Annex's Sunshine.
-- Makes the `Sunshine` folder admin-write only. Sunshine runs as administrator (so input reaches games
+- Adds `annex-helper.lnk` to your Startup folder. It launches `Annex.exe -agent` directly.
+- The installer can also add a firewall rule and make the Sunshine folder admin-write only. Sunshine runs as administrator (so input reaches games
   that do too), and this keeps other programs from changing what it runs. Edit its settings through
   the Sunshine web page.
 - Optional (*route audio*): sends Annex's own sound to the silent Steam Streaming Speakers, so the Annex
@@ -81,7 +81,7 @@ the result before reporting success.
   closes apps and discards unsaved work.
 - **Apps** — Check the helper, its sign-in command and the recorded installation folder separately.
   If the helper has stopped, first check **Helper at sign-in**. In the Annex desktop, enter
-  `shell:startup` in File Explorer and run `annex-helper.cmd`. Choose **Check again**.
+  `shell:startup` in File Explorer and run `annex-helper.lnk`. Choose **Check again**.
 - **Performance** — Review optional settings individually. A default graphics policy does not tell
   you which GPU an app uses. A verified change means Windows stored the requested setting.
 - **Copy diagnostics** — Copies the Windows version and check results to the clipboard. The report

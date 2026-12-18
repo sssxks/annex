@@ -332,12 +332,7 @@ namespace Annex.Core
 
         public static bool ReadDisabled()
         {
-            return DisabledEntry("annex-helper.lnk") || DisabledEntry("annex-helper.cmd");
-        }
-
-        static bool DisabledEntry(string name)
-        {
-            var value = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder", name, null) as byte[];
+            var value = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder", HelperShortcut.FileName, null) as byte[];
             return value != null && value.Length > 0 && (value[0] & 1) == 1;
         }
     }

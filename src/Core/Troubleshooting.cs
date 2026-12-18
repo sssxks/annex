@@ -44,7 +44,7 @@ namespace Annex.Core
         readonly string root, startup, record;
         readonly Func<uint, AgentReply> ping;
         public Troubleshooting(string directory, AgentClient client) : this(directory,
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "annex-helper.cmd"),
+            HelperShortcut.StartupPath,
             InstallationIdentity.RecordPath, id => client.Request(id, new AgentRequest { Command = "PING" })) { }
 
         internal Troubleshooting(string directory, string startupPath, string installRecord, Func<uint, AgentReply> probe)
@@ -104,22 +104,8 @@ namespace Annex.Core
         Finding Startup()
         {
             if (AgentStartup.ReadDisabled()) return new Finding.Issue(Check.Startup, "Disabled", AgentStartup.DisabledMessage);
-            string link = Path.ChangeExtension(startup, ".lnk");
-            string script = Path.Combine(root, "scripts", "annex-autostart.ps1");
-            if (File.Exists(link)) {
-                if (File.Exists(startup)) return new Finding.Issue(Check.Startup, "Duplicate", "Review the two annex-helper entries in your Startup folder.");
-                return HelperShortcut.Inspect(link, root);
-            }
-            string text = ReadSmallFile(startup);
-            const string prefix = "@powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"";
-            if (File.Exists(script) && string.Equals(text, prefix + script + "\"", StringComparison.OrdinalIgnoreCase))
-                return new Finding.Ready(Check.Startup, "Registered");
-            if (text != null && (!text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-                || text.LastIndexOf('"', text.Length - 2) != prefix.Length - 1
-                || !text.EndsWith("\\scripts\\annex-autostart.ps1\"", StringComparison.OrdinalIgnoreCase)
-                || text.IndexOfAny(new[] { '\r', '\n' }) >= 0))
-                return new Finding.Issue(Check.Startup, "Customized", "Inspect annex-helper.cmd in your Startup folder. Annex will not overwrite a custom command.");
-            return new Finding.Change(Check.Startup, text == null ? "Missing" : "Different folder", text);
+            return File.Exists(startup) ? HelperShortcut.Inspect(startup, root)
+                : new Finding.Change(Check.Startup, "Missing", null);
         }
 
         static (string Path, string Name, int Target, string Key) Setting(Check check) => check switch {

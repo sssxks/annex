@@ -9,8 +9,6 @@
   so child-desktop sound plays only on the client.
 .PARAMETER InstallSunshine
   Also download the latest portable Sunshine into .\Sunshine (scripts\install-sunshine.ps1).
-.PARAMETER HelperOnly
-  Register just this folder's helper at sign-in for the current user.
 .PARAMETER Admin
   Internal elevated step (firewall and Sunshine folder protection).
 .NOTES
@@ -21,15 +19,8 @@
 [CmdletBinding()]
 param([switch]$KeepRemoteDesktop, [switch]$RouteAudio, [switch]$InstallSunshine,
     # Used by the installer: Annex.exe is prebuilt, and the installer makes its own shortcuts.
-    [switch]$NoBuild, [switch]$NoShortcut, [switch]$Admin, [switch]$HelperOnly)
+    [switch]$NoBuild, [switch]$NoShortcut, [switch]$Admin)
 $ErrorActionPreference = 'Stop'
-
-function Register-AnnexHelper {
-    $scriptPath = Join-Path $PSScriptRoot 'annex-autostart.ps1'
-    if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) { throw 'Missing annex-autostart.ps1' }
-    $target = Join-Path ([Environment]::GetFolderPath('Startup')) 'annex-helper.cmd'
-    Set-Content -LiteralPath $target -Value "@powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$scriptPath`""
-}
 
 function Initialize-SunshineConfiguration {
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$ComputerName)
@@ -45,7 +36,6 @@ function Initialize-SunshineConfiguration {
 if ($MyInvocation.InvocationName -eq '.') { return }
 
 $root = Split-Path $PSScriptRoot -Parent
-if ($HelperOnly) { Register-AnnexHelper; return }
 if ($Admin) {
     Start-Transcript -LiteralPath (Join-Path $root 'setup-admin.log') -Force | Out-Null
     $sunshineDir = Join-Path $root 'Sunshine'
@@ -71,16 +61,12 @@ if ($Admin) {
             if ($LASTEXITCODE -ne 0) { throw 'Resetting Sunshine file permissions failed.' }
             Write-Host 'Sunshine folder is admin-write only'
 
-            Get-NetFirewallRule -DisplayName 'ChildStream Sunshine' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
             $ownRules = Get-NetFirewallRule -DisplayName 'Annex Sunshine' -ErrorAction SilentlyContinue |
                 Where-Object { $p = ($_ | Get-NetFirewallApplicationFilter).Program; $p -and $p.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase) }
             if (-not ($ownRules | Where-Object { ($_ | Get-NetFirewallApplicationFilter).Program -eq $sunshineExe })) {
                 New-NetFirewallRule -DisplayName 'Annex Sunshine' -Direction Inbound -Program $sunshineExe -Action Allow -Profile Any | Out-Null
             }
         }
-
-        $common = [Environment]::GetFolderPath('CommonStartup')
-        foreach ($old in 'childstream-sunshine.cmd', 'annex-sunshine.cmd') { Remove-Item -LiteralPath (Join-Path $common $old) -ErrorAction SilentlyContinue }
     }
     catch { Write-Error $_; Stop-Transcript | Out-Null; exit 1 }
     finally { Stop-Transcript -ErrorAction SilentlyContinue | Out-Null }
@@ -131,18 +117,9 @@ if ($KeepRemoteDesktop) { $adminArgs += '-KeepRemoteDesktop' }
 $admin = Start-Process -FilePath 'powershell.exe' -ArgumentList $adminArgs -Verb RunAs -Wait -PassThru -WindowStyle Hidden
 if ($admin.ExitCode -ne 0) { throw "Firewall/Sunshine protection step failed (exit code $($admin.ExitCode)). See setup-admin.log." }
 
-# Child helper: a per-user Startup hook runs scripts\annex-autostart.ps1 at every logon.
-# Written from here rather than by Annex.exe, so the executable never registers itself.
-$startup = [Environment]::GetFolderPath('Startup')
-foreach ($old in 'Annex helper.lnk', 'ChildStream helper.lnk') { Remove-Item -LiteralPath (Join-Path $startup $old) -ErrorAction SilentlyContinue }
-Register-AnnexHelper
-Write-Host 'Child helper registered (Startup\annex-helper.cmd)'
-
 # Desktop shortcut
-$ws = New-Object -ComObject WScript.Shell
-$oldLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Child Session.lnk'
-if ((Test-Path -LiteralPath $oldLnk) -and $ws.CreateShortcut($oldLnk).TargetPath -like '*\ChildStream.exe') { Remove-Item -LiteralPath $oldLnk }
 if (-not $NoShortcut) {
+    $ws = New-Object -ComObject WScript.Shell
     $lnk = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Annex.lnk'))
     $lnk.TargetPath = $launcher
     $lnk.WorkingDirectory = $root

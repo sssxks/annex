@@ -39,7 +39,7 @@ static class DesktopSetupTests
             check("Troubleshooting only probes a connected helper and refuses stale installation changes", delegate {
                 string path = Path.Combine(root, "record.txt");
                 int pings = 0;
-                var checks = new Troubleshooting(install, Path.Combine(root, "startup.cmd"), path, id => {
+                var checks = new Troubleshooting(install, Path.Combine(root, "startup.lnk"), path, id => {
                     pings++;
                     return new AgentReply { Status = new HostSnapshot(HostState.Waiting, "PONG", 0) };
                 });
@@ -48,7 +48,14 @@ static class DesktopSetupTests
                 var registration = checks.Inspect(Check.Startup, 0);
                 Test.Assert(registration is Finding.Change, registration.Status);
                 checks.Apply((Finding.Change)registration);
-                Test.Assert(checks.Inspect(Check.Startup, 0) is Finding.Ready && !File.Exists(Path.Combine(root, "startup.cmd")), "standalone helper registration failed");
+                Test.Assert(checks.Inspect(Check.Startup, 0) is Finding.Ready && File.Exists(Path.Combine(root, "startup.lnk")), "standalone helper registration failed");
+                var moved = new Troubleshooting(root, Path.Combine(root, "startup.lnk"), path, _ => null);
+                var replacement = moved.Inspect(Check.Startup, 0) as Finding.Change;
+                Test.Assert(replacement != null && replacement.Status == "Different folder", "wrong shortcut target accepted");
+                File.WriteAllText(Path.Combine(root, "Annex.exe"), "not executed");
+                moved.Apply(replacement);
+                Test.Assert(moved.Inspect(Check.Startup, 0) is Finding.Ready && checks.Inspect(Check.Startup, 0) is Finding.Change,
+                    "repair did not update the shortcut target");
                 var missing = (Finding.Change)checks.Inspect(Check.Folder, 0);
                 Test.Assert(!File.Exists(path), "inspection modified installation");
                 File.WriteAllText(path, "changed");

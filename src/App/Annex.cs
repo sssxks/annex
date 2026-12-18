@@ -424,25 +424,29 @@ namespace Annex.App
             return d;
         }
 
-        static void OfferSetup()
+        static int Configure(bool interactive)
         {
             var checks = new Troubleshooting(baseDir, new AgentClient(baseDir));
             var helper = checks.Inspect(Check.Startup, 0);
             bool registered = InstallationIdentity.SameRoot(baseDir, InstallationIdentity.Load());
-            bool configure = !registered || !(checks.Inspect(Check.Sessions, 0) is Finding.Ready);
-            if (!configure && !(helper is Finding.Change)) return;
-            string message = configure
-                ? "Enable Windows child sessions and Remote Desktop, and configure graphics for Annex. Your firewall rules stay unchanged."
-                : "Windows is ready for Annex.";
-            if (helper is Finding.Change)
-                message += "\n\nRegister this folder’s helper at sign-in. This replaces any previous Annex startup entry.";
-            else if (!(helper is Finding.Ready))
-                message += "\n\nCheck Helper at sign-in in Troubleshoot before using apps.";
-            if (!AnnexDialog.Ask(null, "Set up Annex?", message + "\n\n" + baseDir, "Set up", "Later", false)) return;
+            bool configure = !interactive || !registered || !(checks.Inspect(Check.Sessions, 0) is Finding.Ready);
+            if (!configure && !(helper is Finding.Change)) return 0;
+            if (interactive) {
+                string message = configure
+                    ? "Enable Windows child sessions and Remote Desktop, and configure graphics for Annex. Your firewall rules stay unchanged."
+                    : "Windows is ready for Annex.";
+                if (helper is Finding.Change)
+                    message += "\n\nStart this folder’s Annex helper at sign-in.";
+                else if (!(helper is Finding.Ready))
+                    message += "\n\nCheck Helper at sign-in in Troubleshoot before using apps.";
+                if (!AnnexDialog.Ask(null, "Set up Annex?", message + "\n\n" + baseDir, "Set up", "Later", false)) return 0;
+            }
             try {
-                if (configure && DesktopSetup.Run(baseDir, null) != 0) return;
+                if (configure && DesktopSetup.Run(baseDir, null) != 0) return 1;
                 if (helper is Finding.Change change) checks.Apply(change);
-            } catch (Exception ex) { AnnexDialog.Tell(null, "Setup incomplete", ex.Message, true); }
+                else if (!interactive && !(helper is Finding.Ready)) throw new IOException("Check Helper at sign-in in Troubleshoot. " + helper.Status);
+                return 0;
+            } catch (Exception ex) { AnnexDialog.Tell(null, "Setup incomplete", ex.Message, true); return 1; }
         }
 
         [STAThread]
@@ -450,7 +454,7 @@ namespace Annex.App
         {
             string command = args.Length == 0 ? "" : args[0].ToLowerInvariant();
             if (command == "-repair") return Troubleshooting.Elevated(baseDir, args);
-            if (command == "-setup") return DesktopSetup.Run(baseDir, args.Length > 1 ? args[1] : null);
+            if (command == "-setup") return args.Length == 1 ? Configure(false) : DesktopSetup.Run(baseDir, args[1]);
             if (command == "-agent") return SessionAgent.Run(baseDir);
             if (command == "-brave-taskbar") {
                 try {
@@ -498,7 +502,7 @@ namespace Annex.App
                         return DesktopSetup.Run(baseDir, null, true);
                     }
                     if (command.Length != 0) { AppLog.Write("Unknown command: " + command); return 2; }
-                    OfferSetup();
+                    Configure(true);
                     using (var app = new LauncherApplication(baseDir)) return app.Run();
                 }
             } catch (Exception ex) { AppLog.Write("startup failed: " + ex); MessageBox.Show("Annex could not open.\n" + ex.Message, "Annex", MessageBoxButtons.OK, MessageBoxIcon.Error); return 1; }

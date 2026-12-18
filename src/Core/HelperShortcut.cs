@@ -3,12 +3,14 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text;
-using Microsoft.VisualBasic.FileIO;
 
 namespace Annex.Core
 {
     static class HelperShortcut
     {
+        public const string FileName = "annex-helper.lnk";
+        public static string StartupPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), FileName);
+
         [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface IShellLinkW
         {
@@ -52,9 +54,8 @@ namespace Annex.Core
             return new Finding.Issue(Check.Startup, "Customized", "Review annex-helper.lnk in your Startup folder. Annex will keep your custom shortcut.");
         }
 
-        public static void Register(string legacy, string root)
+        public static void Register(string path, string root)
         {
-            string path = Path.ChangeExtension(legacy, ".lnk");
             var shortcut = Create();
             shortcut.SetPath(Path.Combine(root, "Annex.exe"));
             shortcut.SetArguments("-agent");
@@ -62,7 +63,6 @@ namespace Annex.Core
             shortcut.SetDescription("Annex desktop helper");
             ((IPersistFile)shortcut).Save(path, true);
             if (!(Inspect(path, root) is Finding.Ready)) throw new IOException("Could not verify the Annex startup shortcut.");
-            if (File.Exists(legacy)) FileSystem.DeleteFile(legacy, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
         }
     }
 }

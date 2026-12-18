@@ -215,9 +215,7 @@ namespace Annex.Core
             if (Win32.WTSGetChildSessionId(out uint id) && id != 0 && id != uint.MaxValue)
                 throw new IOException("Sign out of the Annex desktop first.");
             string state = Path.Combine(root, "setup-state.json");
-            string link = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "annex-helper.lnk");
-            if (File.Exists(Path.ChangeExtension(link, ".cmd")))
-                throw new IOException("Use the original installer or uninstall script for a script-based installation.");
+            string link = HelperShortcut.StartupPath;
             if (File.Exists(link) && !(HelperShortcut.Inspect(link, root) is Finding.Ready))
                 throw new IOException("Review the existing Annex startup shortcut before restoring settings.");
             RestoreValues(File.ReadAllText(state), (path, name, value) => {
