@@ -297,11 +297,14 @@ namespace Annex.Hud
         public readonly TextBox Box;
         bool panelHover, boxHover;
 
-        public FieldBox(TextBox box)
+        readonly HudGlyph glyph;
+
+        public FieldBox(TextBox box, HudGlyph glyph = HudGlyph.None)
         {
             Box = box;
+            this.glyph = Theme.HighContrast ? HudGlyph.None : glyph;
             float s = Theme.Scale(this);
-            Padding = new Padding(Theme.Px(10, s), Theme.Px(6, s), Theme.Px(10, s), Theme.Px(6, s));
+            Padding = new Padding(Theme.Px(this.glyph == HudGlyph.None ? 10 : 32, s), Theme.Px(6, s), Theme.Px(10, s), Theme.Px(6, s));
             Margin = box.Margin;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = Theme.Background;
@@ -344,6 +347,8 @@ namespace Annex.Hud
                 using (var fill = new SolidBrush(Theme.Surface)) e.Graphics.FillPath(fill, path);
                 using (var pen = new Pen(border, penWidth)) e.Graphics.DrawPath(pen, path);
             }
+            if (glyph != HudGlyph.None) HudIcons.Draw(e.Graphics, glyph,
+                new RectangleF(10 * scale, Height / 2f - 7 * scale, 14 * scale, 14 * scale), Theme.Muted, false);
         }
     }
 }

@@ -15,9 +15,9 @@ namespace Annex.App
     // App picker for the Annex desktop: searchable command-palette list with app icons.
     sealed class AppWindow : Form
     {
-        const string DefaultNote = "Browsers and VS Code use a separate Annex profile; games may share settings.";
+        const string DefaultNote = "Browsers and VS Code use separate profiles. Games may share settings.";
 
-        readonly Font bodyFont, titleFont;
+        readonly Font bodyFont;
         readonly ListBox list;
         readonly Label emptyLabel, detail;
         readonly AnnexButton open, browse, refresh;
@@ -36,13 +36,11 @@ namespace Annex.App
             Theme.StyleDialog(this, "Open an app in Annex", resizable: true);
             float s = Theme.Scale(this);
             bodyFont = Theme.DialogBody(s);
-            titleFont = Theme.DialogTitle(s);
             Font = bodyFont;
             ClientSize = new Size(Theme.Px(600, s), Theme.Px(520, s));
             MinimumSize = new Size(Theme.Px(480, s), Theme.Px(440, s));
 
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(Theme.Px(22, s), Theme.Px(20, s), Theme.Px(22, s), Theme.Px(18, s)), ColumnCount = 1, RowCount = 5, BackColor = HudPalette.Dialog };
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(Theme.Px(Theme.DialogInset, s)), ColumnCount = 1, RowCount = 4, BackColor = HudPalette.Dialog };
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -50,10 +48,8 @@ namespace Annex.App
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             Controls.Add(layout);
 
-            layout.Controls.Add(new Label { Text = "Open an app", AutoSize = true, Font = titleFont, ForeColor = Theme.Text, Margin = new Padding(0, 0, 0, Theme.Px(12, s)), UseMnemonic = false }, 0, 0);
-
             search = new TextBox { AccessibleName = "Search apps" };
-            var searchField = new FieldBox(search) { Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, Theme.Px(10, s)) };
+            var searchField = new FieldBox(search, HudGlyph.Search) { Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, Theme.Px(10, s)) };
             search.HandleCreated += delegate { SendMessage(search.Handle, 0x1501, (IntPtr)1, "Search apps"); };
             search.TextChanged += delegate { Filter(); };
             search.PreviewKeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) e.IsInputKey = true; };
@@ -68,7 +64,7 @@ namespace Annex.App
                     e.Handled = e.SuppressKeyPress = true;
                 }
             };
-            layout.Controls.Add(searchField, 0, 1);
+            layout.Controls.Add(searchField, 0, 0);
 
             var listHost = new Panel { Dock = DockStyle.Fill, BackColor = HudPalette.Dialog, Margin = new Padding(0, 0, 0, Theme.Px(10, s)) };
             list = new ListBox { Dock = DockStyle.Fill, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = Theme.Px(54, s), BorderStyle = BorderStyle.None, BackColor = HudPalette.Dialog, ForeColor = Theme.Text, IntegralHeight = false, AccessibleName = "Installed apps" };
@@ -87,18 +83,19 @@ namespace Annex.App
                 else if (e.KeyCode == Keys.Up && list.SelectedIndex == 0 && search.Enabled) { search.Focus(); search.SelectionStart = search.TextLength; e.Handled = true; }
             };
             listHost.Controls.Add(list); listHost.Controls.Add(emptyLabel);
-            layout.Controls.Add(listHost, 0, 2);
+            layout.Controls.Add(listHost, 0, 1);
 
-            detail = new Label { AutoSize = true, Dock = DockStyle.Top, ForeColor = Theme.Faint, Margin = new Padding(0, 0, 0, Theme.Px(12, s)), UseMnemonic = false, AccessibleName = "App result", Text = DefaultNote };
-            layout.Controls.Add(detail, 0, 3);
+            detail = new Label { AutoSize = true, Dock = DockStyle.Top, ForeColor = Theme.Muted, Margin = new Padding(0, 0, 0, Theme.Px(12, s)), UseMnemonic = false, AccessibleName = "App result", Text = DefaultNote };
+            layout.Controls.Add(detail, 0, 2);
             layout.Resize += delegate { detail.MaximumSize = new Size(Math.Max(Theme.Px(200, Theme.Scale(this)), layout.ClientSize.Width - layout.Padding.Horizontal), 0); };
 
-            var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty, BackColor = HudPalette.Dialog };
+            var actions = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty, BackColor = HudPalette.Dialog };
             open = MakeButton("Open", ButtonKind.Primary, s, delegate { Launch(); });
             browse = MakeButton("Browse app...", ButtonKind.Secondary, s, delegate { BrowseRequested?.Invoke(this, EventArgs.Empty); });
             refresh = MakeButton("Refresh apps", ButtonKind.Ghost, s, delegate { RefreshRequested?.Invoke(this, EventArgs.Empty); });
+            open.Margin = Padding.Empty;
             actions.Controls.AddRange(new Control[] { open, browse, refresh });
-            layout.Controls.Add(actions, 0, 4);
+            layout.Controls.Add(actions, 0, 3);
 
             open.Enabled = false;
             AcceptButton = open;
@@ -211,24 +208,22 @@ namespace Annex.App
             g.SmoothingMode = SmoothingMode.AntiAlias;
             if (selected || e.Index == hover)
                 using (var path = Theme.Rounded(new RectangleF(e.Bounds.X + 0.5f, e.Bounds.Y + 2.5f, e.Bounds.Width - 2f, e.Bounds.Height - 5f), 9 * s)) {
-                    using (var fill = new SolidBrush(selected ? Theme.SurfaceHover : Theme.Card)) g.FillPath(fill, path);
-                    using (var pen = new Pen(selected ? Theme.Accent : Theme.Border, Math.Max(1f, s))) g.DrawPath(pen, path);
+                    using var fill = new SolidBrush(selected ? HudPalette.AccentSoft : HudPalette.Hover);
+                    g.FillPath(fill, path);
                 }
             int iconSize = Theme.Px(32, s), left = e.Bounds.X + Theme.Px(12, s);
             var iconBox = new Rectangle(left, e.Bounds.Y + (e.Bounds.Height - iconSize) / 2, iconSize, iconSize);
             Bitmap bitmap = IconFor(app.Path);
             if (bitmap != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(bitmap, iconBox); }
             else {
-                using (var path = Theme.Rounded(new RectangleF(iconBox.X + 0.5f, iconBox.Y + 0.5f, iconBox.Width - 1f, iconBox.Height - 1f), 7 * s)) {
-                    using (var fill = new SolidBrush(Theme.Surface)) g.FillPath(fill, path);
-                    using (var pen = new Pen(Theme.Border, Math.Max(1f, s))) g.DrawPath(pen, path);
-                }
-                float pad = iconBox.Width * 0.22f;
+                float pad = iconBox.Width * 0.12f;
                 HudIcons.Draw(g, HudGlyph.AppWindow, new RectangleF(iconBox.X + pad, iconBox.Y + pad, iconBox.Width - pad * 2f, iconBox.Height - pad * 2f), Theme.Muted, false);
             }
             int textLeft = iconBox.Right + Theme.Px(12, s), width = Math.Max(40, e.Bounds.Right - textLeft - Theme.Px(12, s));
-            TextRenderer.DrawText(g, app.Name, HudFonts.Get("Segoe UI Semibold", 13.5f, FontStyle.Regular, s), new Rectangle(textLeft, e.Bounds.Y + Theme.Px(8, s), width, Theme.Px(21, s)), Theme.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
-            TextRenderer.DrawText(g, app.Path, HudFonts.Get("Segoe UI", 11.5f, FontStyle.Regular, s), new Rectangle(textLeft, e.Bounds.Y + Theme.Px(29, s), width, Theme.Px(17, s)), Theme.Faint, TextFormatFlags.PathEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+            Color nameInk = selected ? HudPalette.SelectedIcon : Theme.HighContrast && e.Index == hover ? SystemColors.HighlightText : Theme.Text;
+            Color pathInk = Theme.HighContrast && (selected || e.Index == hover) ? SystemColors.HighlightText : Theme.Muted;
+            TextRenderer.DrawText(g, app.Name, HudFonts.Get("Segoe UI Semibold", 13.5f, FontStyle.Regular, s), new Rectangle(textLeft, e.Bounds.Y + Theme.Px(8, s), width, Theme.Px(21, s)), nameInk, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, app.Path, HudFonts.Get("Segoe UI", 11.5f, FontStyle.Regular, s), new Rectangle(textLeft, e.Bounds.Y + Theme.Px(29, s), width, Theme.Px(17, s)), pathInk, TextFormatFlags.PathEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter);
         }
 
         public void SetAvailable(bool value)
@@ -236,7 +231,7 @@ namespace Annex.App
             available = value;
             list.Enabled = browse.Enabled = refresh.Enabled = search.Enabled = value;
             UpdateOpen(); UpdateEmptyState();
-            if (!value) detail.Text = "Connect the Annex desktop before opening an app.";
+            detail.Visible = value;
         }
 
         public void SetApps(AgentApp[] value, string message)
@@ -244,14 +239,14 @@ namespace Annex.App
             appsLoaded = true;
             apps = (value ?? Array.Empty<AgentApp>()).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
             Filter();
-            detail.Text = !string.IsNullOrEmpty(message) ? message : apps.Length == 0 ? "No apps found. Browse to an installed app or game EXE." : DefaultNote;
+            detail.Text = !string.IsNullOrEmpty(message) ? message : apps.Length == 0 ? "" : DefaultNote;
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing) { foreach (var bitmap in icons.Values) bitmap?.Dispose(); icons.Clear(); }
             base.Dispose(disposing);
-            if (disposing) { bodyFont.Dispose(); titleFont.Dispose(); }
+            if (disposing) { bodyFont.Dispose(); }
         }
     }
 }
