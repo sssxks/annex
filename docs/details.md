@@ -42,8 +42,8 @@ only recorded settings that still match the applied value. Windows changes made 
 If this file is damaged or has an unsupported version, Annex refuses to overwrite it.
 Recover a good copy from this installation. A missing snapshot cannot reconstruct old Windows settings.
 
-Sign out of the child desktop before uninstalling. Choose **Uninstall Annex** from the tray menu
-or run `.\Annex.exe --uninstall` after closing the launcher. Uninstall never removes the entire folder.
+Sign out of the child desktop and exit Annex. Uninstall Annex from Windows Settings
+or run `.\Annex.exe --uninstall`. Uninstall never removes the entire folder.
 It can remove the optional Sunshine it installed. External hosts and unrelated files stay in place.
 Review the separate option for isolated browser and VS Code profiles before confirming.
 

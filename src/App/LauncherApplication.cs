@@ -14,7 +14,6 @@ namespace Annex.App
 {
     sealed class LauncherApplication : IDisposable
     {
-        public Removal PendingRemoval { get; private set; }
         readonly string root;
         readonly ConfigMonitor config;
         readonly LauncherWindow window;
@@ -93,15 +92,11 @@ namespace Annex.App
                     window.Close();
                 }));
             }
-            var uninstall = Item("Uninstall Annex…", HudGlyph.Close, delegate {
-                PendingRemoval = RunModal(() => Uninstall.Confirm(window, root));
-                if (PendingRemoval != null) ExitLauncher(true);
-            });
             detachItem = Item("Detach", HudGlyph.ExternalLink, delegate { ExitLauncher(true); });
             exitItem = Item("Shutdown", HudGlyph.Power, delegate { ExitLauncher(false); });
             menu.Items.AddRange(new ToolStripItem[] {
                 showItem, minimizeItem, new ToolStripSeparator(),
-                autoStartDesktopItem, troubleshootItem, forgetPasswordItem, uninstall, new ToolStripSeparator(),
+                autoStartDesktopItem, troubleshootItem, forgetPasswordItem, new ToolStripSeparator(),
                 detachItem, exitItem
             });
             menu.Opening += (s, e) => {
@@ -113,7 +108,6 @@ namespace Annex.App
                 autoStartDesktopItem.Enabled = config.LastError == null;
                 troubleshootItem.Enabled = modalDepth == 0 && phase.Kind != PhaseKind.Prompting && !phase.IsEnding;
                 exitItem.Enabled = troubleshootItem.Enabled;
-                uninstall.Enabled = troubleshootItem.Enabled && !installing;
                 bool hasSession = State() != 0 || ActiveChild != 0 || HasChildSession();
                 detachItem.Visible = hasSession;
                 detachItem.Enabled = exitItem.Enabled;

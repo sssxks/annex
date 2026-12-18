@@ -500,7 +500,7 @@ namespace Annex.App
                 }
                 using (var singleton = new Mutex(false, "Local\\Annex.Launcher." + Win32.CurrentUserSid.Value, out bool created)) {
                     if (!created) {
-                        MessageBox.Show(command == "--uninstall" ? "Use Uninstall Annex in the tray menu, or exit Annex and try again."
+                        MessageBox.Show(command == "--uninstall" ? "Sign out of the Annex desktop and exit Annex, then try again."
                             : "Annex is already running in this Windows session. Open it from its tray icon.", "Annex");
                         return 1;
                     }
@@ -514,13 +514,8 @@ namespace Annex.App
                         }
                     }
                     Configure(true);
-                    Removal removal;
-                    using (var app = new LauncherApplication(baseDir)) {
-                        int result = app.Run();
-                        removal = app.PendingRemoval;
-                        if (removal == null) return result;
-                    }
-                    return Uninstall.Run(baseDir, removal);
+                    using var app = new LauncherApplication(baseDir);
+                    return app.Run();
                 }
             } catch (Exception ex) { AppLog.Write("startup failed: " + ex); MessageBox.Show("Annex could not open.\n" + ex.Message, "Annex", MessageBoxButtons.OK, MessageBoxIcon.Error); return 1; }
         }

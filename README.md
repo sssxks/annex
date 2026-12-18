@@ -35,8 +35,8 @@ Pair using the address shown and keep Annex open while you play.
 
 ## Uninstall
 
-Sign out of the Annex desktop. Choose **Uninstall Annex** from the tray menu, or exit
-Annex and use **Windows Settings → Apps → Installed apps → Annex → Uninstall**.
+Sign out of the Annex desktop and exit Annex. Then choose
+**Windows Settings → Apps → Installed apps → Annex → Uninstall**.
 You can also run `.\Annex.exe --uninstall`. The same dialog lets you keep settings,
 the saved sign-in and optional Sunshine. Isolated app profiles are kept by default.
 
