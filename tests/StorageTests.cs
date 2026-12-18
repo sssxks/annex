@@ -23,7 +23,6 @@ static class StorageTests
                 Test.Assert(!ConfigStore.Read(root).AutoStartDesktop && File.ReadAllText(path).Contains("# keep me"), "lost preference or comment");
                 ConfigStore.SetAutoStartDesktop(root, true);
                 Test.Assert(ConfigStore.Read(root).AutoStartDesktop, "could not re-enable");
-                Test.Assert(Test.Refused<InvalidDataException>(() => Config.Parse("[launcher]\nauto_connect=false")), "old key silently enabled startup");
                 Test.Assert(Test.Refused<InvalidDataException>(() => Config.Parse("[launcher]\nauto_start_desktop='false'")), "accepted a string");
             }
         });

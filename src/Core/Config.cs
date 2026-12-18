@@ -31,8 +31,6 @@ namespace Annex.Core
         {
             if (!requireDisplay && string.IsNullOrWhiteSpace(tomlText)) return Default();
             ConfigDocument doc = ConfigDocument.Parse(tomlText);
-            if (doc.Value("launcher", "auto_connect") != null)
-                throw new InvalidDataException("Rename launcher.auto_connect to launcher.auto_start_desktop in annex.toml.");
             return new Config(ParseDisplay(doc, requireDisplay), ParsePresets(doc), ParseRegisteredApps(doc)) {
                 AutoStartDesktop = doc.Value("launcher", "auto_start_desktop") switch {
                     null => true,
